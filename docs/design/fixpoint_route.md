@@ -63,6 +63,22 @@ removes redundant alternatives in reverse order, both for these guarded
 clauses and for the conjunctions in the rules. Equal alternatives keep
 their first occurrence.
 
+Before following past operators, `made_of` collects the letter invariants
+required by the outer conjunction. A clause can use one only if both start
+at the same step. A disjunct supplies no premise to its neighbour. The
+premises remain in the formula. Thus under `G !p`, even inside a since,
+`F p` and `G F p` are false throughout the clause. On a two-valued stream
+the equations to zero and one are opposite letters. On an atomless algebra
+they can both be false.
+
+A guard can delay the invariant. For `G ([t < 1] || !p)`, the only possible
+witness for `F p` is at step zero. At every step `F p` therefore has the
+value of `p` at that step, and `G F p` is false. With a longer prefix,
+`under_invariants` leaves the single goal in place if a witness after the
+first step is possible. It checks the counterexample at the clock boundaries
+and in the steady tail. A fixed read coinciding with a moving read at one
+step gives no evidence about the rest of the stretch.
+
 **4. The game.** Each event and each recurrence first gets a small game of its own.
 The game of the expression walks them side by side. Both constructions
 keep one system vertex per state and one environment vertex per pair of
@@ -175,12 +191,39 @@ the value on every trace. The rewrites can be checked separately on random
 words. The reduction uses the interface of operations on letters listed
 at the top of the file and can be tested with letters over 0 and 1.
 
-**Two descriptions are built and the one with fewer flags is used.** The rules of step 1
-and following the whole formula can each be far larger than the other, and no simple test
-says which. Where the rules reach every part, the whole is followed with fewer flags than
-theirs or not at all. Where a part has no rule, only that part is followed beside the
-rules, and both descriptions are built with a small allowance of flags, then with twice as
-much, until one is done.
+**Comparing descriptions.** The rules first get a turn on their own.
+If that turn is inconclusive, `shorter` can follow the whole or follow
+individual parts within the rules. It doubles the flag allowance until a
+description succeeds. The existing game search can also resume with more
+work. An interrupted attempt supplies no verdict or refusal.
+
+After a success, `beside` allows the competitor up to eight times the steps
+that success took. Eight is a tuning choice. A step is a counted iteration
+or a request to construct or reduce a formula. This includes pairs inside
+products and absorption of guards. The same bound applies at a finite end
+when trying the opposite polarity. A competitor starts no comparisons of
+its own. Comparison steps earn no further allowance, and the sum of all
+comparisons is also bounded by eight times the other steps in the reduction.
+The enclosing game still accounts for every step and the growth of its
+letter table.
+
+The completed description with fewer flags wins. If the second attempt
+runs out of steps the first stands. Unwinding a trial restores the enclosing
+bounds and skips unfinished memo entries. A completed start, event or
+recurrence can be reused by its formula number, including when a rule asks
+for one way of a disjunction. Failure to follow the whole at a given number
+of flags is recorded separately from failure of the rules. Placement also
+keys on the starting step, and a finite end keeps its own conditions.
+
+**A verdict during revision.** A running rule can be asked on the run
+clock before the revision supplies the played window. An incoming update,
+including a value written back from `this[t]`, has its local clock shifted
+first. For a verdict without a supplied window, `game_of` starts the game
+up to one lookback earlier and starts its clauses at the requested step.
+This keeps a single value for each earlier output. The installed game
+uses the supplied history. For example, if only step 2 can meet a goal
+and it requires `o2[t-2] = 1`, starts 1 and 2 admit the play with
+`o2[0] = 1`. From step 3 the opportunity has passed.
 
 **When a game is large, a neighbour may answer.** If a *stronger* formula is won, so
 is the formula, by the same program; if a *weaker* one is lost, so is the formula.

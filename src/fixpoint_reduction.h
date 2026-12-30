@@ -73,6 +73,7 @@ namespace idni::tau_lang {
 struct reduction_choices {
 	size_t rules = 0, tracked = 0;
 	const char* arena = nullptr;
+	size_t required = 0, compared = 0; // reduction steps before the arena
 	inline static thread_local reduction_choices* current = nullptr;
 };
 
@@ -200,8 +201,10 @@ public:
 		if (f.k == op::letter) return letter(l_.neg(f.a));
 		if (f.k == op::neg) return f.a;
 		if (is_past(x)) return make({ op::neg, x, -1 });
-		if (f.k == op::conj) return disj(neg(f.a), neg(f.b));
-		if (f.k == op::disj) return conj(neg(f.a), neg(f.b));
+		if (f.k == op::conj || f.k == op::disj) {
+			const int a = neg(f.a), b = neg(f.b);
+			return f.k == op::conj ? disj(a, b) : conj(a, b);
+		}
 		if (auto it = neg_.find(x); it != neg_.end()) return it->second;
 		const int p = neg(f.a), q = neg(f.b), both = conj(p, q);
 		const int n = f.k == op::since_ahead ? ahead(op::trigger_ahead, p, q)
@@ -401,8 +404,17 @@ private:
 	std::function<bool()> ended_;
 	size_t asked_ = 0;
 	bool other_ended_ = false;
+	// A description may be abandoned in the middle of a product of guards.
+	// Unwind to its own trial before a partial product can enter a memo.
+	struct trial_ended {};
+	size_t stop_ = no_limit, extra_ = 0;
+	bool comparing_ = false;
+	void charge() {
+		if (work_ == stop_) throw trial_ended{};
+		++work_;
+	}
 	void tick() {
-		++work_, l_.tick();
+		charge(), l_.tick();
 		if (ended_ && !other_ended_ && ++asked_ % 64 == 0)
 			other_ended_ = ended_();
 	}
@@ -459,7 +471,7 @@ private:
 
 	bool is_past(int x) const { return f_[x].past; }
 	int make(formula f) {
-		++work_;
+		charge();
 		auto [it, fresh] = formula_ids_.try_emplace(f, (int) f_.size());
 		if (!fresh) return it->second;
 		// A past formula reads a flag through a since or a previous step.
@@ -692,8 +704,13 @@ private:
 	int all(const std::vector<int>& xs) { return join(op::conj, xs); }
 	int any(const std::vector<int>& xs) { return join(op::disj, xs); }
 	void literals(int e, std::vector<int>& out) const {
-		if (e_[e].k >= op::event) out.push_back(e);
-		for (int p : e_[e].parts) literals(p, out);
+		std::set<int> seen;
+		auto visit = [&](auto&& self, int x) -> void {
+			if (x != e && !seen.insert(x).second) return;
+			if (e_[x].k >= op::event) out.push_back(x);
+			for (int p : e_[x].parts) self(self, p);
+		};
+		visit(visit, e);
 	}
 
 	// ── the reduction ────────────────────────────────────────────────────
@@ -712,21 +729,26 @@ private:
 	struct found {
 		std::map<int, int> known;
 		std::set<int> no_rule;
-		std::map<int, size_t> too_long;
+		std::map<int, size_t> too_long, too_many_waits;
 	};
 	template <typename F>
-	int once(found& of, int x, F describe) {
+	int once(found& of, int x, F describe, bool tracking = false) {
+		charge();
 		if (stopped()) return false_;
 		if (auto it = of.known.find(x); it != of.known.end())
 			return it->second;
-		if (depth_ > 0 ? of.no_rule.contains(x)
-			: of.too_long.contains(x) && of.too_long.at(x) >= most_)
+		// A completed description answers both callers. Failure to
+		// follow the whole within a flag bound says nothing about a rule.
+		auto& failed = tracking ? of.too_many_waits : of.too_long;
+		const bool alone = rules_only_ && !tracking;
+		if (alone ? of.no_rule.contains(x)
+			: failed.contains(x) && failed.at(x) >= most_)
 				return no_rule(false_);
 		const int e = describe();
 		if (!no_rule_) return of.known[x] = e;
 		if (spent()) return false_;
-		if (depth_ > 0) of.no_rule.insert(x);
-		else of.too_long[x] = most_;
+		if (alone) of.no_rule.insert(x);
+		else failed[x] = most_;
 		return false_;
 	}
 	found events_, recurrences_, at_starts_;
@@ -801,9 +823,19 @@ private:
 		if (c < 0) return no_rule(false_);
 		const bool fixed = is_past(c);
 		const int v = fixed ? past_literal(op::start, c) : constant_value(c);
-		auto with = [&](int b) { return value(fixed
-			? with_fixed(x, c, b) : replaced(x, c, b)); };
-		return any({ all({ v, with(true_) }), all({ negated(v), with(false_) }) });
+		if (stopped()) return false_;
+		// The opposite statement has the opposite value in the same case.
+		const int other = fixed ? -1 : neg(c);
+		auto with = [&](int b) {
+			return value(fixed ? with_fixed(x, c, b) : rebuilt(x, [&](int y) {
+				return y == c ? b : y == other ? 1 - b : is_past(y) ? y : -1;
+			}));
+		};
+		if (v == true_ || v == false_) return with(v);
+		const int yes = with(true_);
+		if (stopped()) return false_;
+		const int no = with(false_);
+		return yes == no ? yes : any({ all({ v, yes }), all({ negated(v), no }) });
 	}
 	int by_constant(int x, auto value) {
 		return by_value(x, constant_in(x), value);
@@ -828,7 +860,7 @@ private:
 		for (size_t i = xs.size(); i-- > 0;) {
 			tick();
 			for (size_t j = 0; j < xs.size(); ++j)
-				if (i != j && redundant(xs[i], xs[j])) {
+				if (charge(), i != j && redundant(xs[i], xs[j])) {
 					xs.erase(xs.begin() + static_cast<std::ptrdiff_t>(i));
 					break;
 				}
@@ -974,17 +1006,23 @@ private:
 	// disjuncts happening once or recurring, respectively.
 	template <bool Recurs>
 	int describe_ways(int x) {
-		return once(Recurs ? recurrences_ : events_, x, [&] {
+		found& of = Recurs ? recurrences_ : events_;
+		return once(of, x, [&] {
 			std::vector<int> es;
 			each_way(x, { true_, {}, {} }, {}, [&](const cube& c) {
-				es.push_back(or_tracked([&] {
-					return Recurs ? recurrence_by_rule(c) : event_by_rule(c);
-				}, [&] {
-					const int y = formula_of(c.past, c.always, c.until);
-					return Recurs ? tracked(op::recurrence, y)
-						: tracked(op::start, until_(true_, y));
-				}));
-				return es.back() != true_;
+				// The same event can be a way of several disjunctions
+				// and a question of its own.
+				const int y = formula_of(c.past, c.always, c.until);
+				auto describe = [&] {
+					return or_tracked([&] {
+						return Recurs ? recurrence_by_rule(c) : event_by_rule(c);
+					}, [&] {
+						return Recurs ? tracked(op::recurrence, y)
+							: tracked(op::start, until_(true_, y));
+					});
+				};
+				es.push_back(y == x ? describe() : once(of, y, describe));
+				return !no_rule_ && es.back() != true_;
 			});
 			return any(es);
 		});
@@ -1255,27 +1293,28 @@ private:
 	// are left where they take far more work than following the whole.
 	template <typename R, typename F>
 	int or_tracked(R by_rule, F whole_formula) {
-		if (no_rule_) return false_;
-		const size_t outer = most_work_;
-		if (depth_ == 0 && worked() + some_work < outer)
-			most_work_ = worked() + some_work;
-		++depth_;
-		int e = by_rule();
-		--depth_;
-		most_work_ = outer;
-		if (depth_ > 0) return no_rule_ ? false_ : e;
-		if (!std::exchange(no_rule_, false)) {
-			const size_t flags = flags_of(e);
-			const auto whole = flags ? within(whole_formula,
-				std::min(most_, flags - 1), some_work) : std::nullopt;
+		if (stopped()) return false_;
+		if (rules_only_) return by_rule();
+		// First give the rules alone a turn. If they need more they
+		// get it below, with the option of following individual parts.
+		const size_t before = work_ - extra_;
+		const auto parts = within([&] {
+			const scoped_value alone(rules_only_, true);
+			return by_rule();
+		}, most_, some_work);
+		if (parts) {
+			const size_t flags = flags_of(*parts);
+			const auto whole = flags ? beside(whole_formula,
+				std::min(most_, flags - 1), before) : std::nullopt;
 			const bool fewer = whole && flags_of(*whole) < flags;
 			if (auto* p = reduction_choices::current)
 				++(fewer ? p->tracked : p->rules);
-			return fewer ? *whole : e;
+			return fewer ? *whole : *parts;
 		}
+		if (stopped()) return false_;
 		if (most_ != no_limit) return shorter(by_rule, whole_formula, most_);
-		for (size_t most = 16;; most *= 2) {
-			e = shorter(by_rule, whole_formula, most);
+		for (size_t most = 16;; most = most > no_limit / 2 ? no_limit : most * 2) {
+			const int e = shorter(by_rule, whole_formula, most);
 			if (spent()) return no_rule(false_);
 			if (!std::exchange(no_rule_, false)) return e;
 		}
@@ -1283,26 +1322,45 @@ private:
 	// What @p make describes, if so many flags for one formula and so much work do.
 	template <typename F>
 	std::optional<int> within(F make, size_t flags, size_t work = no_limit) {
-		const size_t outer = std::exchange(most_, flags);
-		const size_t outer_work = most_work_;
-		if (work < no_limit - worked())
-			most_work_ = std::min(most_work_, worked() + work);
-		const int e = make();
-		most_ = outer, most_work_ = outer_work;
-		if (std::exchange(no_rule_, false)) return std::nullopt;
-		return e;
+		const scoped_value bound(most_, flags);
+		const scoped_value failed(no_rule_, false);
+		const scoped_value end(stop_, work_ + std::min(work, stop_ - work_));
+		try {
+			const int e = make();
+			if (!stopped()) return e;
+		} catch (trial_ended&) {
+			if (work_ == end.outer) throw;
+		}
+		return std::nullopt;
+	}
+	// Only after a success. Count ticks and formula constructions, including
+	// those of all subcalls. Work spent comparing descriptions never buys
+	// another comparison, either inside this one or in a caller.
+	template <typename F>
+	std::optional<int> beside(F make, size_t flags, size_t before) {
+		if (comparing_) return std::nullopt;
+		const scoped_value comparing(comparing_, true);
+		const size_t start = work_, required = start - extra_;
+		constexpr size_t factor = 8;
+		// Nested successes can share required steps. Spend their credit
+		// only once across the reduction as well as respecting each bound.
+		const size_t left = factor * std::min(required, no_limit / factor) - extra_;
+		const size_t cost = std::min(required - before, no_limit / factor);
+		const auto other = within(make, flags, std::min(left, factor * cost));
+		extra_ += work_ - start;
+		return other;
 	}
 	template <typename R, typename F>
 	int shorter(R by_rule, F whole_formula, size_t most) {
-		const size_t before = worked();
+		const size_t before = work_ - extra_;
 		auto whole = within(whole_formula, most);
-		const auto parts = within(by_rule, whole
-			? std::min(most, flags_of(*whole)) : most,
-			some_work + 64 * (worked() - before));
+		const size_t after = work_ - extra_;
+		const auto parts = whole ? beside(by_rule,
+			std::min(most, flags_of(*whole)), before) : within(by_rule, most);
 		if (!parts && !whole) return no_rule(false_);
 		if (parts) {
 			const size_t flags = flags_of(*parts);
-			if (!whole) whole = within(whole_formula, flags);
+			if (!whole && flags > most) whole = beside(whole_formula, flags, after);
 			if (!whole || flags_of(*whole) > flags) {
 				if (auto* p = reduction_choices::current) ++p->rules;
 				return *parts;
@@ -1312,7 +1370,7 @@ private:
 		return *whole;
 	}
 	static constexpr size_t some_work = size_t{1} << 14;
-	int depth_ = 0; // how many of these try the rules
+	bool rules_only_ = false;
 	// More flags than this for one formula, and what follows it counts as a
 	// rule that does not apply.
 	size_t most_ = no_limit;
@@ -1355,7 +1413,6 @@ private:
 		else follow(open, asked, conj(runs, neg(before)), runs);
 		return open;
 	}
-	std::map<int, int> recurrences_tracked_, starts_tracked_;
 	std::map<std::array<int, 3>, int> at_ends_;
 	int tracked(op k, int x, int over = -1, int runs = -1) {
 		if (over >= 0) {
@@ -1366,12 +1423,11 @@ private:
 			const int e = by_cases(k, x, over, runs);
 			return stopped() ? false_ : at_ends_[key] = e;
 		}
-		auto& known = k == op::start ? starts_tracked_ : recurrences_tracked_;
-		if (auto it = known.find(x); it != known.end()) return it->second;
-		const int e = no_rule_ ? false_ : by_cases(k, x, over, runs);
-		return no_rule_ ? false_ : known[x] = e;
+		return once(k == op::start ? at_starts_ : recurrences_,
+			x, [&] { return by_cases(k, x, over, runs); }, true);
 	}
 	int by_cases(op k, int x, int over, int runs) {
+		tick();
 		if (is_past(x)) return past_literal(k, x);
 		auto ask = [&](int y) { return tracked(k, y, over, runs); };
 		auto at_end = [&](int value) { return past_literal(op::event,
@@ -1475,11 +1531,9 @@ private:
 		if (f_[x].k == op::conj || f_[x].k == op::disj)
 			return join_each(f_[x].k, x,
 				[&](int y) { return end_value(y, runs); });
-		auto within = [&](int y, size_t flags) -> std::optional<int> {
-			most_ = flags;
+		auto value = [&](int y) {
 			const auto open = open_waits(y, false, runs);
-			most_ = no_limit;
-			if (std::exchange(no_rule_, false)) return std::nullopt;
+			if (no_rule_) return false_;
 			int broken = false_;
 			for (const auto& [d, flag] : open)
 				if (std::none_of(d.begin(), d.end(), [&](int z) {
@@ -1487,10 +1541,12 @@ private:
 						broken = disj(broken, flag);
 			return y == x ? neg(broken) : broken;
 		};
-		for (size_t most = 16;; most *= 2) {
-			const auto one = within(x, most);
-			const auto other = within(neg(x),
-				one ? std::min(most, flags_in(*one)) : most);
+		for (size_t most = 16;; most = most > no_limit / 2 ? no_limit : most * 2) {
+			const size_t before = work_ - extra_;
+			const auto one = within([&] { return value(x); }, most);
+			auto opposite = [&] { return value(neg(x)); };
+			const auto other = one ? beside(opposite, std::min(most, flags_in(*one)),
+				before) : within(opposite, most);
 			if (spent()) return no_rule(false_);
 			if (one && (!other || flags_in(*one) <= flags_in(*other)))
 				return *one;
@@ -1530,10 +1586,10 @@ private:
 		tick();
 		const data_bdd::nd n = guards_.nodes[d];
 		const int x = guard_atoms_[n.var], hi = guard(n.hi), lo = guard(n.lo);
-		const int g = guards_.conj(n.lo, n.hi) == n.lo
-			? disj(lo, conj(x, hi)) : guards_.conj(n.lo, n.hi) == n.hi
-			? disj(hi, conj(neg(x), lo))
-			: disj(conj(x, hi), conj(neg(x), lo));
+		const auto both = guards_.conj(n.lo, n.hi);
+		const int yes = both == n.hi ? hi : conj(x, hi);
+		const int no = both == n.lo ? lo : conj(neg(x), lo);
+		const int g = disj(yes, no);
 		return diagrams_.emplace(g, d), guard_of_[d] = g;
 	}
 
@@ -1543,8 +1599,10 @@ private:
 	void add(guarded& to, const std::set<int>& d, int where) {
 		if (where == false_) return;
 		auto [it, fresh] = to.try_emplace(d, where);
-		if (!fresh) it->second = guard(guards_.disj(diagram(it->second),
-			diagram(where)));
+		if (!fresh) {
+			const auto old = diagram(it->second), now = diagram(where);
+			it->second = guard(guards_.disj(old, now));
+		}
 	}
 	// disjunctions as sets of bits, one for each disjunct in them
 	using bits = std::vector<uint64_t>;
@@ -1579,7 +1637,8 @@ private:
 	template <bool InDisjunction = false>
 	std::vector<bits> implying(const numbering& n) {
 		std::vector<bits> rows(n.each.size(), n.none());
-		for (size_t i = 0; i < n.each.size(); ++i)
+		for (size_t i = 0; i < n.each.size(); ++i) {
+			charge();
 			for (size_t j = 0; j < n.each.size(); ++j) {
 				const int x = n.each[i], y = n.each[j];
 				if constexpr (InDisjunction) {
@@ -1587,6 +1646,7 @@ private:
 						&& implies(x, y)) set(rows[i], j);
 				} else if (implies(y, x)) set(rows[i], j);
 			}
+		}
 		return rows;
 	}
 	static void include(bits& a, const bits& b) {
@@ -1677,16 +1737,16 @@ private:
 		if (d.empty()) return after_steps_[d] = { { {}, true_ } };
 		std::set<int> rest = d;
 		rest.erase(std::prev(rest.end()));
-		return after_steps_[d] = either(after_step(rest),
-			after_step(*d.rbegin()));
+		const auto& a = after_step(rest);
+		return after_steps_[d] = either(a, after_step(*d.rbegin()));
 	}
 	// what x asks at this step, of this step on
 	guarded at_step(int x) {
 		if (is_past(x)) return after_step(x);
 		const formula f = f_[x];
 		if (f.k != op::conj && f.k != op::disj) return { { { x }, true_ } };
-		return f.k == op::conj ? both(at_step(f.a), at_step(f.b))
-			: either(at_step(f.a), at_step(f.b));
+		auto a = at_step(f.a), b = at_step(f.b);
+		return f.k == op::conj ? both(std::move(a), b) : either(a, b);
 	}
 	guarded both(guarded a, const guarded& b) {
 		for (const auto& [d, g] : b) add(a, d, g);
@@ -1739,7 +1799,9 @@ private:
 		if (const int c = std::max(fixed_in(p), fixed_in(q)); c >= 0) {
 			auto with = [&](int value) { return since_followed(
 				with_fixed(p, c, value), with_fixed(q, c, value)); };
-			return disj(conj(c, with(true_)), conj(neg(c), with(false_)));
+			const int yes = conj(c, with(true_));
+			const int no = with(false_);
+			return disj(yes, conj(neg(c), no));
 		}
 		guarded flags;
 		guarded asked;
@@ -1755,7 +1817,8 @@ private:
 			guarded before{ { {}, neg(prev(true_)) } };
 			for (const auto& [n, gs] : guards)
 				add(before, n, prev(guard(diagram(any_of_all(gs)))));
-			asked = either(at_step(q), both(at_step(p), before));
+			auto now = at_step(q);
+			asked = either(now, both(at_step(p), before));
 			for (const auto& [d, g] : asked)
 				if (!flags.contains(d)) flags[d] = make_flag();
 		} while (flags.size() != known);
@@ -1822,8 +1885,10 @@ private:
 		}
 		// closed under implication, so that of the disjunctions that imply
 		// each other the first one stays, and no flag waits for itself
-		for (size_t m = 0; m < by.size(); ++m) for (bits& es : by)
-			if (has(es, m)) include(es, by[m]);
+		for (size_t m = 0; m < by.size(); ++m) {
+			charge();
+			for (bits& es : by) if (has(es, m)) include(es, by[m]);
+		}
 		size_t i = 0;
 		for (const auto& [d, x] : flags) {
 			std::set<int> others;
@@ -1920,8 +1985,8 @@ private:
 	int fixed_in(int x) const {
 		std::set<int> seen;
 		auto in = [&](auto&& self, int y) -> int {
-			if (f_[y].fixed) return y;
 			const formula f = f_[y];
+			if (f.fixed) return f.k == op::neg ? f.a : y;
 			if (f.k == op::letter || f.k == op::now || f.k == op::before
 				|| f.a < 0 || !seen.insert(y).second) return -1;
 			std::set<int> xs;
@@ -2195,11 +2260,17 @@ private:
 		}
 		return row_literal(k == op::recurrence ? k : op::event, row);
 	}
+	std::map<std::pair<int, int>, int> placed_expressions_;
 	int placed(int e, int start) {
 		const formula x = e_[e];
 		if (x.k == op::letter) return e;
-		if (x.k < op::event) return join_each(x.k, e_[e].parts,
-			[&](int p) { return placed(p, start); });
+		if (x.k < op::event) {
+			const auto key = std::pair{ e, start };
+			if (auto it = placed_expressions_.find(key); it != placed_expressions_.end())
+				return it->second;
+			return placed_expressions_[key] = join_each(x.k, e_[e].parts,
+				[&](int p) { return placed(p, start); });
+		}
 		const int v = placed(x.k, x.a, start);
 		return x.b ? v : negated(v);
 	}
@@ -2242,6 +2313,66 @@ private:
 	void clauses_in(const clause_expr& c, std::set<int>& out) const {
 		if (c.k == clause_expr::kind::clause) out.insert(c.clause);
 		for (const auto& x : c.of) clauses_in(x, out);
+	}
+	// A top-level G p supplies p at every step of its clause, including
+	// the steps that a since will remember. Keep the premise itself.
+	// A delayed rule can settle a recurrence even where the prefix can
+	// still meet a single goal. If only the first step is outside the
+	// rule, F q (respectively G q) reduces to q when all later q are
+	// false (respectively true).
+	int under_invariants(int x, int start, const std::set<int>& holds) {
+		if (holds.empty() || is_past(x)
+			|| (is_always(x) && holds.contains(f_[x].a))) return x;
+		std::map<int, int> known;
+		each_of(x, [&](int y) {
+			const bool forever = is_always(y);
+			if (!forever && !is_sometimes(y)) return;
+			const bool constant = is_constant(y);
+			const int body = forever ? f_[y].a : f_[y].b;
+			const int p = !constant ? body : forever ? f_[body].b : f_[body].a;
+			if (f_[p].k != op::letter) return;
+			// A counterexample to the value supplied by the rule.
+			const int opposite = forever != constant ? neg(p) : p;
+			for (int h : holds) {
+				tick();
+				const int bad = conj(h, opposite);
+				if (bad == false_) {
+					known[y] = forever != constant;
+					break;
+				}
+				std::set<int> changes;
+				const int l = f_[bad].a;
+				const int tail = l_.changes(l, changes, false);
+				if (changes.empty()) continue;
+				// With the clocks settled, a moving letter is the same
+				// test at each step. A fixed read can coincide with it
+				// at just one step, which proves nothing about the next.
+				auto impossible = [&](int t) {
+					return l_.last_fixed(l, t) < 0 && l_.instance(l, t, t) == 0;
+				};
+				if (!impossible(std::max(start, tail))) continue;
+				if (constant) {
+					known[y] = !forever;
+					break;
+				}
+				changes.insert(start);
+				if (start < tail) changes.insert(start + 1);
+				int last = -1;
+				for (int t : changes)
+					if (t >= start && t < tail && !impossible(t)) last = t;
+				if (last <= start) known[y] = last < 0 ? int(forever) : p;
+			}
+		});
+		if (known.empty()) return x;
+		auto change = [&](int y) {
+			// A rule used as a premise is still asked in full.
+			if (is_always(y) && holds.contains(f_[y].a)) return y;
+			return rebuilt(y, [&](int z) {
+				if (auto it = known.find(z); it != known.end()) return it->second;
+				return is_past(z) ? z : -1;
+			});
+		};
+		return f_[x].k == op::conj ? join_each(op::conj, x, change) : change(x);
 	}
 	int placed(const clause_expr& c) {
 		if (c.k == clause_expr::kind::clause)
@@ -2334,7 +2465,7 @@ private:
 	// The game of the clauses as they are; nullopt when it is refused or takes
 	// more than the most work.
 	std::optional<reduced_arena> made(const clause_expr& written) {
-		work_ = 0, size_ = l_.size(), no_rule_ = false;
+		work_ = extra_ = 0, size_ = l_.size(), no_rule_ = false;
 		const size_t clauses = starts_.size();
 		auto a = made_of(ends_joined(written));
 		starts_.resize(clauses);
@@ -2344,10 +2475,26 @@ private:
 		exprs_.assign(starts_.size(), false_);
 		std::set<int> used;
 		clauses_in(c, used);
+		// Only compulsory clauses at the same start can supply a rule.
+		// In particular no side of a disjunction can speak for another.
+		std::map<int, std::set<int>> holds;
+		auto gather = [&](const clause_expr& p) {
+			if (p.k != clause_expr::kind::clause) return;
+			const auto& s = starts_[p.clause];
+			if (s.over >= 0) return;
+			std::set<int> parts, bodies;
+			operands(op::conj, s.x, parts);
+			for (int o : parts) if (is_always(o))
+				operands(op::conj, f_[o].a, bodies);
+			for (int b : bodies) if (f_[b].k == op::letter)
+				holds[s.start].insert(b);
+		};
+		if (c.k == clause_expr::kind::all) for (const auto& p : c.of) gather(p);
+		else gather(c);
 		for (int i : used) {
 			const auto [over, runs, x, start] = starts_[i];
 			if (refused_) break;
-			const int y = followed(x);
+			const int y = followed(over < 0 ? under_invariants(x, start, holds[start]) : x);
 			exprs_[i] = over < 0 ? at_start(y)
 				: tracked(op::start, y, over, conj(runs, neg(prev(since_(true_,
 					disj(over, neg(runs)))))));
@@ -2357,7 +2504,7 @@ private:
 		// what is numbered by the steps of the game made before
 		from_.clear(), flags_.clear(), flag_ids_.clear();
 		rows_.clear(), row_ids_.clear(), instances_.clear();
-		placed_.clear(), placed_fixed_.clear(), merged_.clear();
+		placed_.clear(), placed_fixed_.clear(), placed_expressions_.clear(), merged_.clear();
 		told_.clear(), early_.clear();
 		row_reads_.clear(), flag_reads_.clear(), all_read_.clear();
 		subjects_.clear(), came_.clear();
@@ -2367,6 +2514,10 @@ private:
 		if (refused_) return std::nullopt;
 		if (settled_ && !settle(e, *settled_)) return std::nullopt;
 		if (in_bits_) e = events_in_flags(e);
+		if (auto* p = reduction_choices::current) {
+			p->required = work_ - extra_;
+			p->compared = extra_;
+		}
 		bound_labels();
 		reduced_arena a = build(e);
 		const bool over = spent();

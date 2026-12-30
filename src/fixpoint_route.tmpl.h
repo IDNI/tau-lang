@@ -80,6 +80,7 @@ class letters {
 	const char* order_ = nullptr; // order_taken()
 	std::map<std::pair<int, bool>, int> clocked_;
 	subtree_map<node, int> ids_;
+	subtree_map<node, int> bits_; // the letter saying a two-valued read is 1
 	trefs read_;
 
 	static data_bdd::id id(int l) { return static_cast<data_bdd::id>(l); }
@@ -141,13 +142,32 @@ class letters {
 		tref no = tau::build_wff_neg(f);
 		if (auto it = ids_.find(no); it != ids_.end())
 			return neg(it->second);
+		// The two equations on a bit are opposite letters, also when a
+		// rule uses one spelling and a goal uses the other. Only a bare
+		// read has its declared width independently of widening.
+		tref bit = nullptr;
+		bool one = false, equal, flip;
+		if (const auto sides = code_equality<node>(f, equal, flip))
+			for (size_t i = 0; i < 2; ++i) {
+				const tref v = (*sides)[i].var;
+				const int b = (*sides)[1 - i].constant;
+				if (!v || b < 0) continue;
+				const size_t type = find_ba_type<node>(v);
+				if (!type || !(pack_type_is_two_element<node>(type)
+					|| pack_modular_width<node>(type) == 1)) continue;
+				bit = v, one = (b == 1) == equal;
+				if (auto it = bits_.find(bit); it != bits_.end())
+					return one ? it->second : neg(it->second);
+				break;
+			}
 		const uint32_t v = new_variable(place(f, places_,
 			[&] { return new_place(); }, true));
 		const int l = spell(functions_.var(v),
 			{ .size = 1, .f = f, .clock = false });
 		if (functions_.full) return 0;
-		spell(functions_.var(v, false),
+		const int opposite = spell(functions_.var(v, false),
 			{ .size = 1, .f = no, .clock = false });
+		if (bit && !functions_.full) bits_.emplace(bit, one ? l : opposite);
 		read_.push_back(f);
 		return l;
 	}
@@ -559,6 +579,7 @@ class lowering {
 	fixpoint_reduction<letters<node>>& f_;
 	const subtree_map<node, tref>& played_;
 	const int_t lookback_; // the deepest of the formulas
+	const int_t prefix_; // steps played before an infinite clause starts
 	// fixed steps so near to each other are read by one letter, even where
 	// nothing looks back so far. The number is measured, no law, and further
 	// ones were not tried: for eight rules, each about two steps that lie
@@ -631,8 +652,8 @@ public:
 	/// The comparisons of @p played stand for what they are given there; the
 	/// formulas read back @p lookback steps at most.
 	lowering(letters<node>& l, fixpoint_reduction<letters<node>>& f,
-		const subtree_map<node, tref>& played, int_t lookback)
-		: l_(l), f_(f), played_(played), lookback_(lookback) {}
+		const subtree_map<node, tref>& played, int_t lookback, int_t prefix = 0)
+		: l_(l), f_(f), played_(played), lookback_(lookback), prefix_(prefix) {}
 
 	int operator()(tref n) {
 		if (auto it = done_.find(n); it != done_.end()) return it->second;
@@ -653,7 +674,7 @@ public:
 		auto of = [&](tref n) { return (*this)(tau::reget(n)); };
 		return clause_expr{ clause_expr::kind::clause, c.until
 			? f_.clause_until(of(c.until->over), of(c.until->runs), x,
-				c.start) : f_.clause(x, c.start) };
+				c.start) : f_.clause(x, c.start + prefix_) };
 	}
 
 	// The clauses of @p n.
@@ -1287,7 +1308,13 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 	for (bool held : { false, true }) {
 		if ((why = unplayable<node>(fm, start_time, finite)))
 			return left(why);
-		letters<node> l(start_time, { fm });
+		// Revision can ask about the running rule before supplying the
+		// played window. Let its relative reads see one possible play of
+		// that window. The clauses still start at the requested step.
+		// A game with the actual window must use that window as given.
+		const int_t prefix = start_time && !program && !data_game_start_scope<node>::given()
+			? std::min(start_time, body_max_lookback<node>(fm)) : 0;
+		letters<node> l(start_time - prefix, { fm });
 		using reduction = fixpoint_reduction<letters<node>>;
 		reduction f(l, 64, program ? reduction::program_work
 			: ltl_route_verdict_work ? ltl_route_verdict_work
@@ -1296,7 +1323,7 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 		// choice: 12 steps are quick here, 16 are not.
 		if (!held) f.most_waiting = 8;
 		const int_t lookback = get_deepest_lookback<node>(fm);
-		lowering<node> lower(l, f, played, lookback);
+		lowering<node> lower(l, f, played, lookback, prefix);
 		auto clauses_of = [&](lowering<node>& lower) {
 			written_formulas<node> formulas(start_time, type);
 			typename lowering<node>::reading read(formulas, finite);

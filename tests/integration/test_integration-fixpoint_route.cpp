@@ -145,6 +145,15 @@ TEST_SUITE("fixpoint route: the commands") {
 			false, false);
 	}
 
+	TEST_CASE("a rule from step one leaves the first witness but prevents recurrence") {
+		// At step 1 the once can remember that the bit was 1 at step 0.
+		// A recurring goal would also need a witness at or after step 1.
+		check("(G ([t < 1] || o1[t]:bv[1] = 0))"
+			" && (F ([t = 1] && O (F (o1[t]:bv[1] = 1))))", true, true);
+		check("(G ([t < 1] || o1[t]:bv[1] = 0))"
+			" && (F ([t = 1] && O (G F (o1[t]:bv[1] = 1))))", false, false);
+	}
+
 	TEST_CASE("what a finite trace leaves out") {
 		check("G (o1[t]:sbf = i1[t+1]:sbf)", false, false);
 		// a trace of one step meets it, and none that has to reach a second

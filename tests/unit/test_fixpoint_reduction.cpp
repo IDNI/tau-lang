@@ -49,7 +49,9 @@ struct fm {
 	bool starred = false;
 };
 
-const std::string streams = "ipq";
+constexpr char stream_names[] = "ipq";
+struct ready_for_arena {};
+const std::string streams = stream_names;
 const std::array<std::string, 6> comparisons = { "<", "<=", ">", ">=", "=", "!=" };
 
 bool compares(int c, int t, int n) {
@@ -172,9 +174,15 @@ public:
 			before_start |= a.k == kind::early;
 		return y;
 	}
-	void tick() {}
+	bool reduce_only = false;
+	size_t ticks = 0;
+	void tick() { ++ticks; }
 	size_t size() const { return f_.nodes.size(); }
-	void grow_at_most(size_t n) { f_.grow_at_most(std::min(n, f_.room())); }
+	// bound_labels is the boundary between reduction and arena construction.
+	void grow_at_most(size_t n) {
+		if (reduce_only) throw ready_for_arena{};
+		f_.grow_at_most(std::min(n, f_.room()));
+	}
 	bool full() const { return f_.full; }
 	void grow_freely() { f_.grow_freely(), f_.full = false; }
 	// word(name, step) is the value of a stream at a step
@@ -522,7 +530,7 @@ private:
 
 // ── words ────────────────────────────────────────────────────────────────
 
-using letter = std::array<bool, 3>;
+using letter = std::array<bool, sizeof(stream_names) - 1>;
 using window = std::array<letter, letters::back>;
 
 letter letter_of(int i, int o) { return { i == 1, (o & 1) != 0, (o & 2) != 0 }; }
@@ -1825,6 +1833,71 @@ TEST_SUITE("the size of the game") {
 		CHECK(game("(G (S i (G p)))").r.flags() == 0);
 		CHECK(game("(G (S i (F (G p))))").r.flags()
 			== game("(F (G p))").r.flags());
+	}
+	TEST_CASE("a successful reduction pays only a multiple of its steps for another") {
+		// Each alternative needs just its last unbroken stretch. Following
+		// the disjunction as a whole tries a guard for each subset.
+		letters l;
+		l.reduce_only = true;
+		reduction r(l);
+		int alternatives = 0;
+		for (int k = 0; k < 14; ++k)
+			alternatives = r.disj(alternatives, r.always(r.letter(l.read(k, 0))));
+		const int x = r.sometimes(r.conj(r.letter(l.time(3, 1)), alternatives));
+		const reduction::clause_expr c{ reduction::clause_expr::kind::clause, r.clause(x, 0) };
+		reduction_choices choices;
+		const scoped_value recording(reduction_choices::current, &choices);
+		l.ticks = 0;
+		CHECK_THROWS_AS(r.game_within(c, SIZE_MAX - 1), ready_for_arena);
+		CHECK(l.ticks < 8192);
+		CHECK(choices.compared > 0);
+		CHECK(choices.compared <= 8 * choices.required);
+		CHECK(r.flags() <= 14);
+	}
+	TEST_CASE("an event already reduced as a disjunct is reused on its own") {
+		letters l;
+		l.reduce_only = true;
+		reduction r(l);
+		const auto both = clauses(r, l, conjuncts(parse("(F (| (G p) (G q)))")));
+		const auto one = clauses(r, l, conjuncts(parse("(F (G p))")));
+		CHECK_THROWS_AS(r.game_within(both, SIZE_MAX - 1), ready_for_arena);
+		// Asking for the first alternative takes only the ticks of
+		// placing the result, just as on its next direct use.
+		l.ticks = 0;
+		CHECK_THROWS_AS(r.game_within(one, SIZE_MAX - 1), ready_for_arena);
+		const size_t first = std::exchange(l.ticks, 0);
+		CHECK_THROWS_AS(r.game_within(one, SIZE_MAX - 1), ready_for_arena);
+		CHECK(l.ticks == first);
+	}
+	TEST_CASE("an invariant settles both occurrences of a future test inside the past") {
+		std::mt19937 rng(3012);
+		for (const char* f : {
+			"(& (G (! i)) (F (O (& (| (F i) p) (| (G (F i)) q)))))",
+			"(& (F (O (& (| (G (F i)) q) (| (F i) p)))) (G (! i)))",
+			"(& (G i) (F (S q (<-> (G i) p))))",
+			"(& (G (| t<1 (! i))) (F (& t=1 (O (F i)))))" })
+		{
+			CAPTURE(f);
+			const spec s = conjuncts(parse(f));
+			const game g(s);
+			REQUIRE(g.arena.has_value());
+			// Only the past operator can still need a flag.
+			CHECK(g.r.flags() <= 1);
+			CHECK(g.r.following_flags() == 0);
+			CHECK(agrees(g, s, rng, 100));
+		}
+	}
+	TEST_CASE("a later or optional invariant cannot erase an earlier witness") {
+		std::mt19937 rng(3013);
+		for (const spec& s : {
+			spec{ true, { { parse("(G (! i))"), 2 }, { parse("(O (F i))"), 0 } } },
+			spec{ false, { { parse("(G (! i))"), 0 }, { parse("(O (F i))"), 0 } } },
+			conjuncts(parse("(& (G (| t<2 (! i))) (F (& t=2 (O (F i)))))")) })
+		{
+			const game g(s);
+			REQUIRE(g.arena.has_value());
+			CHECK(agrees(g, s, rng, 100));
+		}
 	}
 	TEST_CASE("a comparison of a fixed step is recalled where a time constraint guards it") {
 		// one flag for each comparison and one for each since; told by cases,

@@ -246,6 +246,23 @@ TEST_SUITE("fixpoint route: verdicts") {
 		lost("o1[1]:sbf = 1 && (always ([t > 0] -> (i1[t-1]:sbf = 1 -> o1[t]:sbf = 0))).");
 	}
 
+	TEST_CASE_FIXTURE(own_session, "zero and one are opposite letters only on a bit") {
+		for (const std::string type : { "bv[1]", "bv[2]", "sbf" }) {
+			CAPTURE(type);
+			const definitions_scope<node_t> session;
+			const tref zero = spec_main("o1[t]:" + type + " = 0.");
+			const tref one = spec_main("o1[t]:" + type + " = 1.");
+			REQUIRE(zero);
+			REQUIRE(one);
+			for (bool reverse : { false, true }) {
+				fixpoint_route_detail::letters<node_t> l(0, {});
+				const int a = l.number(reverse ? one : zero);
+				const int b = l.number(reverse ? zero : one);
+				CHECK((a == l.neg(b)) == (type == "bv[1]"));
+			}
+		}
+	}
+
 	// a game has no vertex or edge for each set of requests or goals
 	TEST_CASE_FIXTURE(own_session, "many requests and goals") {
 		std::string requests, goals;
@@ -482,18 +499,21 @@ TEST_SUITE("fixpoint route: a later start") {
 		lost("(sometimes always o1[t]:sbf = i1[4]:sbf) && (always sometimes o1[t] = 1).", 3);
 	}
 
-	// A formula read for a decision starts at step 0 (README "Lookback
-	// initialization"): its always statement, which looks two steps back, is
-	// written out at the fixed steps 0 and 1, here as o1[0] = 0 and
-	// o1[1] = 0. Asked from step 4, these lie before the start, and the route
-	// leaves a formula that reads a fixed step before its start to the
-	// pipeline. No run asks this: a revision reads an update without the
-	// start at step 0. Without a lookback nothing is written out, the route
-	// plays, and no step from 4 on satisfies the constraint.
+	// A read under its guard stays relative to the step. Revision can ask about
+	// the running part at a later step before it supplies the steps played,
+	// so any play of the steps just before the start counts. Only step 2 can
+	// meet the goal, and exactly where o2[0] was 1.
 	TEST_CASE_FIXTURE(own_session, "a lookback written out at step 0, asked from a later step") {
 		const char* spec = "(always (([t > 1] && [t < 3]"
 			" && o2[t-2]:sbf = 1) || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).";
-		CHECK(verdict(spec, 4) == fixpoint_verdict::not_taken);
+		for (int_t start : { 1, 2 }) {
+			won(spec, start);
+			// Substitute each possible truth of the read at step 2.
+			won("(always ([t = 2] || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).", start);
+			lost("(always o1[t]:sbf = 0) && (sometimes o1[t] = 1).", start);
+		}
+		lost(spec, 3);
+		lost(spec, 4);
 		lost("(always (([t < 3] && o2[t]:sbf = 1)"
 			" || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).", 4);
 	}
@@ -520,7 +540,7 @@ TEST_SUITE("fixpoint route: a later start") {
 			row{ "(always ([t > 6] -> o1[t]:sbf = i1[t-1]:sbf))"
 				" && (sometimes ([t > 7] && o1[t] = 1)).", "FFFFF" },
 			row{ "(always (([t > 1] && [t < 3] && o2[t-2]:sbf = 1)"
-				" || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).", "T----" } })
+				" || o1[t]:sbf = 0)) && (sometimes o1[t] = 1).", "TFFFF" } })
 		{
 			CAPTURE(q.spec);
 			tref fm = prepared(q.spec);
