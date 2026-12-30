@@ -3400,10 +3400,11 @@ private:
 			const size_t initial = initial_blocks(group, [&](size_t x) {
 				return std::tuple(std::min<size_t>(x, 2), a.v[x].system, level[x], a.v[x].bits);
 			});
-			const size_t groups = refine_by_moves(group, initial, [&](size_t x) {
+			const size_t groups = refine_by_targets(group, initial, [&](size_t x) {
 				tick();
 				return moves(a, x, group);
-			});
+			}, [&](size_t x) {
+				return a.v[x].edges | std::views::transform(&reduced_arena::edge::dst); });
 			reduced_arena q;
 			q.v.reserve(groups);
 			for (size_t x = 0; x < n; ++x) {
