@@ -7963,17 +7963,12 @@ private:
 		for (const bool most : { true, false }) {
 			if (guessed && *guessed != most) continue;
 			tref x = (most ? ends.greatest : ends.least).template as_formula<node>();
-			// Read the written binders with the truth of each missing
-			// comparison fixed. That truth is a parameter of the entire
-			// quantified statement, even when the comparison named x.
-			x = at(x, j);
-			if (x && !is_T(x) && !is_F(x) && !truths.empty()) {
-				auto bound = normalize_non_temp<node>(most
-					? tau::build_wff_ex_many(truths, x)
-					: tau::build_wff_all_many(truths, x));
-				if (!bound.has_value()) return nullptr;
-				x = bound.value();
-			}
+			// The truth of each missing comparison is a parameter of the
+			// entire quantified statement, even when the comparison named x.
+			// All are bound before anything is decided: `ex x` alone would
+			// first get a normal form with one case for each choice of them.
+			x = at(most ? tau::build_wff_ex_many(truths, x)
+				: tau::build_wff_all_many(truths, x), j);
 			if (!x || (says && !tau::subtree_equals(says, x))) return nullptr;
 			says = x;
 		}
