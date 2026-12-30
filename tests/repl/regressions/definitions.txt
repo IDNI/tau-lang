@@ -4957,8 +4957,9 @@ sum_of_a_body_typed_by_the_formula_beside_a_read_back
 	> p() := o2[t] + o3[t] = 0
 	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t]:bv[2] = {3} && o3[t]:bv[2] = {1} && p())
 
+# The definition stands before the directive, so it wraps in the question after it too.
 sum_of_a_body_typed_by_the_formula_with_overflow_off_beside_a_read_back
-	right text %1: F
+	right text %1: T
 	> p() := o2[t] + o3[t] = 0
 	> overflow off
 	> sat G ([t < 1] || o9[t]:sbf = o9[t-1]:sbf) && G (o2[t]:bv[2] = {3} && o3[t]:bv[2] = {1} && p())
