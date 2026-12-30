@@ -35,6 +35,29 @@ finite_trace_always_without_input_is_empty
 	> set ltl-semantics finite
 	> unrealizable {always o2[t]:sbf = 0}:tau & {always o2[t]:sbf = 0}:tau' != 0
 
+# The system chooses the step at which a finite trace ends (README, Finite traces), and a
+# program may choose it by an input: with i1[0] = 1 it ends at step 0, else later. Neither
+# "ends at step 0" nor "goes on after step 0" holds on all its traces, so the program is in
+# neither set and the two sets together are not everything: F.
+neither_set_holds_a_program_whose_length_an_input_decides
+	open
+	right F
+	> set ltl-semantics finite
+	> sat { !(F [t >= 1]) }:tau | { F [t >= 1] }:tau = 1
+
+# That program written down. It is in the complement of both sets.
+a_program_whose_length_an_input_decides_is_outside_both_sets
+	right T
+	> set ltl-semantics finite
+	> sat { (i1[0]:bv[1] = 1 -> !(F [t >= 1])) && (i1[0]:bv[1] = 0 -> F [t >= 1]) }:tau & ({ !(F [t >= 1]) }:tau)' & ({ F [t >= 1] }:tau)' != 0
+
+# The two sets again, each with a statement on i1 that is always true. It changes neither set.
+neither_set_holds_a_program_whose_length_a_named_input_decides
+	open
+	right F
+	> set ltl-semantics finite
+	> sat { i1[0]:bv[1] = i1[0] && !(F [t >= 1]) }:tau | { i1[0]:bv[1] = i1[0] && F [t >= 1] }:tau = 1
+
 # The same formula over finite traces. A trace of two steps with o1 = 1, then 0,
 # makes both disjuncts false at step 0, as above. A comparison that reads past
 # the end is false, and that does not matter here.
