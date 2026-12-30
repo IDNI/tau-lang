@@ -1949,8 +1949,19 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 	// it has no clock that tells the update from the run.
 	if (tau_ba_detail::read_with_run(*this)) {
 		result<bool> r;
-		TAU_TRY(const bool shown, run_normalizes_to(*this, one));
-		if (shown) return r.with_value(true);
+		// The normal form of a union writes out all its intersections. Where they are more
+		// than program-set-max-disjuncts, only the question about every past is asked: it
+		// takes one choice after the other.
+		bool written = true;
+		if (const size_t max = program_set_max_disjuncts_param;
+			max && tau_ba_detail::is_expression(*this)) {
+			TAU_TRY(const auto set, program_set_of_term<node>(term->get()));
+			written = program_set_detail::intersection_count(set, max) != 0;
+		}
+		if (written) {
+			TAU_TRY(const bool shown, run_normalizes_to(*this, one));
+			if (shown) return r.with_value(true);
+		}
 		const tau_ba<BAs...> alone(*this, false, written_relative);
 		return r.with_value(
 			(!tau_ba_detail::step_zero_tells(alone, one) || alone == one)
