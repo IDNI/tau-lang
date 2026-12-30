@@ -1917,6 +1917,14 @@ ltl_strategy_as_safety_formula(tref fm,
 	return r.with_value(full_t{ safety, std::move(sol) });
 }
 
+// Whether @p rep tells of a tool that did not start or that a signal ended
+// (spawn_capture), which says nothing about its question.
+inline bool tool_ended_by_accident(const report& rep) {
+	return std::ranges::any_of(rep.nodes(), [&](const auto& n) {
+		return n.tag == code::io_error || (n.tag == code::runtime_error
+			&& rep.str(n.key) == "the command was killed by a signal"); });
+}
+
 /** @internal @copydoc ltl_to_safety_formula_full @endinternal */
 // The game of the strategy is the game of the verdict
 // (is_ltl_aba_realizable): where a past tester over a future operand reads
@@ -1952,15 +1960,19 @@ ltl_to_safety_formula_full(tref fm,
 		// Neither way has a program soon for every formula. A verdict takes the answer
 		// that comes first (by_game_or_pipeline). A program has to be the same in every
 		// run, so here one way follows the other. The first turn ends with the first
-		// round of games, whose bounds read no clock.
+		// round of games, whose bounds read no clock. Nor do those of the pipeline's
+		// turn, as the later rounds wait for its end.
 		const bool two_ways = ltl_fixpoint_route_param
 			&& realizability_has_game_operators<node>(fm);
 		bool unfinished = false;
 		auto by_route = fixpoint_route_strategy<node>(asked, *data_strategy,
 			needs_machine, two_ways ? &unfinished : nullptr);
 		if (unfinished) {
-			if (ltlsynt_available()) {
+			bool failed = !ltlsynt_available();
+			if (!failed) {
 				const scoped_value off{ ltl_fixpoint_route_param, false };
+				const ltlsynt_question_scope small(ltlsynt_side_question);
+				const data_game_work_scope quick(size_t{1} << 25);
 				bool lost = false;
 				auto other = ltl_to_safety_formula_full<node>(
 					formula_for_pipeline<node>(fm), data_strategy,
@@ -1974,7 +1986,12 @@ ltl_to_safety_formula_full(tref fm,
 					if (unrealizable) *unrealizable = lost;
 					return other;
 				}
+				failed = tool_ended_by_accident(other.report());
 			}
+			// the text alone does not tell then which program is played
+			if (failed) r.warning("ltlsynt did not start or was ended from outside, so the "
+				"program comes from the direct fixpoints alone; with ltlsynt it can be "
+				"another one");
 			by_route = fixpoint_route_strategy<node>(asked, *data_strategy,
 				needs_machine);
 		}
