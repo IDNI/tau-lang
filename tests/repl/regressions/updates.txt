@@ -10277,3 +10277,35 @@ once_inside_a_quantifier_retains_its_truth_in_a_meet
 	> { G (o1[t]:bv[1] = 1) && (ex x:bv[1] ((O ([run = 0] && o9[t]:bv[1] = x)) <-> x = 1)) }:tau & { G (o3[t]:bv[1] = 1) }:tau
 	> F
 	> F
+
+# After i2 = 1 the rule holds o1 at 1 whatever i3 is, so step 1 does not read i3. The update
+# speaks of i3 too, and i3 can have been 1 then: o3 is 1 from its first step on.
+update_does_not_take_what_the_rule_did_not_read_for_zero
+	right o1 1 1 1 1
+	right o3 x x 1 1
+	input i2 1 0 0 0
+	input i3 0 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 4 steps G ((o1[t]:bv[1] = 1) <-> (O (i2[t]:bv[1] = 1) || !(O (i3[t]:bv[1] = 1)))) && G (u[t] = i1[t])
+	> F
+	> G (O (i3[t]:bv[1] = 1) -> o3[t]:bv[1] = 1)
+	> F
+	> F
+
+# Here no o3 fits both an i3 that was 1 and one that was not.
+update_that_hangs_on_what_the_rule_did_not_read_is_refused
+	right o1 1 1 1 1
+	right text no update was performed
+	right no Updated specification
+	input i2 1 0 0 0
+	input i3 0 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 4 steps G ((o1[t]:bv[1] = 1) <-> (O (i2[t]:bv[1] = 1) || !(O (i3[t]:bv[1] = 1)))) && G (u[t] = i1[t])
+	> F
+	> G ((o3[t]:bv[1] = 1) <-> O (i3[t]:bv[1] = 1))
+	> F
+	> F

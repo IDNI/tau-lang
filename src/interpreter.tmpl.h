@@ -7861,18 +7861,20 @@ fold_run_history<node> interpreter<node>::history_reader(int_t anchor,
 {
 	if (open_way && !guess) guess = [](tref, int_t) {
 		return std::optional<bool>{}; };
+	// A carried value has some value for each input its steps did not read. It
+	// says the same to the rule it was carried for, and need not to an update.
+	typename fold_run_history<node>::carry_fn carried;
+	if (!of_update) carried = [this, anchor, open_way](tref op) -> std::optional<carried_past> {
+		auto it = past_carry_.find({ tau::trim_right_sibling(op), anchor, open_way });
+		if (it == past_carry_.end()) return std::nullopt;
+		return it->second.second;
+	};
 	return fold_run_history<node>(anchor, start,
 		[this, sample](tref v, int_t pos) -> tref {
 			if (sample) return sample(v, pos);
 			const tref x = history_.value(v, pos);
 			return x ? tau::trim(x) : nullptr;
-		}, oldest,
-		[this, anchor, open_way](tref op) -> std::optional<carried_past> {
-			auto it = past_carry_.find({ tau::trim_right_sibling(op), anchor,
-				open_way });
-			if (it == past_carry_.end()) return std::nullopt;
-			return it->second.second;
-		}, std::move(guess), of_update);
+		}, oldest, std::move(carried), std::move(guess), of_update);
 }
 
 template <NodeType node>
