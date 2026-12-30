@@ -5997,14 +5997,18 @@ result<tref> interpreter<node>::as_typed_(tref update, htref literal) {
 // (hangs_on_unplayed_), with 0 for each read that @p missing holds for. No truth of it
 // matters, so any does that the copies share which a normal form makes of both signs: for one
 // bit it writes `o9 != 1` as `o9 = 0`. With a bound variable a comparison has one truth for all
-// its values, and a value of the read would give each its own.
+// its values that need such a read (where_it_misses), and a value of it would give each its own.
 template <NodeType node>
 static tref with_zero_for_missing(tref a, const auto& missing) {
 	using tau = tree<node>;
-	if (speaks_of_variable<node>(a) || has_division<node>(a))
-		return tau::get(a).find_top([&](tref v) {
-			return is_child<node, tau::io_var>(v) && missing(v); })
-				? fold_run_history<node>::edge_value(a) : a;
+	if (speaks_of_variable<node>(a) || has_division<node>(a)) {
+		if (!any_read<node>(a, missing)) return a;
+		const tref open = fold_run_history<node>::edge_value(a);
+		const auto [misses, known] = where_it_misses<node>(a, missing);
+		if (tau::get(misses).equals_T()) return open;
+		return tau::get(open).equals_T() ? tau::build_wff_or(misses, known)
+			: tau::build_wff_and(tau::build_wff_neg(misses), known);
+	}
 	return with_reads<node>(a, [&](tref v) { return missing(v)
 		? tau::trim(input_before_start<node>(tau::get(v).get_ba_type())) : nullptr; });
 }
@@ -7968,9 +7972,15 @@ private:
 				if (t.child_is(tau::bf_interval))
 					if (tref both = comparisons_of_interval<node>(n))
 						return self(self, both, one_way);
-				return one_way || (speaks_of_variable<node>(n)
+				const part open = one_way || (speaks_of_variable<node>(n)
 					&& std::ranges::any_of(reads, lost))
 						? part{ holds(0), false } : part{ tau::_T(), true };
+				// It is known where its arguments select entries that the run has.
+				const auto [misses, known] = where_it_misses<node>(n, unread);
+				if (is_T(misses)) return open;
+				const tref there = with_truth(open);
+				return { tau::build_wff_or(tau::build_wff_and(misses, there),
+					tau::build_wff_and(tau::build_wff_neg(misses), known)), false };
 			}
 			if (!t[0].has_child() || t.child_is(tau::constraint)) return { n, false };
 			const size_t before = truths.size();
@@ -8068,9 +8078,19 @@ private:
 		}
 		const tref truth = unknown || !guessed ? nullptr : guess(fm, j);
 		const bool told = is_T(truth) || is_F(truth);
+		auto lacks = [&](tref v) { return is_dropped(v) || is_guessed(v); };
+		// One comparison, or its negation, lacks a sample where its arguments select it.
+		if ((unknown || guessed) && is_read_comparison<node>(tau::get(fm).child_is(tau::wff_neg)
+			? tau::get(fm)[0].first() : fm))
+		{
+			const auto [misses, known] = where_it_misses<node>(fm, lacks);
+			if (!is_T(misses)) {
+				const tref there = at(misses, j);
+				return or3(and3(there, truth), and3(neg3(there), at(known, j)));
+			}
+		}
 		if ((unknown || guessed) && !is_read_comparison<node>(fm) && (told || !truth))
-			if (const tref same = between(fm, j, [&](tref v) {
-				return is_dropped(v) || is_guessed(v); }, is_dropped,
+			if (const tref same = between(fm, j, lacks, is_dropped,
 				told ? std::optional(is_T(truth)) : std::nullopt)) return same;
 		if (unknown || guessed) return truth;
 		subtree_map<node, tref> edges;

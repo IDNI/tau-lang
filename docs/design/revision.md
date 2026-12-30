@@ -583,6 +583,11 @@ An update written at step s holds from step s+1, which is its own step 0.
 - **A step before the run or before an output existed** has no sample.
   Each comparison that needs it has a truth of its own at that step.
   This truth is shared across the values of x, even in `o9[-2] = x`.
+  An entry of a table is an output of its own, and it is needed only
+  where the arguments select it. `where_it_misses` writes that as a
+  condition on them: `ex a o9[-2](a) != 0` is true if the run played
+  `o9[-2](0) = 1`, and open at a = 1 alone. A relation that
+  `separate_table_rows` split into its rows before gives the same answer.
   Revision tests the comparisons as written before varying discarded
   samples. `as_typed_` and `before_folding` retain even
   `o9[t-1] = o9[t-1]`. A comparison missing one read stays open even

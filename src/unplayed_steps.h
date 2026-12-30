@@ -126,6 +126,94 @@ bool speaks_of_variable(tref n) {
 		std::not_fn(is_child<node, tau::io_var>));
 }
 
+// A stream table read at an open argument, `at' & low | at & high` (table_at). Each entry is
+// a stream of its own, and the argument selects which of them are read. A product that was
+// written reads its factors whatever they are: the names of the entries tell the two apart.
+template <NodeType node>
+struct table_choice {
+	using tau = tree<node>;
+	tref at, low, high;
+
+	static std::optional<table_choice> of(tref n) {
+		const auto x = shaped(n);
+		if (!x) return {};
+		const tref a = first_entry(x->low), b = first_entry(x->high);
+		if (!a || !b || !is_above(a, b)) return {};
+		return x;
+	}
+
+private:
+	static std::optional<table_choice> shaped(tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::bf) || !t.child_is(tau::bf_or)) return {};
+		const auto& l = tau::get(t[0].first());
+		const auto& r = tau::get(t[0].second());
+		if (!l.child_is(tau::bf_and) || !r.child_is(tau::bf_and)) return {};
+		const auto& no = tau::get(l[0].first());
+		if (!no.child_is(tau::bf_neg)
+			|| !tau::subtree_equals(no[0].first(), r[0].first())) return {};
+		return table_choice{ r[0].first(), l[0].second(), r[0].second() };
+	}
+	// The entry that is read where each open argument is 0.
+	static tref first_entry(tref n) {
+		while (const auto x = shaped(n)) n = x->low;
+		const trefs reads = reads_of<node>(n);
+		return reads.size() == 1 ? reads.front() : nullptr;
+	}
+	// Whether @p y is the entry @p x of the same table at the same step with some argument
+	// at 1 in place of 0: `o9.b101[t]` and `o9.b001[t]`.
+	static bool is_above(tref x, tref y) {
+		const std::string& a = get_var_name<node>(x);
+		const std::string& b = get_var_name<node>(y);
+		const size_t dot = a.rfind(".b");
+		if (dot == std::string::npos || a.size() != b.size() || a == b
+			|| a.compare(0, dot + 2, b, 0, dot + 2) != 0
+			|| !tau::subtree_equals(tau::get(x)[0].second(), tau::get(y)[0].second()))
+				return false;
+		for (size_t i = dot + 2; i < a.size(); ++i)
+			if (a[i] != b[i] && (a[i] != '0' || b[i] != '1')) return false;
+		return true;
+	}
+};
+
+// Where the comparison @p a, or its negation, needs a read that @p missing holds for: T, or a
+// condition on the arguments of its tables, which can be bound variables. And what it says
+// elsewhere, where such a read has no part in it. Neither has such a read. After `o9[s](0) = 1`
+// alone, `o9[t-1](x) != 0` is true at x = 0 and open at x = 1.
+template <NodeType node>
+std::pair<tref, tref> where_it_misses(tref a, const auto& missing) {
+	using tau = tree<node>;
+	const use_hooks_guard<node> hooks_on(true);
+	auto without = [&](tref n) { return with_reads<node>(n, [&](tref v) {
+		return missing(v) ? tau::trim(build_bf_f_type<node>(tau::get(v).get_ba_type()))
+			: nullptr; }); };
+	std::map<tref, tref> done;
+	auto needs = [&](const auto& self, tref n) -> tref {
+		if (const auto it = done.find(n); it != done.end()) return it->second;
+		poll_limits();
+		trefs of;
+		if (is_child<node, tau::io_var>(n)) of = { missing(n) ? tau::_T() : tau::_F() };
+		// a join over the values of a variable reads what it reads for any of them
+		else if (is_logical_or_functional_quant<node>(n))
+			of = { any_read<node>(n, missing) ? tau::_T() : tau::_F() };
+		else if (const auto table = table_choice<node>::of(n)) {
+			const tref low = self(self, table->low), high = self(self, table->high);
+			of = { self(self, table->at) };
+			if (tau::subtree_equals(low, high)) of.push_back(low);
+			else {
+				const tref at = without(table->at),
+					none = tau::_0(tau::get(at).get_ba_type());
+				of.push_back(tau::build_wff_and(low,
+					tau::build_bf_neq(tau::build_bf_neg(at), none)));
+				of.push_back(tau::build_wff_and(high, tau::build_bf_neq(at, none)));
+			}
+		} else for (tref c : tau::get(n).children()) of.push_back(self(self, c));
+		return done.emplace(n, tau::build_wff_or(of)).first->second;
+	};
+	const tref where = needs(needs, a);
+	return { where, without(a) };
+}
+
 template <NodeType node>
 struct unplayed_steps {
 	using tau = tree<node>;
@@ -508,16 +596,19 @@ private:
 		const size_t mine = std::exchange(next, next + 3);
 		const std::string t = relative_time_variable<node>(a);
 		const trefs reads = tau::get(a).select_top(is_child<node, tau::io_var>);
-		bool unread = false; // whether nobody played one of them at the last step asked
-		bool open_here = false; // whether that varies
+		// At the last step asked: whether @p a needs a read that nobody played whatever the
+		// arguments of its tables are, and whether its truth varies there for some of them.
+		bool unread = false, open_here = false;
 		// @p a where its reads @p vs are asked at the step @p j of the update, and with
 		// @p alone at no other step
 		auto at_step = [&](const trefs& vs, int_t j, bool alone = true) {
 			subtree_map<node, tref> values;
+			subtree_set<node> nobody; // the reads that find nothing
 			found worst = found::own;
 			tref by = nullptr;
 			for (tref v : vs) {
 				const sample s = read(v, j);
+				if (s.kind == found::nothing) nobody.insert(v);
 				if (s.kind == found::played) values.emplace(tau::get(tau::bf, v), s.value);
 				if (s.kind == found::lost || s.kind == found::dropped) {
 					const bool discarded = s.kind == found::dropped;
@@ -530,19 +621,27 @@ private:
 				}
 				if (s.kind > worst) worst = s.kind, by = v;
 			}
-			unread = worst == found::nothing;
-			if (unread) {
-				open.push_back({ by, j });
-				if (speaks_of_variable<node>(a)) bound_truth = true;
-			}
-			open_here = unread && varies(by);
-			if (unread && keep_samples && alone)
-				if (tref own = truth_in_comparison(a, [j](tref v) {
-					return is_io_initial<node>(v) ? get_io_time_point<node>(v)
-						: j - get_io_var_shift<node>(v); })) return own;
 			// (a comparison that can stay is read again, which folds `x = x`)
-			return unread && !keep_samples ? truth(mine, open_here, way)
-				: values.empty() ? tau::reget(a) : rewriter::replace<node>(a, values);
+			auto with_values = [&values](tref f) { return values.empty() ? tau::reget(f)
+				: rewriter::replace<node>(f, values); };
+			unread = open_here = false;
+			if (nobody.empty()) return with_values(a);
+			open.push_back({ by, j });
+			open_here = varies(by);
+			const auto split = where_it_misses<node>(a,
+				[&nobody](tref v) { return nobody.contains(v); });
+			unread = tau::get(split.first).equals_T();
+			if (!unread || speaks_of_variable<node>(a)) bound_truth = true;
+			tref there = nullptr;
+			if (!keep_samples) there = truth(mine, open_here, way);
+			else if (alone) there = truth_in_comparison(a, [j](tref v) {
+				return is_io_initial<node>(v) ? get_io_time_point<node>(v)
+					: j - get_io_var_shift<node>(v); });
+			if (!there) return with_values(a);
+			if (unread) return there;
+			const tref misses = with_values(split.first);
+			return tau::build_wff_or(tau::build_wff_and(misses, there),
+				tau::build_wff_and(tau::build_wff_neg(misses), with_values(split.second)));
 		};
 		trefs fixed = reads, relative = reads;
 		std::erase_if(fixed, [](tref v) { return !is_io_initial<node>(v); });

@@ -7780,7 +7780,12 @@ use it too.
   Each comparison written in the update that needs it can be true or
   false independently at that step, even `o9[t-1] = o9[t-1]`. Copies of
   one occurrence share its truth, also across the values of a quantified
-  variable. Tau refuses the update if the choice matters. For example,
+  variable. Each entry of a [stream of functions](#streams-of-functions)
+  is an output of its own, and a comparison needs the entries that its
+  arguments select. So `ex a:bv[1] o9[t-1]:bf<bv[1]>[1->1](a) != 0` holds
+  after `o9[s](0) = 1`, also if no step played `o9[s](1)`. Whole functions
+  are compared entry by entry in the same way. Tau refuses the update if
+  the choice matters. For example,
   after `o1[s] = 0` the new `o9` does not matter in
   `always (o1[t-1]:bv[1] = 0 || o9[t-1]:bv[1] = 1 || [t > 0])`.
 
