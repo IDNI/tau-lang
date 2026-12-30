@@ -3695,7 +3695,8 @@ struct inference_walk {
 	// Unresolved terms wait until no later atom can settle them.
 	void unresolved(term_typer<node>& ty, tref where) {
 		if (state.round != state.finish) {
-			state.ask(state.round < state.counts && (ty.guessed || !ty.shifts.empty())
+			state.ask(state.round < state.counts
+				&& (ty.guessed || ty.numbers_wait || !ty.shifts.empty())
 				? state.counts : state.finish);
 			return;
 		}
@@ -3860,10 +3861,13 @@ struct inference_walk {
 				// A result that no call gave waits for the parameters. Solved for an
 				// open one it gives a type that nobody wrote: seven bits for the x of
 				// `f(x):bv[8] := x + x`.
-				apart = head && !state.wrapping && complete_type<node>(required)
-					&& waits_for_type(head) && !std::ranges::any_of(taken_by(head),
+				ty.parameters_wait = head && waits_for_type(head);
+				apart = ty.parameters_wait && !state.wrapping
+					&& complete_type<node>(required) && !std::ranges::any_of(taken_by(head),
 						[](const type_from_call& t) { return !t.place; });
 				if (apart) required = 0;
+				ty.open_result = head && !required
+					&& options.open->contains(get_rr_sig<node>(head));
 			}
 			tref typed = solve(ty, x, required);
 			if (apart) return x;

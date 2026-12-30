@@ -4735,10 +4735,17 @@ A type written on the head must agree with the result. To drop high bits
 write a cast around the expression. A function keeps the mode in which
 it was defined when called in another mode.
 
-In a function a bare number in `min` or `max` has the type of the result
-where the head gives one, else the type of the operand beside it:
-`f(x:bv[8]) := min(x, {100})` returns eight bits, and
-`g(x:bv[8]) := max((bv[4]) x, {9})` returns four.
+In a function a bare number in `min` or `max` has the type that its
+position gives: the head for the result (or a call, where the head leaves
+a parameter without a type), a parameter for an argument, or the other
+operand of an operator such as `&`. In
+`f(x:bv[4], y:bv[7]) := max(x, {9}) & (y + y)` the sum gives the number
+eight bits. Where the position gives none, the number has the type
+of the operand beside it: `f(x:bv[8]) := min(x, {100})` returns eight
+bits, and `g(x:bv[8]) := max((bv[4]) x, {9})` returns four. Where two such
+operands share a position, as in `max(x, {9}) & min(y, {12})`, it is the
+wider one. Two bare numbers, as in `max({3}, {5})`, are refused without a
+type from the position.
 
 An indexed function must keep its type from step to step. Under
 `overflow off` it still refuses arithmetic other than `min` and `max`.

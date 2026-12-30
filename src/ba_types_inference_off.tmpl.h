@@ -1935,6 +1935,13 @@ struct term_typer {
 		return false;
 	}
 
+	/// A number that has no type yet, neither written nor from its position.
+	bool bare_number(int i) {
+		const auto& it = itm(i);
+		return (it.kind == i_const || it.kind == i_top) && !resolved(it.seg)
+			&& !has_ba_type<node>(it.inner);
+	}
+
 	/// The family, then the widths, of this operation. Information flows
 	/// back to the operands only where the result determines it.
 	bool step(const con& c) {
@@ -1944,19 +1951,14 @@ struct term_typer {
 				if (is_tau_type<node>(segs[x].type)) return one_type_step(c);
 		const auto& args = itm(c.item).ch;
 		bool changed = false;
-		// In a function a bare number in min or max has the type of the result,
-		// where that is known, else the type of the operand beside it.
-		if (function_body && c.k == c_max) for (int i : args) {
-			const auto& number = itm(i);
-			if ((number.kind != i_const && number.kind != i_top)
-				|| resolved(number.seg) || has_ba_type<node>(number.inner)) continue;
-			size_t type = segs[r].type;
-			if (!complete_type<node>(type)) type = segs[i == args.front() ? b : a].type;
-			if (!complete_type<node>(type)) continue;
-			set_type(number.seg, type, number.inner);
-			if (err) return false;
-			changed = true;
-		}
+		// In a function a bare number in min or max has the type of the result.
+		// Where nothing gives one, see guess_numbers.
+		if (function_body && c.k == c_max && complete_type<node>(segs[r].type))
+			for (int i : args) if (bare_number(i)) {
+				set_type(itm(i).seg, segs[r].type, itm(i).inner);
+				if (err) return false;
+				changed = true;
+			}
 		size_t like = 0;
 		for (size_t x : { r, a, b }) {
 			const size_t t = segs[x].type;
@@ -2468,6 +2470,73 @@ struct term_typer {
 	/// What rests on a guess waits for the other uses of the name.
 	bool waits() const { return guessed && st.round < st.counts; }
 
+	/// The function may still give a parameter a type (take_one_type), and a call
+	/// the result.
+	bool parameters_wait = false, open_result = false;
+	/// A bare number waits for a type that a name or a call may still get.
+	bool numbers_wait = false;
+
+	/// Where nothing gives min or max a type in a function, a bare number in it takes
+	/// that of the operand beside it, and the widest of these where several operations
+	/// give one result, as in `min(x, {3}) & max(y, {9})`. What can still get a type
+	/// from elsewhere comes first: the result, a name or a call at it or below it.
+	/// True when a number has a type now.
+	bool guess_numbers() {
+		numbers_wait = false;
+		if (wrapping || !function_body) return false;
+		// By result: the last constraint that computes it, and those with a number.
+		struct computation { size_t last = 0; std::vector<size_t> numbers; };
+		std::map<size_t, computation> open;
+		bool any = false;
+		for (size_t i = 0; i < cons.size(); ++i) {
+			const auto& c = cons[i];
+			if (resolved(c.r)) continue;
+			auto& here = open[find(c.r)];
+			here.last = i;
+			const auto& args = itm(c.item).ch;
+			if (c.k == c_max && (bare_number(args.front()) || bare_number(args.back())))
+				here.numbers.push_back(i), any = true;
+		}
+		if (!any) return false;
+		std::vector<char> later(segs.size());
+		for (size_t s = 0; s < segs.size(); ++s) later[s] = segs[s].name;
+		for (const auto& it : items)
+			if (it.kind == i_call || it.kind == i_cast) later[find(it.seg)] = true;
+		for (const auto& place : open_places) later[find(place.seg)] = true;
+		if (open_result) later[find(top_seg)] = true;
+		// The operands of a constraint stand before it, so one pass is enough.
+		bool given = false;
+		for (size_t i = 0; i < cons.size() && !err; ++i) {
+			poll_limits();
+			const auto& c = cons[i];
+			if (given) step(c);
+			if (err || resolved(c.r)) continue;
+			const size_t r = find(c.r);
+			for (size_t x : { c.a, c.b })
+				if (!resolved(x) && later[find(x)]) later[r] = true;
+			const auto& here = open.at(r);
+			if (here.last != i || here.numbers.empty()) continue;
+			if (later[r] && (parameters_wait || st.round < st.counts)) {
+				numbers_wait = numbers_wait || !parameters_wait;
+				continue;
+			}
+			size_t type = 0;
+			for (size_t k : here.numbers) for (int o : itm(cons[k].item).ch)
+				if (complete_type<node>(type_of(o))) type = common_type(type, type_of(o));
+			if (!type) continue;
+			for (size_t k : here.numbers) for (int o : itm(cons[k].item).ch)
+				if (bare_number(o)) set_type(itm(o).seg, type, itm(o).inner);
+			for (size_t k : here.numbers) if (!err) step(cons[k]);
+			given = true;
+		}
+		return given;
+	}
+
+	void solve_with_numbers() {
+		do solve();
+		while (!err && !waits() && guess_numbers());
+	}
+
 	/// Without a definition a call gives its type to its arguments and
 	/// they to the call (types_from_calls). A sum gives the call
 	/// none: the parameter can be wider.
@@ -2505,10 +2574,10 @@ struct term_typer {
 
 	// All links and names are known before the first operand is rebuilt.
 	bool finish_types() {
-		solve();
+		solve_with_numbers();
 		if (!err && !apart.empty()) {
 			guess_apart();
-			if (guessed) solve();
+			if (guessed) solve_with_numbers();
 		}
 		if (!err && default_opposites()) solve();
 		if (err) {

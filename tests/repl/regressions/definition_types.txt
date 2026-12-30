@@ -410,6 +410,62 @@ minimum_types_a_bare_number_also_with_parameters_of_two_types
 	> f(x:bv[8], y:bv[4]) := min(x, {100})
 	> sat f({200}:bv[8], {1}:bv[4]) = {100}:bv[8]
 
+# README, Typed widths. & needs one width, and the sum has eight bits. So the number has eight,
+# too: 9 & 10 = 8.
+maximum_types_a_bare_number_at_the_width_of_a_sum_behind_it
+	right T
+	> overflow off
+	> f(x:bv[4], y:bv[7]) := max(x, {9}) & (y + y)
+	> sat f({3}:bv[4], {5}:bv[7]) = {8}:bv[8]
+
+# The order of the operands of & says nothing.
+maximum_types_a_bare_number_at_the_width_of_a_sum_before_it
+	right T
+	> overflow off
+	> f(x:bv[4], y:bv[7]) := (y + y) & max({9}, x)
+	> sat f({3}:bv[4], {5}:bv[7]) = {8}:bv[8]
+
+# Only a tells that o1 has eight bits. So g has nine, and with it the number: 9 & (9 + 3) = 8.
+maximum_types_a_bare_number_at_the_width_of_a_call
+	right T
+	> overflow off
+	> sat h(x:bv[4]) := f(x) = {8}:bv[9]. a(x:bv[8]) := o1[t]:bv[8] = x. g(x:bv[4]) := x + o1[t]. f(x:bv[4]) := max(x, {9}) & g(x). always (a({3}) && h({9}))
+
+# The call gives y eight bits, and & the number: 9 & 10 = 8.
+maximum_types_a_bare_number_at_the_width_that_a_call_gives
+	right T
+	> overflow off
+	> sat f(x:bv[4], y) := max(x, {9}) & y. f({3}, {10}:bv[8]) = {8}
+
+# Four bits stand beside the 9 and eight beside the 12. & needs one width, which holds both:
+# 9 & 12 = 8.
+bare_numbers_at_one_position_have_the_wider_type
+	right T
+	> overflow off
+	> f(x:bv[4], y:bv[8]) := max(x, {9}) & min(y, {12})
+	> sat f({3}:bv[4], {200}:bv[8]) = {8}:bv[8]
+
+# The same with the wider one first.
+bare_numbers_at_one_position_have_the_wider_type_in_either_order
+	right T
+	> overflow off
+	> f(x:bv[4], y:bv[8]) := min({12}, y) & max({9}, x)
+	> sat f({3}:bv[4], {200}:bv[8]) = {8}:bv[8]
+
+# README, Typed widths. An untyped constant is an error where nothing gives a width.
+maximum_of_two_bare_numbers_needs_a_type
+	right refused
+	right text is not determined
+	> overflow off
+	> f(x:bv[8]) := max({3}, {5})
+
+# The head gives both numbers eight bits.
+maximum_of_two_bare_numbers_has_the_type_of_the_head
+	right T
+	> overflow off
+	> f(x:bv[8]):bv[8] := max({3}, {5})
+	> sat f({0}) = {5}
+
 # The four-bit number is 5, also after extension. The other 5 takes
 # eight bits from the minimum. Its result therefore cannot be 6.
 minimum_keeps_the_cast_source_apart_from_the_bare_number
