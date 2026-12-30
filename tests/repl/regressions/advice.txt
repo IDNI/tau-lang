@@ -503,3 +503,14 @@ advice_signs_of_other_languages
 	> sat T. sat T
 	> valid all x:sbf ((x = 0) => (x' = 1))
 	> valid all x:sbf ((x = 0) -> (x' = 1))
+
+# A number of an order is an element and no function, so it cannot be applied. The message says
+# how a function is written.
+advice_type_of_a_function_where_a_number_is_applied
+	right text x is an element here of type qlt, but it is applied to arguments: a function is bound by ex or all, with a type as in x:bf<sbf>\[1->1\]
+	> sat ex x:qlt x(0) = 1:qlt
+
+# The same with the type that the message names, where the number is a function.
+advice_type_of_a_function_taken_as_the_message_says
+	right T
+	> sat ex x:bf<sbf>[1->1] x(0) = 1
