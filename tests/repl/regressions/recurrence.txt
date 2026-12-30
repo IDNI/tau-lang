@@ -2147,3 +2147,127 @@ a_rule_sees_the_previous_sample_in_a_written_fallback
 	> f[0](x:sbf):sbf := x. f[n](x:sbf):sbf := f[n-1](x)'
 	> r[0]() := T. r[1]() := (f(o1[t+1*]:sbf):sbf fallback (o2[t-1]:sbf | o2[t-1]')) = 1. r[n]() := r[n-2]()
 	> sat sometimes r()
+
+# README, Finite traces. Each pair asks the call, then its body written out.
+# With a sample, x = x holds and (x & 0) = 1 fails. Without it a plain
+# read makes either equality false and a starred read makes either true.
+#
+# The last step has no successor. The star alone witnesses the second pair.
+finite_predicate_keeps_the_read_of_a_written_operator_at_the_end
+	right text %1: F
+	right text %2: F
+	right text %3: T
+	right text %4: T
+	> set ltl-semantics finite
+	> p[0](x:sbf) := x = x. p[n](x:sbf) := p[n-1](x)
+	> q[0](x:sbf) := (x & 0) = 1. q[n](x:sbf) := q[n-1](x)
+	> sat always p(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf))
+	> sat always (hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf) = hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf))
+	> sat sometimes q(hemi(1:sbf -> 1:sbf)(o1[t+1*]:sbf))
+	> sat sometimes ((hemi(1:sbf -> 1:sbf)(o1[t+1*]:sbf) & 0) = 1)
+
+# Only step zero can witness either question. Neither a complement nor
+# the second application can supply its predecessor.
+finite_predicate_keeps_the_read_of_bound_operators_at_zero
+	right text %1: F
+	right text %2: F
+	right text %3: T
+	right text %4: T
+	> set ltl-semantics finite
+	> p[0](x:sbf) := x = x. p[n](x:sbf) := p[n-1](x)
+	> q[0](x:sbf) := (x & 0) = 1. q[n](x:sbf) := q[n-1](x)
+	> sat sometimes ([t = 0] && (ex h:hom<sbf,sbf> p(h(o1[t-1]:sbf)')))
+	> sat sometimes ([t = 0] && (ex h:hom<sbf,sbf> h(o1[t-1]:sbf)' = h(o1[t-1]:sbf)'))
+	> sat sometimes ([t = 0] && (ex h:hemi<sbf,sbf> q(h(h(o1[t-1*]:sbf)))))
+	> sat sometimes ([t = 0] && (ex h:hemi<sbf,sbf> (h(h(o1[t-1*]:sbf)) & 0) = 1))
+
+# The function gives zero wherever its argument exists. The sum needs
+# both neighbours. At the last step the second pair holds by the star.
+finite_function_keeps_the_reads_of_its_argument_when_it_returns_zero
+	right text %1: F
+	right text %2: F
+	right text %3: T
+	right text %4: T
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x & 0. f[n](x:sbf):sbf := f[n-1](x)
+	> sat always (ex h:xhemi<sbf,sbf> f(h(o1[t-1]:sbf) ^ h(o2[t+1]:sbf)) = 0)
+	> sat always (ex h:xhemi<sbf,sbf> ((h(o1[t-1]:sbf) ^ h(o2[t+1]:sbf)) & 0) = 0)
+	> sat sometimes (ex h:xhemi<sbf,sbf> f(h(o2[t+1*]:sbf)) = 1)
+	> sat sometimes (ex h:xhemi<sbf,sbf> (h(o2[t+1*]:sbf) & 0) = 1)
+
+# The trace is forced to end at zero. A constant map has no argument
+# at step 1 even when it would give the same image on every input.
+finite_recurrence_keeps_the_fixed_step_of_a_constant_operator
+	right text %1: F
+	right text %2: F
+	> set ltl-semantics finite
+	> p[0](x:sbf) := (x & 0) = 0. p[n](x:sbf) := p[n-1](x)
+	> sat (always [t < 1]) && always p(<:a>:hemi<bv[1],sbf>(o1[1]:bv[1]))
+	> sat (always [t < 1]) && always ((<:a>:hemi<bv[1],sbf>(o1[1]:bv[1]) & 0) = 0)
+
+# The inner recurrence returns its argument. Both applications still
+# read the next step, independently of the function chosen.
+finite_nested_calls_keep_the_read_under_an_applied_function_or_element
+	right text %1: F
+	right text %2: F
+	right text %3: F
+	right text %4: F
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[n](x:sbf):sbf := f[n-1](x)
+	> p[0](x:sbf) := (x & 0) = 0. p[n](x:sbf) := p[n-1](x)
+	> sat always (ex g:bf<sbf>[1->1] p(f(g(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf)))))
+	> sat always (ex g:bf<sbf>[1->1] (g(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf)) & 0) = 0)
+	> sat always (ex g:sbf p(f(g(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf)))))
+	> sat always (ex g:sbf (g(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf)) & 0) = 0)
+
+# The odd round disagrees with T at zero. The predicate therefore loops
+# and defaults to F even at later steps. The inner call is made in a rule.
+finite_inner_predicate_keeps_the_operator_read_that_separates_outer_rounds
+	right text %1: F
+	right text %2: F
+	> set ltl-semantics finite
+	> p[0](x:sbf) := x = x. p[n](x:sbf) := p[n-1](x)
+	> r[0]() := T. r[1]() := (p(hemi(1:sbf -> 1:sbf)(o1[t-1]:sbf))). r[n]() := r[n-2]()
+	> s[0]() := T. s[1]() := hemi(1:sbf -> 1:sbf)(o1[t-1]:sbf) = hemi(1:sbf -> 1:sbf)(o1[t-1]:sbf). s[n]() := s[n-2]()
+	> sat sometimes r()
+	> sat sometimes s()
+
+# On a one-step trace the current value exists and the next one does
+# not. Neither occurrence can contribute its guard to the other.
+finite_calls_take_the_reads_of_their_own_operator_bindings
+	right T
+	> set ltl-semantics finite
+	> p[0](x:sbf) := x = x. p[n](x:sbf) := p[n-1](x)
+	> sat always (p(hemi(1:sbf -> 1:sbf)(o1[t]:sbf)) && !p(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf)))
+
+# The call in the operator supplies the only read of the next step.
+# The current step alone cannot supply the argument of the equality.
+finite_operator_argument_reads_the_step_in_an_inner_function_rule
+	right text %1: F
+	right text %2: F
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x & o2[t+1]:sbf. f[n](x:sbf):sbf := f[n-1](x)
+	> p[0](x:sbf) := (x & 0) = 0. p[n](x:sbf) := p[n-1](x)
+	> sat always p(hemi(1:sbf -> 1:sbf)(f(o1[t]:sbf)))
+	> sat always ((hemi(1:sbf -> 1:sbf)(o1[t]:sbf & o2[t+1]:sbf) & 0) = 0)
+
+# The rows alternate between zero and one. Only the first text uses x.
+# The last text and the explicit zero have no missing read.
+finite_operator_argument_is_read_only_by_the_selected_round
+	right text %1: F
+	right text %2: T
+	right text %3: T
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x & 0. f[1](x:sbf):sbf := 1. f[n](x:sbf):sbf := f[n-2](x)
+	> sat always (f(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf)):sbf fallback first) = 0
+	> sat always (f(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf)):sbf fallback last) = 1
+	> sat always (f(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf)):sbf fallback 0) = 0
+
+# The repeated head needs the missing argument to choose a rule, as
+# in a_read_ahead_given_to_a_head_that_repeats_a_parameter_is_refused.
+finite_repeated_head_needs_the_read_of_the_operator_argument
+	right refused
+	right text put the case split in the body
+	> set ltl-semantics finite
+	> h[0](u:sbf, u:sbf) := T. h[0](u:sbf, v:sbf) := F. h[n](u:sbf, v:sbf) := h[n-1](u, v)
+	> sat always h(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf), o2[t]:sbf)

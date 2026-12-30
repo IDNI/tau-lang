@@ -3707,11 +3707,15 @@ static trefs reads_of(tref fm) {
 }
 
 template <NodeType node>
-static bool any_read(tref fm, const auto& matches) {
+static tref any_read(tref fm, const auto& matches) {
 	using tau = tree<node>;
-	return any_node<node>(fm, [&](tref n) {
-		return is_child<node, tau::io_var>(n) && matches(n);
+	tref found = nullptr;
+	any_node<node>(fm, [&](tref n) {
+		if (!is_child<node, tau::io_var>(n) || !matches(n)) return false;
+		found = n;
+		return true;
 	}, [](tref n) { return !tau::get(n).is(tau::io_var); });
+	return found;
 }
 
 // A recurrence index t-k is not a stream read, and a read at t is neither a
@@ -4011,9 +4015,47 @@ static bool can_leave_trace(tref v) {
 		&& !is_ltl_guard_stream(get_var_name<node>(v)));
 }
 
+// The same numbered argument can be bound to different values in sibling
+// scopes. Ask at occurrences of the whole call. The writer can also see
+// reads introduced by definitions, including calls inside a binding.
+struct read_scope {
+	tref within = nullptr, call = nullptr;
+	const rewriter::rules* rules = nullptr;
+};
+
+// A shared call needs its text if any occurrence reads another step.
 template <NodeType node>
-static bool reads_other_steps(tref n) {
-	return any_read<node>(n, can_leave_trace<node>);
+static bool reads_other_steps(tref n, read_scope at = {}) {
+	using tau = tree<node>;
+	// One witness per value suffices. The comparison collects all its
+	// actual reads after the selected rounds have been written out.
+	auto witness = [at](tref x) -> tref {
+		if (tref v = any_read<node>(x, can_leave_trace<node>)) return v;
+		if (at.rules) for (const auto& [_, body] :
+			rules_reached<node>(calls_in<node>(x), *at.rules))
+			if (tref v = any_read<node>(body->get(), can_leave_trace<node>)) return v;
+		return nullptr;
+	};
+	if (witness(n)) return true;
+	if (!at.within || !cached_find_top<node>(at.within, [](tref x) {
+		return names_operator_value<node>(x); })) return false;
+	comparison_reads<node> reads{ [&](tref x) {
+		if (tref v = witness(x)) return samples_read{ { v } };
+		return samples_read{};
+	} };
+	const tref call = at.call ? at.call : n;
+	auto through_names = [&](auto& self, tref part) -> bool {
+		for (tref binding : tau::get(part).select_top(names_operator_value<node>)) {
+			const auto& both = tau::get(tau::get(binding)[0].second())[0];
+			if (contains<node>(both.first(), call) && self(self, both.first())) return true;
+			if (!contains<node>(both.second(), call)) continue;
+			reads.open(binding);
+			if (reads.uses_a_read(n) || self(self, both.second())) return true;
+			reads.close();
+		}
+		return false;
+	};
+	return through_names(through_names, at.within);
 }
 
 template <NodeType node>

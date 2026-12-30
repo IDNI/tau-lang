@@ -1201,6 +1201,13 @@ inline bool is_missing_sample(const std::string& name) {
 
 template <NodeType node> struct recurrence_values;
 
+// A trace check uses the rules before folding. A call lifted out of a
+// rule can receive its reads only once its text is back in that rule.
+struct round_text {
+	const rewriter::rules* rules = nullptr;
+	bool for_rule = false;
+};
+
 template <NodeType node>
 struct fixed_point_transformer {
 	using tau = tree<node>;
@@ -1210,7 +1217,7 @@ struct fixed_point_transformer {
 	fixed_point_transformer(const rr<node>& defs)
 		: defs(defs), rules(rules_of<node>(defs.rec_relations)) {}
 
-	const rewriter::rules* writing = nullptr; // rules before finite guards and folding
+	round_text writing;
 	std::vector<term_branch>* path = nullptr;
 	missing_in_rounds missing;
 	tref only = nullptr; // the one call to value, or nullptr for each
@@ -1235,8 +1242,9 @@ struct fixed_point_transformer {
 		tref call = expand_arguments(n);
 		if (!call) return nullptr;
 		// In finite mode expand_arguments may have folded a read in an argument.
+		const tref original = ltl_finite_routing() ? n : call;
 		auto fp = outcome.merge_take(calculate(call, kind, sig->offset_arity,
-			get_fallback(kind, ref), *sig, writing ? (ltl_finite_routing() ? n : call) : nullptr));
+			get_fallback(kind, ref), *sig, writing.rules ? original : nullptr));
 		if (!fp) return nullptr;
 		LOG_DEBUG << "Fixed point call " << LOG_FM(n) << " calculated: "
 			<< LOG_FM(*fp);
@@ -1416,7 +1424,7 @@ static tref with_marks_of_each_call(tref fm, const subtree_map<node, tref>& valu
 // with reads of other steps as indexed calls for the writer. With @p only
 // that call alone gets its value.
 template <NodeType node>
-result<tref> replace_fixed_points(const rr<node>& nso_rr, const rewriter::rules* writing,
+result<tref> replace_fixed_points(const rr<node>& nso_rr, round_text writing,
 	missing_in_rounds missing = {}, tref only = nullptr)
 {
 	using tau = tree<node>;
@@ -1469,7 +1477,7 @@ result<tref> replace_fixed_points(const rr<node>& nso_rr, const rewriter::rules*
 /** @internal @copydoc calculate_all_fixed_points @endinternal */
 template <NodeType node>
 result<tref> calculate_all_fixed_points(const rr<node>& nso_rr) {
-	return replace_fixed_points<node>(nso_rr, nullptr);
+	return replace_fixed_points<node>(nso_rr, {});
 }
 
 /** @internal @copydoc transform_ref_args_to_captures @endinternal */
@@ -2215,10 +2223,10 @@ private:
 	// @p n folded, @p inside its calls as well
 	tref folded(tref n, bool inside) const {
 		auto enter = [&](tref m) { return inside || !is_call(m); };
-		auto fold = [this](tref m) {
+		auto fold = [this, n](tref m) {
 			const auto& t = tau::get(m);
 			use_hooks_guard<node> hooks(!compares_a_call(t) && (!finite
-				|| beside_constant(t) || !reads_other_steps<node>(m)));
+				|| beside_constant(t) || !reads_other_steps<node>(m, { n })));
 			return tau::get(t.value, t.get_children());
 		};
 		return post_order<node>(n).apply_unique(fold, enter);
@@ -2553,7 +2561,8 @@ static result<tref> with_fixed_points(tref n, const rr<node>& original,
 		// search compares. Otherwise the inner search has fewer rules.
 		for (const auto& [head, _] : inner)
 			if (get_rr_sig<node>(head->get()) == *finite_rule) return r.with_value(nullptr);
-		TAU_TRY(text, expand_calls<node>(rr<node>(inner, tau::geth(named)), true));
+		TAU_TRY(text, expand_calls<node>(rr<node>(inner, tau::geth(named)), true,
+			tau::facts_place::refused, true));
 	} else {
 		TAU_TRY(text, calls_and_fixed_points_written_out<node>(
 			rr<node>(original.rec_relations, tau::geth(named))));
@@ -3620,7 +3629,7 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs, bool mark) {
 			}
 			// The start check needs the selected round as written,
 			// even when the arguments select its rule.
-			auto value = replace_fixed_points<node>(rounds, &rounds.rec_relations, missing, only);
+			auto value = replace_fixed_points<node>(rounds, { &rounds.rec_relations }, missing, only);
 			if (between_ends && !exact && value.has_error()) {
 				exact = true;
 				continue;
@@ -3685,7 +3694,7 @@ struct rules_over_finite {
 	result<tref> operator()(tref fm) {
 		result<tref> r;
 		use_hooks_guard<node> hooks_off(false);
-		auto start = [this](tref n) { return named(n, {}); };
+		auto start = [this, fm](tref n) { return named(n, {}, fm); };
 		fm = post_order<node>(fm).apply_unique(start);
 		trace_guards<node> guards;
 		guards.with_calls = true;
@@ -3774,7 +3783,7 @@ private:
 	// The call @p n under the name of its rules for the reads in its arguments.
 	// No reader at the root: the arguments cannot guard the rounds. A head
 	// that tests a missing value would still have to choose a rule.
-	tref named(tref n, const reader& reads) {
+	tref named(tref n, const reader& reads, tref within = nullptr) {
 		const auto sig = called(n);
 		if (!sig || (!reads && !rules->fixed_point(unwrap_to_ref<node>(n)))) return n;
 		const bool tests = std::ranges::any_of(rules->by_call.at(*sig), [this](size_t i) {
@@ -3783,7 +3792,8 @@ private:
 		for (tref a : second_order::call_arguments<node>(unwrap_to_ref<node>(n))) {
 			const bool observed = used.contains({ *sig, of.size() });
 			of.push_back(observed && reads ? reads(a) : samples_read{});
-			if (tests && observed && (reads ? !of.back().none() : reads_other_steps<node>(a)))
+			if (tests && observed && (reads ? !of.back().none()
+				: reads_other_steps<node>(a, { within, n })))
 				chosen_by = n;
 		}
 		return tau::get(n).is(tau::wff) ? variant(n, *sig, of) : n;
@@ -3949,14 +3959,14 @@ static tref names_as_typed(tref fm) {
 /** @internal @copydoc expand_calls @endinternal */
 template <NodeType node>
 result<tref> expand_calls(const rr<node>& nso_rr, bool finite,
-	typename tree<node>::facts_place place)
+	typename tree<node>::facts_place place, bool for_rule)
 {
 	using tau = tree<node>;
 	result<tref> r;
 	// A read in an argument belongs to the comparison in the body. Keep
 	// both as written until that comparison gets its trace constraint.
 	const bool keep_reads = finite && calls_definition<node>(nso_rr.main->get())
-		&& (reads_other_steps<node>(nso_rr.main->get())
+		&& (for_rule || reads_other_steps<node>(nso_rr.main->get())
 			|| std::ranges::any_of(nso_rr.rec_relations,
 				[](const rewriter::rule& rule) {
 					return reads_other_steps<node>(rule.second->get()); }));
@@ -4044,7 +4054,7 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite,
 			{{label::value, truncate_for_message(TAU_TO_STR(names_as_typed<node>(call)))}});
 		TAU_TRY(tref value, replace_fixed_points<node>(
 			rr<node>(finite_rules->written, tau::geth(named)),
-			keep_reads ? &rr_.rec_relations : nullptr));
+			{ keep_reads ? &rr_.rec_relations : nullptr, for_rule }));
 		return r.with_value(names_as_typed<node>(value));
 	};
 	// Only the writer can fold a copy while keeping the reads in the text.

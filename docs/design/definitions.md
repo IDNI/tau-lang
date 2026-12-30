@@ -21,6 +21,7 @@ that answers it:
 |---|---|
 | which rule takes this call? | `expansion_rules::rule_of` |
 | what is the text of a formula with calls? | `call_writer` |
+| can an argument read outside a finite trace? | `reads_other_steps` in the scope of the call |
 | at which indexes does a rule apply, and which does it call from there? | `index_relation` |
 | what is the value of a call that a step of a recurrence makes? | `recurrence_values` |
 | what does a repeated state of a recurrence mean? | `recurrence_values::search` |
@@ -619,6 +620,8 @@ The arguments of the call asking for a fixed point supply no guards
 to that search. Otherwise a missing sample at zero could hide the
 only step at which two predicates differ. An independent fixed point
 in a rule contributes its selected text through `with_fixed_points`.
+The inner call is expanded apart from the rule. Its parameters and the
+names bound around it can acquire reads when the text goes back in.
 
 For a selected round, including `first` and `last`, `value_at` gives
 `call_writer` the indexed call with the original arguments. The writer
@@ -626,6 +629,21 @@ uses the original rules so that even a read in a term that folds to a
 constant reaches its comparison. For a default or an explicit expression
 the search returns the fallback itself. The usual finite comparison
 guards then see just the reads in the answer.
+
+For example, let `r[0](x:sbf) := x = x` and `r[n](x:sbf) := r[n-1](x)`.
+The rounds agree. In `r(h(o1[t+1]))` the linker can put the read in
+the formula defining a value `v`, leaving just `r(v)` in its scope.
+`reads_other_steps` asks `comparison_reads` about the names in scope
+at the call, following one value through another. It also checks the
+original rules of calls inside the defining formula. One possible
+missing read suffices to keep the selected text. If two scopes share
+the subtree `r(v)`, the writer can give both the text `v = v`. Each
+comparison then gets the reads of its own binding. At the last step
+the equality for `o1[t+1]` is false. With `o1[t+1*]` it is true.
+
+A head such as `r[0](x, x)` must test its arguments before it can
+choose a body. The same check for a missing read applies to a named
+value there as to the stream itself.
 
 An infinite comparison that needs a sample before zero stays open.
 The writer expands the returning indexed step for the start check. Its

@@ -5237,11 +5237,15 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 		? rules_reached_by_call<node>(defs, call_sig.value()) : defs;
 	// The finite rules already folded their guarded bodies. Only the writer
 	// still has the reads of the original rules, including those of a term.
-	auto reads = [](const auto& rule) { return reads_other_steps<node>(rule.second->get()); };
-	const tref written = original && (reads_other_steps<node>(original)
-		|| (writing && writing != &defs.rec_relations
-			? std::ranges::any_of(rules_reached<node>(calls_in<node>(original), *writing), reads)
-			: std::ranges::any_of(nso_rr.rec_relations, reads))) ? original : nullptr;
+	tref written = original;
+	if (original && !writing.for_rule) {
+		if (writing.rules && ltl_finite_routing()) {
+			if (!reads_other_steps<node>(original,
+				{ .within = defs.main->get(), .rules = writing.rules })) written = nullptr;
+		} else if (!reads_other_steps<node>(original)
+			&& std::ranges::none_of(nso_rr.rec_relations, [](const auto& rule) {
+				return reads_other_steps<node>(rule.second->get()); })) written = nullptr;
+	}
 	LOG_TRACE << "calculate_fixed_point/nso_rr: " << LOG_RR(nso_rr);
 	LOG_TRACE << "calculate_fixed_point/form: " << LOG_FM(form);
 	LOG_DEBUG << "Calculating the fixed point of the call: " << LOG_FM(form);
