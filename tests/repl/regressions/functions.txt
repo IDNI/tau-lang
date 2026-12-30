@@ -1563,10 +1563,10 @@ every_function_for_all_steps_given_to_a_definition
 	> at(f:bf<bv[1]>[1->1], x:bv[1], y:bv[1]) := f(x) = y
 	> sat (all f:bf<bv[1]>[1->1] sometimes ([t > 0] && !at(f, o1[t-1]:bv[1], o1[t]:bv[1]))) && always ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])
 
-# The call stays, and no value is written for the function. A verdict needs the definition.
+# Nothing says what `at` is, so the quantifier could not leave. The error names the call.
 function_for_all_steps_given_to_a_call_without_a_definition
-	right text %1: ex [a-z0-9]+:bf<bv\[1\]>\[1->1\] always at\([a-z0-9]+, o1\[t\]:bv\[1\]\)
-	right no at\([01],
+	right refused
+	right text no definition applies to it.*at\(
 	> n ex f:bf<bv[1]>[1->1] always at(f, o1[t]:bv[1])
 
 # bv[1] has no third element. The algebra stands in the head only.
