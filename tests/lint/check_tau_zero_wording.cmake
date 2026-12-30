@@ -6,12 +6,14 @@
 # the opposite verdict over an input. This checks the source text of the tau
 # algebra and of its integration tests for those words.
 #
-# Three names keep the word: is_tau_formula_sat, the decision procedure of the
+# Four names keep the word: is_tau_formula_sat, the decision procedure of the
 # whole library, which the zero test calls (despite its name it decides this
-# realizability), sat_prepared, the same question at the API, and
+# realizability), sat_prepared, the same question at the API,
 # simp_tau_unsat_valid, the simplifier of the `sat` pipeline that normalize_tau
-# runs. Renaming one of them would ripple through the library and its API. "satisfies" (a program satisfies S) stays allowed: it
-# says what a program does, not which test decides a constant.
+# runs, and is_non_temp_nso_unsat, which asks a formula without temporal
+# operators, where satisfiability is the question. Renaming one of them would
+# ripple through the library and its API. "satisfies" (a program satisfies S)
+# stays allowed: it says what a program does, not which test decides a constant.
 #
 # Samples of the words, and of text that only looks like them, are checked
 # first, so a pattern that stops matching fails the test too.
@@ -40,6 +42,7 @@ function(zero_wording_hits out text name)
 	string(REPLACE "is_tau_formula_sat" "is_tau_formula_decision" text "${text}")
 	string(REPLACE "sat_prepared" "decision_prepared" text "${text}")
 	string(REPLACE "simp_tau_unsat_valid" "simp_tau_zero_valid" text "${text}")
+	string(REPLACE "is_non_temp_nso_unsat" "is_non_temp_nso_impossible" text "${text}")
 	# What would split or glue the items of a CMake list goes first.
 	string(REPLACE "\\" "/" text "${text}")
 	string(REPLACE ";" "#" text "${text}")
@@ -71,6 +74,7 @@ set(_allowed
 	"	auto realizable = r.merge_take(is_tau_formula_sat<node>(f))#"
 	"	TAU_TRY(tref s, simp_tau_unsat_valid<node>(applied, 0))#"
 	"	TAU_TRY(bool witness, api<node>::sat_prepared(part))#"
+	"	if (is_non_temp_nso_unsat<node>(steps).value_or(false)) return true#"
 	"// the programs that satisfy S on every input; a trace satisfies it"
 	"// a saturated count, a satellite, the Saturday build"
 	"static result<int> factored_tau_realizable(tref fm) {")
