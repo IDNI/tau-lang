@@ -686,7 +686,12 @@ An update written at step s holds from step s+1, which is its own step 0.
 Each operand reads the steps the run played before the update and applies
 from the first step of the update. The compilation follows [tau_algebra.md](tau_algebra.md).
 Revision fixes the hidden choice among the winning values for that
-history. It takes an operand that holds together with the running specification
+history. Each way to choose has a game of its own, and the first one that is
+won is taken (`values_won`): one game over all ways would follow what each of
+them asks. The compiled update is normalized, so it says a choice as two ways
+and a complement as one goal, that the predicted inputs are left or a rule of
+the set is broken. As implications or as two goals they would double its normal
+form each time. Revision takes an operand that holds together with the running specification
 where there is one. The order of
 a union's operands is immaterial. The clauses of an `||` are tried in
 written order. A later update can revise one part of the resulting
