@@ -1403,16 +1403,38 @@ struct value_choice {
 		return tau::get(n).is(tau::bf) ? n : tau::get(tau::bf, n);
 	}
 
+	result<solution<node>> model_of(const solver_options& options) const {
+		// The scalar solver alone cannot reconstruct an applied element
+		// from its projections. Use the same reconstruction as solve.
+		if (second_order::has_application<node>(fm))
+			return api<node>::solve(fm, options.mode, options.asked_points);
+		// solve goes through the paths of fm one by one. A condition that
+		// leaves out n regions, as the search for the move of an update makes
+		// it, has a path for each choice of a comparison to miss in each of
+		// them. The solver of the numbers reads such a condition as a whole.
+		// A conjunction of comparisons is one path, often solved without it.
+		if constexpr (pack_has_arithmetic_theory_v<node>) {
+			if (pack_type_has_arithmetic_theory<node>(type)
+				&& !std::ranges::all_of(get_cnf_wff_clauses<node>(fm), is_atomic_fm<node>)
+				&& !tau::get(fm).find_top(is_logical_or_functional_quant<node>)
+				&& pack_can_solve<node>(fm))
+			{
+				result<solution<node>> r;
+				TAU_TRY(auto whole, (pack_solve<node, solution<node>>(type, fm)));
+				if (whole) return r.with_value(std::move(*whole));
+				return r.with_error(code::solver_error,
+					"the solver found no model of the condition");
+			}
+		}
+		return solve<node>(fm, options);
+	}
+
 	// A model of a satisfiable condition can omit c only if zero
 	// would have worked too.
 	tref solved(const solver_options& options, const std::string& what,
 		report& failure) const
 	{
-		// The scalar solver alone cannot reconstruct an applied element
-		// from its projections. Use the same reconstruction as solve.
-		auto model = second_order::has_application<node>(fm)
-			? api<node>::solve(fm, options.mode, options.asked_points)
-			: solve<node>(fm, options);
+		auto model = model_of(options);
 		if (!model.has_value()) {
 			failure = std::move(model).report();
 			return nullptr;
