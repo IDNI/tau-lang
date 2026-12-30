@@ -247,3 +247,12 @@ a_free_constant_beside_a_bound_one
 	> F
 	> F
 	> F
+
+# The update hangs on i2 at step 0, which the run did not read, so it is refused. The
+# question that finds the words for it is a game with six predictions, and it has to end too.
+one_past_test_and_none_of_six_others
+	right text no update was performed
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { G (O (i2[t]:bv[4] = {1})) }:tau & { G (O (i2[t]:bv[4] = {2})) }:tau' & { G (O (i2[t]:bv[4] = {3})) }:tau' & { G (O (i2[t]:bv[4] = {4})) }:tau' & { G (O (i2[t]:bv[4] = {5})) }:tau' & { G (O (i2[t]:bv[4] = {6})) }:tau' & { G (O (i2[t]:bv[4] = {7})) }:tau'

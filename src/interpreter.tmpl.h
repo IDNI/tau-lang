@@ -10044,8 +10044,12 @@ template <NodeType node>
 void interpreter<node>::refuse_unread_input_(report& to, tref update, tref read) {
 	using tau = tree<node>;
 	{
+		// The update is refused whatever this says. It chooses the words, and those
+		// below hold in both cases, so its work is bounded.
 		const text_of_its_own_scope alone;
 		const inner_question_scope quiet;
+		const ltlsynt_question_scope small(ltlsynt_side_question);
+		const data_game_work_scope quick(size_t{1} << 20);
 		const auto fits = is_tau_formula_sat<node>(
 			steps_before_().with_some_values(update));
 		if (fits.has_value() && !fits.value()) {
