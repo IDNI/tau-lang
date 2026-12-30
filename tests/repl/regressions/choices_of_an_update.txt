@@ -145,3 +145,29 @@ no_side_keeps_the_running_rule
 	> F
 	> F
 	> F
+
+# A side that was not taken stays open to a later update, and so does the first one after it.
+a_later_update_takes_the_other_side
+	right o2 x x x 1 1 0 0
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 7 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> ({ G (o2[t]:bv[1] = 0) }:tau | { G (o2[t]:bv[1] = 1) }:tau) & { G (o4[t]:bv[1] = 1) }:tau'
+	> F
+	> { G (o2[t]:bv[1] = 1) }:tau
+	> F
+	> { G (o2[t]:bv[1] = 0) }:tau
+	> F
+	> F
+
+# With the second side its rule for o3 holds as well.
+the_other_side_brings_its_rules
+	right o2 x x 1 1
+	right o3 x x 1 1
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> ({ G (o2[t]:bv[1] = 0) }:tau | ({ G (o2[t]:bv[1] = 1) }:tau & { G (o3[t]:bv[1] = 1) }:tau)) & { G (o4[t]:bv[1] = 1) }:tau'
+	> { G (o2[t]:bv[1] = 1) }:tau
+	> F
+	> F
