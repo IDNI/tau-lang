@@ -8721,6 +8721,12 @@ static tref written_values_at_step(tref fm, tref marked = nullptr) {
 			const auto& name = get_var_name<node>(v);
 			auto s = streams.find(name);
 			const size_t tid = tau::get(v).get_ba_type();
+			// A run input absent from the outer rule has no sample to
+			// substitute. Leave that date in the value's free past,
+			// shared by its literals. Other reads still see this move.
+			if (s == streams.end() && name != "this"
+				&& io_var_direction<node>(io_var_node<node>(v)) == 1
+				&& base >= -(when + 1)) return {};
 			// A comparison can itself be the only constraint on an
 			// output of this move. Its value is still the player's to
 			// choose. Never invent a past step or an input to read.
@@ -8774,7 +8780,14 @@ static tref written_values_at_step(tref fm, tref marked = nullptr) {
 						}
 						return part;
 					});
-					if (!changed) return nullptr;
+					// A literal consisting only of free reads can be
+					// unchanged after all the samples have been bound.
+					// A term can hide more reads in its operands.
+					if (!changed) {
+						if (!complete || test || parameter || x.is_term_form())
+							return nullptr;
+						changed.emplace(x);
+					}
 					const size_t tid = t.get_ba_type();
 					if (!changed->is_term_form() && changed->nso_rr.main) {
 						const auto& body = tau::get(changed->nso_rr.main->get());

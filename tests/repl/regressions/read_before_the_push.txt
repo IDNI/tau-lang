@@ -446,3 +446,35 @@ an_unbounded_operator_read_by_an_update_is_named_before_play
 	> i1:sbf := in file("i1")
 	> run 3 steps G (<:r>:hemi<sbf,sbf>(i1[t]:sbf) = 0 && u[t] = { G (o3[t]:tau = this[t]) }:tau)
 	> q
+
+# Knowing i2 suffices, and one value of o5 covers all values of i5.
+refused_union_names_its_own_input_beside_one_that_has_an_answer
+	right o1 0 0
+	right text value=i2
+	right no value=i5
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+	> { o5[0]:bv[2] >= i5[-1]:bv[2] }:tau & ({ o2[0]:bv[2] = i2[-1]:bv[2] }:tau | { o2[0]:bv[2] = i2[-1]:bv[2] + {1}:bv[2] }:tau)
+	> F
+
+# README, Pointwise revision details, rule 4. The first side works at 0, the second at 1, 2 and 3, so
+# 0, 2 and 3 all keep the rule, and the run takes the least.
+union_over_an_unread_word_keeps_equally_good_outputs
+	open
+	right o2 0 0
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o2[t]:bv[2] != {1})
+	> { o2[0]:bv[2] >= i2[-1]:bv[2] }:tau | { o2[0]:bv[2] != i2[-1]:bv[2] }:tau
+	> F
+
+# Rule 3 there. At input 0 the offer forces only o1 = 3 to change.
+union_over_an_unread_word_changes_as_few_outputs_as_it_can
+	open
+	right o1 0 3
+	right o2 0 0
+	input i4 0 0
+	> i0:tau := in console
+	> i4:bv[2] := in file("i4")
+	> run 2 steps G (u[t] = i0[t] && (o1[t]:bv[2] | o2[t]:bv[2]) = i4[t])
+	> { o1[0]:bv[2] = 1 && o2[0]:bv[2] >= i2[-1]:bv[2] }:tau | { o1[0]:bv[2] = 1 && o2[0]:bv[2] != i2[-1]:bv[2] }:tau
+	> F

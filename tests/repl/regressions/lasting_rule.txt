@@ -1698,3 +1698,49 @@ once_with_a_goal_inside_can_be_neither_true_nor_false
 	> run 2 steps G (u[t] = i1[t] && o3[t]:bv[1] = 0 && o4[t]:bv[1] = i2[t]:bv[1] && ((u[t] = 1) <-> o1[t]:bv[1] = 1))
 	> F
 	> { O ([run < 2] && o9[t]:bv[1] = 1 && (i2[t]:bv[1] = 1 <-> F (o3[t]:bv[1] = 1))) }:tau | { !(O ([run < 2] && o9[t]:bv[1] = 1 && (i2[t]:bv[1] = 1 <-> F (o3[t]:bv[1] = 1)))) }:tau
+
+# Whatever o9 was, a history of zeros and a step with 1 exclude each other.
+history_and_once_over_unplayed_streams_exclude_each_other
+	right o3 1
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> H (o9[t]:bv[1] = 0) && O (o9[t]:bv[1] = 1 && o8[t]:bv[1] = 1)
+
+# A step before the update lies in the history: at o9 = 0 there the history is false.
+history_and_a_read_of_the_step_before_exclude_each_other
+	right o3 0
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] != 0) <-> o3[t]:bv[1] = 1))
+	> H (o9[t]:bv[1] = 1) && o9[-1]:bv[1] = 0
+
+# One operator has one truth, so `a && (a || b)` is a, also beside the clock.
+once_beside_its_union_with_an_output_is_the_once
+	right o3 1
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = i3[t]) <-> o3[t]:bv[1] = 1))
+	> O ([run = 0] && o9[t]:bv[1] = 1) && (O ([run = 0] && o9[t]:bv[1] = 1) || o6[0]:bv[1] = 1)
+	> O ([run = 0] && o9[t]:bv[1] = 1)
+
+# The two operands are the same at every step.
+once_of_a_distributed_text_is_the_same_once
+	right o3 0
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] != i3[t]) <-> o3[t]:bv[1] = 1))
+	> O ([run = 0] && o9[t]:bv[1] = 1 && (o7[t]:bv[1] = 1 || o8[t]:bv[1] = 1))
+	> O ([run = 0] && ((o9[t]:bv[1] = 1 && o7[t]:bv[1] = 1) || (o9[t]:bv[1] = 1 && o8[t]:bv[1] = 1)))
+
+once_is_equivalent_to_itself_beside_the_clock
+	right o3 1
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 1) <-> o3[t]:bv[1] = 1))
+	> (O ([run = 0] && o9[t]:bv[1] = 1)) <-> (O ([run = 0] && o9[t]:bv[1] = 1))
+
+once_that_is_equivalent_to_itself_asks_nothing_of_the_rest
+	right o3 1
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] <= i3[t]) <-> o3[t]:bv[1] = 1))
+	> ((O ([run = 0] && o9[t]:bv[1] = 1)) <-> (O ([run = 0] && o9[t]:bv[1] = 1))) -> o6[0]:bv[1] = 0
+	> o6[0]:bv[1] = 0

@@ -179,3 +179,48 @@ sat_cannot_keep_a_forced_empty_update_nonempty
 an_odd_word_keeps_the_written_value_full_across_steps
 	right o2 1 3 5
 	> run 3 steps o2[0]:bv[4] = {1} && G ([t > 0] -> o2[t]:bv[4] = o2[t-1]:bv[4] + {2}) && G (u[t] = { (o2[-1]:bv[4] & {1}:bv[4]) = {1}:bv[4] }:tau && u[t] = 1 && u[t] != 0)
+
+# Before the move o2 is 0, so the value is empty for either value of i9, which no step reads.
+unread_bit_does_not_free_a_forced_output
+	right F
+	> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 && i9[-1]:bv[1] = 1 }:tau && u[t] != 0)
+
+# The same value is 0 at each move.
+value_beside_an_unread_bit_is_0_where_the_output_rules_it_out
+	right T
+	> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 && i9[-1]:bv[1] = 1 }:tau && u[t] = 0)
+
+# With o2 = 1 the value has a program for one of the two bits, which is enough for `!=`.
+value_beside_an_unread_bit_is_0_exactly_where_the_output_is
+	right T
+	> valid G ((u[t] = { o2[-1]:bv[1] = 1 && i9[-1]:bv[1] = 1 }:tau) -> (!(u[t] = 0) <-> o2[t]:bv[1] = 1))
+
+# The same with the input of the move.
+value_beside_an_unread_bit_is_0_exactly_where_the_input_is
+	right T
+	> valid G ((u[t] = { i2[-1]:bv[1] = 1 && i9[-1]:bv[1] = 1 }:tau) -> ((u[t] != 0) <-> i2[t]:bv[1] = 1))
+
+# At o2 = 1 both values ask for the very same bit.
+two_values_with_one_unread_bit_are_equal_where_the_output_allows_it
+	right T
+	> sat G (o2[t]:bv[1] = 1 && u[t] = { o2[-1]:bv[1] = 1 && i9[-1]:bv[1] = 1 }:tau && u[t] = { i9[-1]:bv[1] = 1 }:tau)
+
+# The move plays o2 = 1, so every program meets the once from then on, and the value is 1.
+written_once_that_the_move_meets_is_1
+	open
+	right F
+	> sat G (o2[t]:bv[1] = 1 && u[t] = { G (O (o2[t]:bv[1] = 1)) }:tau && u[t] != 1)
+
+# The rule can run: with o2 = 0 and o4 = 0 both values are 0 at each step.
+two_values_that_the_moves_empty_beside_a_past_can_run
+	open
+	right o2 0 0
+	> run 2 steps G (u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = { o4[-1]:bv[1] = 1 }:tau && u[t] <= { G (O (o7[t]:bv[1] = 1) -> o8[t]:bv[1] = 0) }:tau)
+	> q
+
+# The value reads o2 two steps back, which is 0 from step 1 on.
+value_that_reads_two_steps_back_can_run
+	open
+	right o2 0 0 0
+	> run 3 steps G (o2[t]:bv[1] = 0 && ([t > 0] -> (u[t] = { o2[-2]:bv[1] = 1 }:tau && u[t] = 0)))
+	> q

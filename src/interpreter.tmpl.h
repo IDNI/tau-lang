@@ -5556,7 +5556,9 @@ static std::function<bool(tref)> unread_inputs_of(const unplayed_steps<node>& as
 template <NodeType node>
 struct programs_for_every_value {
 	program_set_expr<node> programs;
-	bool sufficient_only = false;
+	// Null for an exact projection. Otherwise a read of the
+	// union for which only a sufficient subset was obtained.
+	tref partial_at = nullptr;
 };
 
 // An update is taken only with a program that satisfies the expression at
@@ -5587,7 +5589,7 @@ static result<programs_for_every_value<node>> for_every_unread_set(
 	auto exactly = [](set e) { return projection{ std::move(e) }; };
 	// No program is in the set, however little is known of the sets it is met with.
 	auto lost = [&](const result<projection>& x) {
-		return x.has_value() && !x.value().sufficient_only
+		return x.has_value() && !x.value().partial_at
 			&& is_value(x.value().programs, false);
 	};
 	auto meet = [&](result<projection> a, result<projection> b) -> result<projection> {
@@ -5603,7 +5605,7 @@ static result<programs_for_every_value<node>> for_every_unread_set(
 		if (is_value(y->programs, true)) return r.with_value(std::move(*x));
 		return r.with_value(projection{
 			set::intersection(std::move(x->programs), std::move(y->programs)),
-			x->sufficient_only || y->sufficient_only });
+			x->partial_at ? x->partial_at : y->partial_at });
 	};
 	size_t witnesses = 0;
 	// Each chain of predicate splits intersects readings of the same
@@ -5711,13 +5713,13 @@ static result<programs_for_every_value<node>> for_every_unread_set(
 					auto& kept = a.has_value() ? a : b;
 					append_rejected_candidate(kept, "a side of the union could not "
 						"be projected", TAU_TO_STR(sample), std::move(unknown).report());
-					kept.value().sufficient_only = true;
+					kept.value().partial_at = sample;
 					return std::move(kept);
 				}
 				TAU_TRY(auto left, std::move(a));
 				TAU_TRY(auto right, std::move(b));
 				return r.with_value(projection{ set::set_union(
-					std::move(left.programs), std::move(right.programs)), true });
+					std::move(left.programs), std::move(right.programs)), sample });
 			}
 			// A complement needs a counterexample path for each
 			// valuation, possibly different paths of the same program.
@@ -12577,18 +12579,14 @@ result<tref> interpreter<node>::update_specification(tref value) {
 				TAU_TRY(auto projected, for_every_unread_set<node>(here, unread));
 				expr = std::move(projected.programs);
 				auto undecided = [&](const std::string& found) -> result<tref> {
-					tref read = nullptr;
-					program_set_detail::visit_literals<node>(here, [&](tref f, bool) {
-						read = tau::get(f).find_top(unread);
-						return !read; });
 					return r.with_error(code::solver_error, "the update is a union "
 						"that reads an input at a step at which the run did not read "
-						"it. " + found, {{label::value, TAU_TO_STR(read)}});
+						"it. " + found, {{label::value, TAU_TO_STR(projected.partial_at)}});
 				};
 				// Only a winning subset can be used as the update.
 				// The ordinary planner could report a losing candidate
 				// as a refutation of the entire offer.
-				if (projected.sufficient_only) {
+				if (projected.partial_at) {
 					TAU_TRY(auto anchored, program_set_detail::map_literals<node>(
 						expr, [&](tref f) { return result<tref>{}.with_value(
 							run_clock_as_own<node>(f, time_point, true)); }));
@@ -12598,7 +12596,7 @@ result<tref> interpreter<node>::update_specification(tref value) {
 						"for every value it may have had there");
 				}
 				// A rule gives way only where the whole offer contradicts it.
-				if (projected.sufficient_only && !takes_no_more_(expr, here, unread))
+				if (projected.partial_at && !takes_no_more_(expr, here, unread))
 					return undecided("The programs found for every value it may have "
 						"had there take more from the running rules than the union "
 						"is known to ask");
