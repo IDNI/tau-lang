@@ -238,7 +238,8 @@ be used as the operator of every member of a quotation. A run that
 reads `this` itself or hands such a reader to `u` is refused before
 play in this case. A later request to introduce such a reader is
 declined at revision. The diagnostic names the operator that still
-needs a guard. A value kept at its own depth has its own choices.
+needs a guard. An operator between two different element algebras is
+not refused there yet, and `this[t]` then shows the rule without it. A value kept at its own depth has its own choices.
 
 The run keeps the zero and greatest hemis as one block each, respectively
 `1 -> 0` and `1 -> 1`. A lifted update reads a new argument at that block

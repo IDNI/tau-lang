@@ -155,6 +155,11 @@ If the route gives no answer, the caller can still ask the
 [LTL pipeline](temporal_decisions.md), which checks independence itself.
 `ltl-fixpoint-route off` selects that pipeline first.
 
+**Neither way is the faster one on every formula.** A choice between untils nested
+to the left is decided by the direct game at a depth where `ltlsynt` has no answer.
+Under the assumption that an input recurs it is the other way round at a smaller
+depth. Counting the operators of a formula does not tell which of the two ends first.
+
 **A verdict on infinite traces.** After `ltl_game_alone_checks` checks
 of the limits, `by_game_or_pipeline` can ask for the verdict both ways.
 The game starts again while a child tries the pipeline as with
@@ -224,9 +229,8 @@ constants in that game cannot settle the original game.
 For copies, `step_names_its_sets` checks the edge labels. After fixing
 the known predicates, each usable output edge must require the same
 positive equalities of whole values. Copying their names preserves
-a win when names coincide. A single required equality with a current
-output can always be met, so a loss elsewhere in the game still counts.
-Only simultaneous equations can conflict on names and agree on values.
+a win when names coincide. With at most one required equality with a
+current output on each path, a loss counts as well.
 The ordered diagram places the equality variables together, so a path
 requiring two visits two consecutive equality nodes. Only then is a
 loss on names left open. This lets a rule pass on a large update without

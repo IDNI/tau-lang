@@ -509,8 +509,7 @@ An update written at step s holds from step s+1, which is its own step 0.
   least, whose past operators are read on the trace; what has a program there is not 0.
   Where lookbacks alone read the run, a run that played 0 everywhere is asked first
   (`has_program_after_zeros`). Its values are written into the text, so the update keeps
-  its own steps. A set of four rules without three others took 0.1 s so, and more than 8 s
-  one step later on a trace. Without a program there the shortest run is asked.
+  its own steps. This is the smaller question. Without a program there the shortest run is asked.
   The membership diagram of the translated set gives one intersection at a time
   (`emptiness_by_choices`). After a longer run the statements of one intersection
   that read the clock are one game, whatever streams they have. The walk asks

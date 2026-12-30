@@ -25,8 +25,8 @@ free time, such as `o1[t] = o1[t-1]`, and does not start it
 
 `api::sat`, `unsat`, `realizable`, `unrealizable`, `valid`, `valid_spec` and
 `unsat_core` start a formula at step 0 too, whether they are given a text, a
-tree or a handle. `verdict_from_zero` marks each comparison that reads a step
-before step 0 (`read_with_bounds`). It refuses, and names the reads that matter,
+tree or a handle. `read_with_bounds` marks each comparison that reads a step
+before step 0. It refuses, and names the reads that matter,
 when the reading with every mark false and the one with every mark true differ on
 some trace. Otherwise it decides validity on the first and the other questions on
 the second. `unsat_core` refuses a read before step 0 that is left open: its parts

@@ -60,7 +60,7 @@ give it a different meaning.
 
 ### Changed
 
-- Breaking: Parentheses touching a typed name or a named constant apply it. `a:sbf(0)` replaces `x1` in a by 0. `x:bv[8](y)` gives x. For a product write `x:bv[8] & (y)` or `x:bv[8] (y)`. A term touching `(0)` is always applied. For elements write `(x | y) & 0`.
+- Breaking: Parentheses touching a typed name or a named constant apply it. `a:sbf(0)` replaces `x1` in `a` by 0. `x:bv[8](y)` gives `x`. For a product write `x:bv[8] & (y)` or `x:bv[8] (y)`. A term touching `(0)` is always applied. For elements write `(x | y) & 0`.
 - `ltl` explains the formula that `realizable` decides and gives `realizable`'s verdict, so its trace agrees with the verdict.
 - With independent propositions too, `run` plays a machine of `ltlsynt` only after Tau has won the data game on its edges. A machine that loses is set aside, and the game of the formula is played.
 - With `benchmarks` on, the report of a run names the game that gave its program, where its moves come from, and each choice of the direct route that had two ways.
@@ -166,18 +166,19 @@ give it a different meaning.
 - Breaking: A history reference rereads the entry under the current `overflow`, `rounding` and `ltl-semantics` settings. Tau refuses a reference if rereading a displayed operation as a named call would change which definition applies.
 - Breaking: After changing `ltl-semantics`, re-enter definitions containing a `{ }:tau` constant.
 - Breaking: a temporal operator in the body of a rule with an index is a syntax error, also through a definition that the rule calls. `r[n]() := always r[n-1]()` is refused where it is entered, and the message names the operator. Write it around the call, as in `G r()`, or in a definition without an index.
-- A rule can pass a stream read to an indexed call. An unused parameter introduces no read. On finite traces a possibly missing argument needed to match a repeated parameter is refused. Put the case split in the body.
+- A rule can pass a stream read to an indexed call. An unused parameter introduces no read.
+- Breaking: On finite traces a call is refused if a possibly missing argument is needed to match a repeated parameter. Put the case split in the body.
 - On infinite traces, recursive calls can introduce independent copies of a missing comparison that prevent a fixed point calculation. See [Known recurrence relation limitations](README.md#known-recurrence-relation-limitations).
 - After a `run` that is refused, the run before it can still be continued, and a warning now says so and names `stop`, which discards it.
 
 ### Fixed
 
-- A constant has one signature at its depth, including when it names a function or operator. Blocks of one value share its choices. Separate tests for nonemptiness can use different choices. A guard fixing a moving argument can also fix an operator image for later updates. Tau refuses to quote a rule through `this` when it cannot express the allowed maps.
+- A constant has one signature at its depth, including when it names a function or operator. Blocks of one value share its choices. Separate tests for nonemptiness can use different choices. A guard fixing a moving argument can also fix an operator image for later updates. Tau refuses to quote a rule through `this` when it cannot express the allowed maps. An operator between two different element algebras is not refused yet, and `this` then shows the rule without it.
 - A written update can depend on samples needed only for a comparison. The run takes account of those inputs and outputs too. A verdict on a rule that writes an update can take its current move into account.
 - A past operator in a quoted rule can remember the run even after samples have been discarded. A fixed date or local clock in the quotation still moves with the start of the offer.
 - The complement of a condition on single steps in an update need impose nothing on later steps. The clock `run` keeps its origin inside the complement.
 - Over finite traces the rounds of a recurrence are compared at all steps before the arguments of the outer call enter the selected round. Reads keep their stars through other calls and operators. A written fallback has its own reads.
-- The same Boolean equation written several ways can simplify to its first spelling.
+- Where a formula holds one Boolean equation in several spellings, simplification can keep only the first.
 - Under `overflow off` a variable passed to a predicate still takes the default type `tau` if its scope supplies none. A type learned only outside the quantifier can cause a mismatch.
 - A divisor written with unary minus is checked for overflow too. An invalid stream position such as a multiple of `t` gets a hint at the number.
 - A library run keeps the machine of its strategy for diagrams, traces and generated programs. A step without an update no longer calls the report callback a second time with an empty report.

@@ -1129,7 +1129,7 @@ is `F(i1[t+1*]:sbf != i1[t]:sbf) || F(o1[t]:sbf = i1[t]:sbf)`. A `historically` 
 value as a `G` does, for the steps so far.
 
 Several Boolean equations at the same step can fix a value together.
-For example, `o1[t]:sbf <= x` and `x <= o1[t]:sbf` together fix x.
+For example, `o1[t]:sbf <= x` and `x <= o1[t]:sbf` together fix `x`.
 This also works entry by entry for a table. A guard over an input can
 leave the value open.
 
@@ -1618,7 +1618,8 @@ game and the LTL pipeline. After a first round of work, the first
 definite answer counts. On infinite traces the pipeline runs in a
 child process beside a fresh game. If the two together reach the
 memory limit, the game continues alone. There is no child on Windows
-or in WebAssembly. On finite traces `ltlsynt` can run beside the game.
+or in WebAssembly. Without `ltlsynt` the game decides alone. Both ways
+give the same verdict. On finite traces `ltlsynt` can run beside the game.
 
 For a program the order is fixed. If a first round of the direct
 game is unfinished, Tau can try the pipeline with a bound on the size
@@ -1627,7 +1628,8 @@ answer, Tau tries the direct game again without the first bound.
 If `ltlsynt` is missing or stopped from outside, Tau warns that the
 program can differ.
 
-On infinite traces Tau skips this second route for an update, a
+For a verdict and for a program alike, Tau does not ask the pipeline
+on infinite traces for an update, a
 bounded game, a given start or a start at a later step, with
 `bv-solve-timeout` set or for a formula over `nlang`.
 The [design notes](docs/design/fixpoint_route.md#why-it-is-done-this-way)
@@ -3517,7 +3519,7 @@ A name in the argument keeps its outer meaning. For example,
 is a product.
 
 Parentheses touching a typed name start an application.
-`x:bv[8](y)` gives the word x. Write `x:bv[8] & (y)` for the
+`x:bv[8](y)` gives the word `x`. Write `x:bv[8] & (y)` for the
 product. A space as in `x:bv[8] (y)` also gives the product.
 With parentheses around the name, `(x:bv[8])(y)` is a product
 and `(x:sbf)(y)` applies the element.
@@ -4037,10 +4039,10 @@ Tau can also keep a nonzero part of the domain on which every answer so far
 agrees. Tau tries this extra game only when the operator quantifier is
 outermost in the whole question, as in `ex h always ...` or its dual
 `!(all h sometimes ...)`. In `always ex h ...` the choice can change at every step,
-* constants of type `gh` and `lh`. A constant `hemi`, `hom` or `xhemi`
-can take or return a table. Such a call needs an argument that always
-has a value. Write a nested result as one table with the outer arguments
-first,
+* constants of type `gh` and `lh`,
+* a constant `hemi`, `hom` or `xhemi` from or to tables when its argument may
+have no value. With an argument that always has one, such a constant is accepted.
+Write a nested result as one table with the outer arguments first,
 * a `gh` or an `lh` to functions over another algebra, as in
 `gh<bf<sbf>[1->1],sbf[1]>`: both keep the elements that the functions are over, and
 `{p}` is none of `sbf[1]`,
@@ -5680,7 +5682,7 @@ The values need no order.
   `p[n](x) := p[n-1](o1[t-1])`, each comparison that uses the parameter
   has its own choice while the sample is missing. An unused parameter
   contributes no choice. A read in the arguments of the outer fixed
-  point call enters the selected row only after the search.
+  point call enters the selected round only after the search.
 
   Tau expands calls at fixed indices where it can. For copies that
   recursive calls can keep adding, Tau tracks the least and greatest
@@ -6338,8 +6340,10 @@ type, it takes the result type when known.
 
 In the first row `x` has eight bits and the sum has nine. In the
 second `y` has four bits. In the third both parameters take eight
-bits from the result. Without a call to supply a width, Tau refuses
-`f(x, y) := min(x, y)` on its own in this mode.
+bits from the result. A definition entered as a command of its own has no
+call yet and takes these types at once. After `f(x:bv[8], y) := min(x, y)`
+on a line of its own `y` has eight bits. Tau refuses `f(x, y) := min(x, y)`
+on its own in this mode, since nothing gives a width.
 
 `defs` shows the type that a definition has taken. A definition that is written anew starts
 without one, and a command that is refused gives none. A rule of a recurrence that is
@@ -7679,7 +7683,8 @@ each step before B. A running goal stays as a whole if a program can keep
 it beside the revised rules. Pending requests count too. With
 `always (i1[t]:bv[8] = 2 -> F o1[t]:bv[8] = 2)`, a request made before
 an update still requires a response if it can be met under the revised rules.
-When not all can stay, they are asked one after the other in the order written. A goal of the update is
+When not all can stay, they are asked one after the other in the order written.
+A choice between goals, `(F a) || (F b)`, is kept or given up as one, and it is met when one of its goals is. A goal of the update is
 asked first beside all that its rules leave. Where that has no program, each goal `sometimes A` is met
 at the first step at which it can be whatever the inputs, one after the other in the order written, and
 the older rules give way for that step only: with `always o1[t] = 0` running, the update
@@ -7758,7 +7763,7 @@ use it too.
   This includes an input introduced by the update. Every read of that
   input at that step uses the same value, even in different sets or on
   different paths. The update needs one program that works for all those
-  values. With a new `i2`, `G (i2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)`
+  values. A running rule can give way at that step. With a new `i2`, `G (i2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)`
   requires 1 on `o1` at the first step. `G (o1[t]:bv[1] = i2[t-1]:bv[1])`
   is refused. No first output can copy both bits. Tau names the input
   if it can establish that a value of it would help. Otherwise the
@@ -7779,8 +7784,8 @@ For an update written at step `s`, a guard can leave step `s+1` free. With
 `always ([t > 0] -> o5[t]:bv[1] = i5[t-1]:bv[1])` the first copy is
 `o5[s+2] = i5[s+1]`. A star makes the comparison true where its read
 is missing, and `!=`, its negation, false. So
-`always o5[t]:bv[1] = i5[t-1*]:bv[1]` does the same when `i5` is new,
-but copies `i5[s]` at step `s+1` when the run has it. A fixed read
+`always o5[t]:bv[1] = i5[t-1*]:bv[1]` does the same when `i5` is new
+or was skipped at step `s`, but copies `i5[s]` at step `s+1` when the run has it. A fixed read
 can also carry a star, as in `o1[-3*]`. Tau refuses a starred lookback
 in a value that `u` takes at a later step (`u[t] = i1[t-1]`), in a
 complement or in a symmetric difference. In a constant or definition
