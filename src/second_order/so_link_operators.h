@@ -33,8 +33,8 @@
  *                     ex r:hemi (r(t) = <:r(t)> && ...), is one fact for all
  *                     applications of <:r>: a conjunct of the formula of `sat` or
  *                     `run`, a premise of that of `valid`. It needs the whole
- *                     specification, so these constants stand in such commands
- *                     only.
+ *                     specification. A definition carries its application until
+ *                     the actual arguments of all calls are known.
  *
  *   s:gh<bf<B>[k->1],bf<B>[m->1]>
  *                     k functions g of m arguments, and s(f) is f(g1, .., gk).
@@ -57,7 +57,7 @@
  * conjunction that binds it carries a mark (condition_of_comparison), by which
  * what is read to get the value is known as a read of that comparison.
  *
- * <:c>(t) is an application when <:c> has the type of an operator somewhere in
+ * <:c>(t) is an application when <:c> has a function or operator type in
  * the command, and the product <:c> & (t) otherwise.
  */
 
@@ -75,6 +75,7 @@
 #include "so_link.h"
 
 namespace idni::tau_lang {
+extern thread_local bool validity_asked;
 template <NodeType node> struct definitions;
 template <NodeType node> class definitions_scope;
 template <NodeType node> struct api;
@@ -115,6 +116,21 @@ inline constexpr const char* apply_step = "@step";
 inline bool is_operator_name(std::string_view s) {
 	return s == apply_hemi || s == apply_hom || s == apply_xhemi;
 }
+
+// In a definition keep the symbol with its kind, e.g. @hemi<:h>.
+inline bool is_constant_operator(std::string_view s) {
+	const auto at = s.find('<');
+	return at != s.npos && s.ends_with('>') && is_operator_name(s.substr(0, at));
+}
+
+// The prompt asks for the original arguments alongside the names of
+// their images. An image name may be abbreviated or numbered.
+struct hemi_graph {
+	bool atoms = false;
+	std::map<std::string, htref> arguments;
+};
+using hemi_graphs = std::map<std::string, hemi_graph>;
+inline thread_local hemi_graphs* asked_hemis = nullptr;
 
 /// What the name of a value and the two variables of an operator begin and end
 /// with.

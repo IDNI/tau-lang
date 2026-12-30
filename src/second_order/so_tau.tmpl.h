@@ -1161,9 +1161,27 @@ result<tref> eliminate_functions(tref phi) {
 
 template <NodeType node>
 result<asked_functions<node>> open_functions(tref phi) {
+	using tau = tree<node>;
 	result<asked_functions<node>> r;
 	std::vector<typename asked_functions<node>::mark> marks;
 	phi = detail::take_marks<node>(phi, marks);
+	// A stored definition was read without solve. Give its corner the
+	// same function as a direct use, including for the solution check.
+	if (tau::get(phi).find_top(is_uconst<node>)) {
+		auto corner = [](tref x) -> tref {
+			const auto& t = tau::get(x);
+			if (!t.is(tau::bf) || !t.child_is(tau::variable)
+				|| !t[0].child_is(tau::uconst_name)) return x;
+			const auto row = constant_corner::read(t[0][0].get_string());
+			if (!row) return x;
+			const size_t type = t[0].get_ba_type();
+			trefs args{ tau::get(tau::bf, tau::build_variable(
+				"<" + row->name + ">", type)) };
+			for (char b : row->bits) args.push_back(b == '1' ? tau::_1(type) : tau::_0(type));
+			return build_application<node>(row->kind, args, type);
+		};
+		phi = pre_order<node>(phi).apply_unique_until_change(corner);
+	}
 	TAU_TRY(phi, resolve_values<node>(phi));
 	asked_functions<node> out{ phi, phi, {}, {}, {} };
 	for (const auto& m : marks)
@@ -1305,10 +1323,28 @@ void name_arguments(const asked_functions<node>& asked,
 		trefs xs;
 		for (size_t i = 1; i <= arguments; ++i) xs.push_back(detail::argument<node>(type, i));
 		tref value = it->second;
+		const auto& head = tau::get(f)[0].get_string();
+		// In an sbf literal the argument places are its letters. A letter
+		// already in a coefficient must stay free, so keep formal arguments
+		// in that case, as for a function over a different algebra.
+		if (head.starts_with('<') && pack_constant_letters<node>(type, tau::_0(type))) {
+			bool apart = true;
+			for (tref c : tau::get(value).select_all(is<node, tau::ba_constant>))
+				if (auto l = pack_constant_letters<node>(type, c))
+					for (size_t i = 1; i <= arguments; ++i)
+						if (l->contains("x" + std::to_string(i))) apart = false;
+			if (apart) {
+				subtree_map<node, tref> letters;
+				for (size_t i = 0; i < arguments; ++i)
+					letters.emplace(xs[i], detail::argument<node>(type, i + 1, true));
+				it->second = fuse_constants<node>(rewriter::replace<node>(value, letters));
+				return;
+			}
+		}
 		solution.erase(it);
 		// written like the head of a definition, which is a call
 		solution.emplace(tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
-			tau::build_ref(tau::get(f)[0].get_string(), xs), type), type),
+			tau::build_ref(head, xs), type), type),
 			value);
 	};
 	for (const auto& s : asked.splits)

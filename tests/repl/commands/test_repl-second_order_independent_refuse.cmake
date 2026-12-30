@@ -109,14 +109,13 @@ add_repl_test(so_indep_refuse-function_over_time_realizable
 	"realizable ex f:bf<bv[2]>[1->1] always (o1[t] = f(i1[t]))"
 	": T" NO_TRACE TIMEOUT 60)
 
+# A stream whose values are functions has one value at each corner and step; answer by specification
+add_repl_test(so_indep_refuse-stream_of_functions
+	"i1:bf<bv[2]>[2->1] := in console. valid i1[0](0,1) = i1[0](0,1)"
+	": T" NO_TRACE TIMEOUT 60)
+
 # --- not supported: a clear message, no verdict
 
-
-# a stream whose values are functions; not supported in this version: refused with a message
-add_repl_test(so_indep_refuse-stream_of_functions
-	"i1:bf<bv[2]>[2->1] := in console."
-	"the type bf<bv.2.>.2->1. is for the functions of ex and all" NO_TRACE TIMEOUT 60
-	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # a function given to a definition whose head types no function; not supported in this version: refused with a message
 add_repl_test(so_indep_refuse-function_to_definition

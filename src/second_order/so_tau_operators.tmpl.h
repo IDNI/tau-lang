@@ -8,6 +8,7 @@
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_TAU_OPERATORS_TMPL_H__
 #define __IDNI__TAU__SECOND_ORDER__SO_TAU_OPERATORS_TMPL_H__
 #include "so_tau_operators.h"
+#include "so_written.h"
 
 namespace idni::tau_lang::second_order {
 
@@ -210,6 +211,34 @@ template <NodeType node>
 result<tref> eliminate_operators(tref phi) {
 	using tau = tree<node>;
 	result<tref> r;
+	// A function parameter can now have been replaced by a constant.
+	if (tref flat = constant_functions_as_elements<node>(phi); flat != phi) {
+		TAU_TRY(phi, define_steps<node>(flat));
+	}
+	// All calls of a definition now have actual arguments. Give the
+	// constant pass the entire graph, including calls from other rules.
+	auto delayed = [](tref n) {
+		const auto* s = detail::ref_symbol<node>(n);
+		return s && is_constant_operator(*s);
+	};
+	if (phi && tau::get(phi).find_top(delayed)) {
+		use_hooks_guard<node> off(false);
+		auto restore = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (!t.is(tau::bf_ref) || !delayed(t.first())) return n;
+			return detail::constant_operator_pass<node>::as_written(t.first());
+		};
+		phi = post_order<node>(phi).apply_unique(restore);
+		TAU_TRY(phi, constant_operators<node>(phi, validity_asked
+			? tau::facts_place::premise : tau::facts_place::conjunct));
+		TAU_TRY(phi, link_operators<node>(phi));
+		auto& defs = definitions<node>::instance();
+		phi = infer_ba_types<node>(phi, defs.get_global_scope(), defs.get_definition_heads(),
+			{ .use_defaults = true, .diagnostics = &r.report(), .comparisons_wait = true }).first;
+		if (!phi) return r.with_error(code::type_error,
+			"the arguments and values of the constant operator have incompatible types");
+		TAU_TRY(phi, define_steps<node>(phi));
+	}
 	if (!has_operator<node>(phi)) return r.with_value(phi);
 	// `F [t >= k]`, step k exists, stands beside a comparison that reads step k
 	// over finite traces (guard_reads_outside_trace). It holds no variable, so it

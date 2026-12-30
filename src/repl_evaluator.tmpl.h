@@ -1975,8 +1975,70 @@ template <NodeType node>
 void print_solver_cmd_solution(std::ostream& out, std::ostream& err,
 	const solution<node>& solved, size_t type_id)
 {
+	using tau = tree<node>;
 	out << "solution: {\n";
-	for (tref var : in_print_order<node>(solved)) {
+	const auto order = in_print_order<node>(solved);
+	std::set<tref> shown;
+	if (second_order::asked_hemis && !second_order::asked_hemis->empty()) {
+		std::map<std::string, tref> values;
+		for (tref var : order)
+			if (tref c = tau::get(var).find_top(is_uconst<node>))
+				values.emplace(tau::get(c).get_string(), var);
+		for (const auto& [name, graph] : *second_order::asked_hemis) {
+			std::vector<std::pair<std::string, std::string>> pairs;
+			for (const auto& [key, arg] : graph.arguments) {
+				auto it = values.find(key);
+				if (it == values.end()) continue;
+				tref var = it->second;
+				auto y = literal_of_solution<node>(var, solved.at(var), type_id, &err);
+				if (!y) continue;
+				auto substitute = [&](tref n) {
+					const auto& t = tau::get(n);
+					if (t.is(tau::bf) && t.child_is(tau::variable)
+						&& t[0].child_is(tau::uconst_name))
+						if (auto v = values.find(t[0][0].get_string()); v != values.end())
+							return solved.at(v->second);
+					return n;
+				};
+				tref x = pre_order<node>(arg->get()).apply_unique_until_change(substitute);
+				pairs.emplace_back(tau::get(x).to_str(), *y);
+				shown.insert(var);
+			}
+			if (pairs.empty()) continue;
+			out << "\t" << name << " := hemi(";
+			if (graph.atoms || pairs.size() == 1) {
+				for (size_t i = 0; i < pairs.size(); ++i) {
+					if (i) out << ", ";
+					out << pairs[i].first << " -> " << pairs[i].second;
+				}
+				out << ")\n";
+				continue;
+			}
+			// Overlapping arguments cannot be used directly as blocks.
+			// On each cell take the meet of the images containing it.
+			// This contains the actual image of the cell and adds nothing
+			// outside any prescribed image, so their unions are exact.
+			for (second_order::point p(pairs.size()); p; ++p) {
+				if (!p.index) continue;
+				poll_limits();
+				if (p.index > 1) out << ", ";
+				for (size_t i = 0; i < pairs.size(); ++i) {
+					if (i) out << " & ";
+					out << "(" << pairs[i].first << ")" << (p.bits[i] ? "" : "'");
+				}
+				out << " -> ";
+				bool first = true;
+				for (size_t i = 0; i < pairs.size(); ++i) if (p.bits[i]) {
+					if (!first) out << " & ";
+					out << pairs[i].second;
+					first = false;
+				}
+			}
+			out << ")\n";
+		}
+	}
+	for (tref var : order) {
+		if (shown.contains(var)) continue;
 		if (auto text = literal_of_solution<node>(var, solved.at(var), type_id, &err))
 			out << "\t" << tree<node>::get(var).to_str() << " := " << *text << "\n";
 	}
@@ -3995,6 +4057,9 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 			refused = refused || earlier;
 		}
 	} command{ error, save_stream_types() };
+	second_order::hemi_graphs images;
+	const scoped_value capture{ second_order::asked_hemis,
+		parsed.kind == tau_parser::solve_cmd ? &images : nullptr };
 	const std::string& src = rewritten.empty() ? given : rewritten;
 	tref cli = make_cli(parsed, src, command.saved);
 	// Resolve direct references before storing any answer could change

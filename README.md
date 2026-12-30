@@ -3770,10 +3770,32 @@ arguments, and `bf<sbf[2]>[1->1]` has the three of `sbf[3]`. A function bound wi
 `ex h:bf<sbf>[1->1] (h = f | g && thrice(h))`. A definition can take a
 [transformation](#transformations) in the same way.
 
+### Constants of function type
+
+`<:c>:bf<sbf>[1->1]` denotes one function. A command chooses its value
+once, including calls inside definitions and reads at different steps.
+The same spelling inside a `{ ... }:tau` value belongs to the next depth.
+
+| Command | Answer |
+|---|---|
+| `sat <:c>:bf<sbf>[1->1](0) = 0` | `T` |
+| `valid <:c>:bf<sbf>[1->1](0) = 0` | `F` |
+| `sat <:c>:bf<sbf>[1->1] = <:d>:bf<sbf>[1->1]` | `T` |
+
+The zero function witnesses the first row. The one function refutes the
+second. In the last row the two names can denote the same function.
+In `solve <:c>:bf<sbf>[1->1](0) = {a}:sbf`, a solution can use the letter
+`x1` for the argument, as in `{a & x1'}:sbf`.
+
 ### Streams of functions
 
 A stream can hold a function, so a specification can carry a table from step to step.
-Its type is written at every read. Here `o1` holds the inputs seen so far:
+Write the type in a declaration or at every read. For example, after
+`o1:bf<sbf>[1->1] := out console` the question
+`sat (o1[0](0) = 0) && (o1[1](0) = 1)` gives `T`. The two steps can
+have different tables.
+
+Here `o1` holds the inputs seen so far:
 
 ```
 tau> run 4 steps (all k:bv[1] o1[0]:bf<bv[1]>[1->1](k) = 0) && (always ([t > 0] -> (all k:bv[1] (o1[t]:bf<bv[1]>[1->1](k) = 1 <-> (o1[t-1]:bf<bv[1]>[1->1](k) = 1 || k = i1[t]:bv[1])))))
@@ -3787,8 +3809,8 @@ arguments `o1.b01` is the value at (0, 1). With the inputs 0 and 1 at steps 1 an
 ### What is not supported
 
 The arguments and results must belong to a Boolean algebra. Tau refuses
-definitions whose values are functions, and a type of functions in the declaration
-of a stream (`:= in console`, `:= out file(...)`). It refuses
+definitions whose values are functions. A stream declaration needs the
+algebra and the number of arguments of the function. Tau refuses
 operations between tuples too, such as `f(x) & g(x)` for transformations f and g:
 only `=` and `!=` take tuples.
 
@@ -3879,6 +3901,12 @@ of type `hemi`, "has some `r` in `x`" is `<:r>(x)`, "has all its `r` in `x`" is
 A name in braces is another constant than the same name outside, so a map and an
 element there can share it.
 
+A definition can apply a constant operator on one element algebra. After
+`J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = x`, the question `sat J({p}:sbf)`
+gives `T` because the identity fixes every element. All calls of the
+definition in a command use the same operator, including calls at
+different indices of a recurrence.
+
 Two statements can share such a constant though neither says what it is, also under
 temporal operators. Each of these two is realizable, their conjunction is not:
 
@@ -3957,12 +3985,13 @@ a cast. Operators from `bv[n]`, and those that are written, can be applied to an
 * one operator for all steps that is bound, as in `ex h always ...`; use a constant, or
 choose the operator at each step. The same holds for `ex h p(h(o1[t]))` when the
 definition of `p` has a temporal operator, since a call stands for its definition,
-* constants of type `gh` and `lh`, and constants from or to functions,
+* constants of type `gh` and `lh`,
 * a `gh` or an `lh` to functions over another algebra, as in
 `gh<bf<sbf>[1->1],sbf[1]>`: both keep the elements that the functions are over, and
 `{p}` is none of `sbf[1]`,
-* streams of operators, operators passed to definitions, and operators in definitions
-of recurrences,
+* streams of operators and operators passed as parameters to definitions.
+For recurrences that apply a constant operator, give the call an index.
+Written operators in term recurrences still need a predicate for the result,
 * an operator applied to a variable of `fall` or `fex`, as in `fex x h(x)`,
 * an operator in a term that stands alone, as in `n hemi({p}:sbf -> {q}:sbf)({a}:sbf)`:
 ask a formula, as in `solve hemi({p}:sbf -> {q}:sbf)({a}:sbf) = x`,
@@ -3974,7 +4003,9 @@ argument of a predicate whose definition has a temporal operator.
 What is refused depends on these features alone. When formulas are accepted, so are
 their negation, conjunction and disjunction.
 
-`solve` gives values for elements and functions, not for operators.
+`solve` can show a constant hemimorphism by its blocks. For example,
+`solve <:h>:hemi<sbf,sbf>({p}:sbf) = {q}:sbf` gives an operator
+`hemi({p}:sbf -> {q}:sbf)` that can be used in another formula.
 
 ### How it is decided
 

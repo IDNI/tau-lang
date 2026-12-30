@@ -1,0 +1,330 @@
+# Expect verdicts for function constants. The two coefficients of a unary
+# Boolean function are independent. The zero function witnesses the first
+# question and the one function refutes the second.
+constant_function_can_send_zero_to_zero
+	right T
+	> sat <:c>:bf<sbf>[1->1](0) = 0
+
+constant_function_need_not_send_zero_to_zero
+	right F
+	> valid <:c>:bf<sbf>[1->1](0) = 0
+
+# Every function gives exactly one value at zero. The prime complements
+# the application, so the two values in the second question must differ.
+constant_function_uses_one_corner
+	right F
+	> sat <:c>:bf<sbf>[1->1](0) = 0 && <:c>(0) = 1
+
+constant_function_complements_the_image
+	right T
+	> valid <:c>(0)' != <:c>:bf<sbf>[1->1](0)
+
+# Two names can agree everywhere or differ at zero. One name cannot
+# denote two functions in the same comparison.
+two_constant_functions_can_agree
+	right T
+	> sat <:c>:bf<sbf>[1->1] = <:d>:bf<sbf>[1->1]
+
+two_constant_functions_need_not_agree
+	right F
+	> valid <:c>:bf<sbf>[1->1] = <:d>:bf<sbf>[1->1]
+
+one_constant_function_is_itself
+	right F
+	> sat <:c>:bf<sbf>[1->1] != <:c>
+
+# A binary constant can be passed by name. Projection on its second
+# argument separates these corners, while no function separates 01 from 01.
+binary_constant_has_four_corners
+	right T
+	> J(f:bf<sbf>[2->1]) := f(0,1) != f(1,0)
+	> sat J(<:c>:bf<sbf>[2->1])
+
+binary_constant_repeats_a_corner
+	right F
+	> J(f:bf<sbf>[2->1]) := f(0,1) != f(0,1)
+	> sat J(<:c>:bf<sbf>[2->1])
+
+# A Boolean function acts bit by bit. At 01 only the low bit can
+# differ from its value at 00. Identity witnesses the first question.
+constant_function_over_two_bits
+	right T
+	> sat <:c>:bf<bv[2]>[1->1](0) = 0 && <:c>({1}:bv[2]) = {1}:bv[2]
+
+constant_function_cannot_move_a_bit
+	right F
+	> sat <:c>:bf<bv[2]>[1->1](0) = 0 && <:c>({1}:bv[2]) = {2}:bv[2]
+
+# The rows of sbf[1] are bits. The identity has rows 0 and 1,
+# and the proper part p is neither available row value.
+constant_bit_function_can_be_identity
+	right T
+	> sat <:c>:sbf[1](0) = 0 && <:c>(1) = 1
+
+constant_bit_function_cannot_have_a_proper_part_as_a_row
+	right F
+	> sat <:c>:sbf[1](0) = {p}:sbf
+
+# Definitions share the constant at the depth of the call. A different
+# name can choose the opposite value.
+constant_function_shared_by_two_definitions
+	right F
+	> J(x:sbf) := <:c>:bf<sbf>[1->1](x) = 0
+	> K(y:sbf) := <:c>:bf<sbf>[1->1](y) = 1
+	> sat J(0) && K(0)
+
+constant_functions_of_different_names_in_two_definitions
+	right T
+	> J(x:sbf) := <:c>:bf<sbf>[1->1](x) = 0
+	> K(y:sbf) := <:d>:bf<sbf>[1->1](y) = 1
+	> sat J(0) && K(0)
+
+constant_function_in_a_rule_and_its_caller
+	right F
+	> J(x:sbf) := <:c>:bf<sbf>[1->1](x) = 0
+	> sat J(0) && <:c>:bf<sbf>[1->1](0) = 1
+
+constant_function_at_two_arguments_in_a_rule_and_its_caller
+	right T
+	> J(x:sbf) := <:c>:bf<sbf>[1->1](x) = 0
+	> sat J(0) && <:c>:bf<sbf>[1->1](1) = 1
+
+# Expect a literal in x1 for a solution over sbf. The unused corner
+# can be zero, giving a & x1'. No value at zero can be both a and a'.
+constant_function_solution_names_the_function
+	right ends
+	right text <:c>.*:= \{[^}]*a[^}]*\}:sbf
+	right no @bf|y@
+	> solve <:c>:bf<sbf>[1->1](0) = {a}:sbf
+
+constant_function_solution_with_contradictory_images
+	right text no solution
+	> solve <:c>:bf<sbf>[1->1](0) = {a}:sbf && <:c>(0) = {a'}:sbf
+
+# A rule contributes the same unknown to solve as the command does.
+constant_function_solution_in_a_definition
+	right text no solution
+	> J(x:sbf) := <:c>:bf<sbf>[1->1](x) = 0
+	> solve J(0) && <:c>:bf<sbf>[1->1](0) = 1
+
+# Expect verdicts. The two depths choose independently. The intersection
+# of two blocks at the same depth has to make both choices at once.
+constant_function_inside_and_outside_a_block
+	right T
+	> sat <:c>:bf<sbf>[1->1](0) = 0 && { <:c>:bf<sbf>[1->1](0) = 1 }:tau != 0
+
+constant_function_in_two_blocks_at_one_depth
+	right F
+	> sat { <:c>:bf<sbf>[1->1](0) = 0 }:tau & { <:c>:bf<sbf>[1->1](0) = 1 }:tau != 0
+
+# Expect a run. At the first step the zero corner is fixed to one.
+# Every step and the rule lifted from the update use that choice.
+constant_function_keeps_its_choice_in_a_run_and_an_update
+	needs ltlsynt
+	right o1 1 1 1
+	right o2 x 1 1
+	> run 3 steps <:c>:bf<sbf>[1->1](0) = 1 && G (o1[t]:sbf = <:c>(0)) && G (u[t] = { G (o2[t]:sbf = <:c>:bf<sbf>[1->1](0)) }:tau)
+	> q
+
+# Before lifting, the quoted rule and this[t] both have depth one.
+# Their intersection asks for opposite images at the same corner.
+constant_function_of_the_update_and_this
+	needs ltlsynt
+	right o2 1
+	> run 1 steps <:c>:bf<sbf>[1->1](0) = 1 && G (o1[t]:sbf = <:c>(0)) && G (u[t] = { G (o3[t]:sbf = 0) && <:c>:bf<sbf>[1->1](0) = 0 }:tau) && G (o2[t]:bv[1] = 1 <-> (u[t]:tau & this[t]:tau = 0))
+	> q
+
+# Expect verdicts for definitions applied to fixed arguments. Identity
+# fixes p. The zero map sends this nonempty p somewhere else.
+constant_hemi_in_a_predicate_can_be_identity
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = x
+	> sat J({p}:sbf)
+
+constant_hemi_in_a_predicate_can_be_zero
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = x
+	> valid J({p}:sbf)
+
+# A single hemi preserves inclusion. Two maps can choose opposite
+# extremes on nonzero arguments.
+constant_hemi_preserves_inclusion_between_two_definitions
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1
+	> K(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> sat J({p}:sbf) && K(1)
+
+different_hemis_in_two_definitions
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1
+	> K(x:sbf) := <:s>:hemi<sbf,sbf>(x) = 0
+	> sat J({p}:sbf) && K(1)
+
+constant_hemi_preserves_inclusion_across_a_call
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1
+	> sat J({p}:sbf) && <:r>:hemi<sbf,sbf>(1) = 0
+
+constant_hemi_preserves_zero_when_called
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> valid J(0)
+
+# Expect verdicts. A hom preserves complements, and an xhemi
+# preserves xor. Equality at two distinct arguments is possible
+# for a zero xhemi. An identity hom separates complements.
+constant_hom_in_a_definition_preserves_complement
+	right T
+	> J(x:sbf) := <:r>:hom<sbf,sbf>(x)
+	> valid J({p'}:sbf) = J({p}:sbf)'
+
+constant_hom_in_a_definition_separates_complements
+	right F
+	> J(x:sbf) := <:r>:hom<sbf,sbf>(x)
+	> sat J({p'}:sbf) = J({p}:sbf)
+
+constant_xhemi_in_a_definition_preserves_xor
+	right F
+	> J(x:sbf) := <:r>:xhemi<sbf,sbf>(x)
+	> sat J({p}:sbf ^ {q}:sbf) != (J({p}:sbf) ^ J({q}:sbf))
+
+constant_xhemi_in_a_definition_can_be_zero
+	right T
+	> J(x:sbf) := <:r>:xhemi<sbf,sbf>(x)
+	> sat J({p}:sbf) = J({q}:sbf)
+
+# Expect verdicts for indexed rounds. The map taking every nonempty
+# set to q and zero to zero preserves unions. Zero stays zero.
+constant_hemi_three_rounds
+	right T
+	> g[0](x:sbf) := x
+	> g[n](x:sbf) := <:h>:hemi<sbf,sbf>(g[n-1](x))
+	> sat g[3]({p}:sbf) = {q}:sbf
+
+constant_hemi_three_rounds_preserve_zero
+	right F
+	> g[0](x:sbf) := x
+	> g[n](x:sbf) := <:h>:hemi<sbf,sbf>(g[n-1](x))
+	> sat g[3](0) = {q}:sbf
+
+# A second independently chosen map could change p after a first
+# map fixed it. Repeating the same map keeps it fixed.
+constant_hemi_is_shared_between_rounds
+	right F
+	> g[0](x:sbf) := x
+	> g[n](x:sbf) := <:h>:hemi<sbf,sbf>(g[n-1](x))
+	> sat g[1]({p}:sbf) = {p}:sbf && g[2]({p}:sbf) != {p}:sbf
+
+# Every round contains q. A zero operator makes the sequence constant.
+# The two unindexed calls still need a convergence argument for symbolic
+# rows. The indexed version can already use the same lower bound.
+constant_hemi_union_cannot_lose_the_seed
+	open
+	right F
+	> k[0](x:sbf) := {q}:sbf
+	> k[n](x:sbf) := {q}:sbf | <:h>:hemi<sbf,sbf>(k[n-1](x))
+	> sat k({p}:sbf) = 0
+
+constant_hemi_union_can_keep_the_seed
+	open
+	right T
+	> k[0](x:sbf) := {q}:sbf
+	> k[n](x:sbf) := {q}:sbf | <:h>:hemi<sbf,sbf>(k[n-1](x))
+	> sat k({p}:sbf) = {q}:sbf
+
+constant_hemi_union_keeps_the_seed_in_each_round
+	right F
+	> k[0](x:sbf) := {q}:sbf
+	> k[n](x:sbf) := {q}:sbf | <:h>:hemi<sbf,sbf>(k[n-1](x))
+	> sat k[3]({p}:sbf) = 0
+
+# Expect a written operator. A block p contributes q exactly where
+# the argument meets p. In particular it contributes nothing at zero.
+constant_hemi_solution_names_the_operator
+	right ends
+	right text <:h> *:= *hemi\( *\{ *p *\}:sbf *-> *\{ *q *\}:sbf *\)
+	right no <:h\(
+	> solve <:h>:hemi<sbf,sbf>({p}:sbf) = {q}:sbf
+
+constant_hemi_solution_can_be_pasted_back
+	right T
+	> valid hemi({p}:sbf -> {q}:sbf)({p}:sbf) = {q}:sbf
+
+constant_hemi_solution_cannot_move_zero
+	right ends
+	right text no solution
+	> solve <:h>:hemi<sbf,sbf>(0) = {q}:sbf
+
+# Expect verdicts. A stream provides a different table at each step.
+# Two reads of the same corner at one step agree.
+declared_function_stream_changes_its_zero_corner
+	right T
+	> o1:bf<sbf>[1->1] := out console
+	> sat (o1[0](0) = 0) && (o1[1](0) = 1)
+
+declared_function_stream_has_one_zero_corner_per_step
+	right F
+	> o1:bf<sbf>[1->1] := out console
+	> sat (o1[0](0) = 0) && (o1[0](0) = 1)
+
+declared_binary_stream_separates_two_corners
+	right T
+	> o1:bf<bv[2]>[2->1] := out console
+	> sat o1[0](0,1) != o1[0](1,0)
+
+declared_binary_stream_agrees_with_a_typed_read
+	right F
+	> o1:bf<bv[2]>[2->1] := out console
+	> sat o1[0](0,1) != o1[0]:bf<bv[2]>[2->1](0,1)
+
+# The binding in a called rule also types an application in its caller.
+# A repeated zero corner cannot change. A hemi can keep p and q.
+constant_function_application_takes_its_type_from_a_rule
+	right F
+	> J(x:sbf) := <:c>:bf<sbf>[1->1](x) = 0
+	> sat J(0) && <:c>(0) = 1
+
+constant_operator_application_takes_its_type_from_a_rule
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = x
+	> sat J({p}:sbf) && <:r>({q}:sbf) = {q}:sbf
+
+# The literal x1' & a sends 0 to a. Reading the solution as the
+# right side of a function comparison must give the same answer.
+constant_function_literal_can_be_pasted_back
+	right T
+	> valid (<:c>:bf<sbf>[1->1] = {a & x1'}:sbf) -> (<:c>(0) = {a}:sbf)
+
+# Two overlapping blocks cannot just be listed as the arguments.
+# Identity witnesses the formula. Its three nontrivial cells are
+# p & q', p' & q and p & q.
+constant_hemi_solution_splits_overlapping_arguments
+	right ends
+	right text <:h> *:= *hemi\([^\n]*->[^\n]*->[^\n]*->
+	right no <:h\(
+	> solve <:h>:hemi<sbf,sbf>({p}:sbf) = {p}:sbf && <:h>({q}:sbf) = {q}:sbf
+
+# A fixed symbol has one value even without an update. A table stream
+# could do this, but a constant cannot change between steps.
+constant_function_cannot_change_between_steps
+	right F
+	> sat G (o1[t]:sbf = <:c>:bf<sbf>[1->1](0)) && o1[0] = 0 && o1[1] = 1
+
+# In a term definition each application currently has one element
+# type. Expect a refusal for two different algebras.
+constant_operator_in_a_term_needs_one_algebra
+	right refused
+	right text same element algebra on both sides
+	> J(x:sbf) := <:r>:hemi<sbf,bv[2]>(x)
+
+# These direct applications still need an argument list in the
+# grammar. The typed-parameter versions above have the same answers.
+binary_constant_direct_call_separates_two_corners
+	open
+	right T
+	> sat <:c>:bf<sbf>[2->1](0,1) != <:c>(1,0)
+
+binary_constant_direct_call_agrees_at_one_corner
+	open
+	right F
+	> sat <:c>:bf<sbf>[2->1](0,1) != <:c>(0,1)

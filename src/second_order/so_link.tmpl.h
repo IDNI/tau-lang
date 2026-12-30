@@ -121,6 +121,14 @@ struct function_syntax {
 	static bool boolean_base(size_t type) {
 		return pack_type_is_atomless<node>(type) || pack_type_is_finite<node>(type);
 	}
+	// A total surjection onto the two coefficients of sbf[n].
+	// Restricting the raw row by a conjunct would restrict inputs.
+	static tref bit_row(tref row, size_t type = 0) {
+		tref one = type ? tau::_1(type) : operator_term<node>::bit(true);
+		tref call = tau::build_ref(apply_step, { one, one, row });
+		return type ? tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref, call, type), type)
+			: tau::get(tau::bf, tau::get(tau::bf_ref, call));
+	}
 	static std::string no_function_over(size_t type) {
 		return "solve, ex and all over functions need a Boolean algebra: "
 			+ ba_types<node>::name_or_invalid(type) + " is none";
@@ -150,8 +158,33 @@ tref as_calls(tref n) {
 
 template <NodeType node>
 tref as_applications(tref n) {
-	return functions_over_time_as_elements<node>(
-		detail::applications_as<node>(n, tree<node>::application));
+	return functions_over_time_as_elements<node>(constant_functions_as_elements<node>(
+		detail::applications_as<node>(n, tree<node>::application)));
+}
+
+template <NodeType node>
+tref constant_functions_as_elements(tref n) {
+	using tau = tree<node>;
+	if (!has_application<node>(n) || !tau::get(n).find_top(is_uconst<node>)) return n;
+	return detail::rewrite_applications<node>(n, [](tref y, tref a) {
+		tref f = applied_variable<node>(a);
+		if (!f || !tau::get(f).child_is(tau::uconst_name)) return y;
+		const auto& kind = tau::get(a)[0].get_string();
+		if (kind != apply_bf && kind != apply_sbf) return y;
+		const size_t type = tau::get(f).get_ba_type();
+		if (!type || type == untyped_type_id<node>()
+			|| !detail::function_syntax<node>::boolean_base(type)) return y;
+		const trefs args = call_arguments<node>(a);
+		return detail::table_at<node>(std::span(args).subspan(1), [&](const auto& bits) {
+			// A corner is identified by the symbol and the argument bits,
+			// never by the order of the calls or the time of a read.
+			std::string name = tau::get(f)[0].get_string() + "(" + kind;
+			for (bool bit : bits) name += bit ? '1' : '0';
+			tref row = tau::get_typed(tau::bf, tau::build_variable(
+				tau::get(tau::uconst_name, name + ")"), type), type);
+			return kind == apply_bf ? row : detail::function_syntax<node>::bit_row(row, type);
+		});
+	});
 }
 
 template <NodeType node>
@@ -481,6 +514,7 @@ struct linker : function_syntax<node> {
 		tref type = nullptr;   // the type written where it is bound
 		tref base = nullptr;   // of a function: its algebra, when written
 		bool free = false;
+		bool constant = false;
 		tref typed = nullptr;  // its type on each application, when it is known
 		tref bound = nullptr;  // of a function of fex or fall: what binds it
 
@@ -633,7 +667,7 @@ struct linker : function_syntax<node> {
 			&& !has_parameter(type);
 	}
 	/// Parenthesizing the name in (a:sbf)(t) gives an adjacent product.
-	/// A constant <:c> takes no arguments: (<:c>:sbf)(t) is a product.
+	/// An element constant takes no arguments: (<:c>:sbf)(t) is a product.
 	static tref applied_element(const tau& c) {
 		if (!c.is(tau::bf_and) || !(c.value.data & adjacent_product)
 			|| !c[0].child_is(tau::variable)) return nullptr;
@@ -658,8 +692,8 @@ struct linker : function_syntax<node> {
 	std::map<tref, entry> table_types;
 	const entry* stream_table(tref v) {
 		const auto& t = tau::get(v);
-		if (!t.child_is(tau::io_var)) return nullptr;
-		tref type = annotation(v);
+		tref type = t.is(tau::typed) ? t.first()
+			: t.child_is(tau::io_var) ? annotation(v) : nullptr;
 		if (!type || !is_function_type(type)) return nullptr;
 		auto [it, fresh] = table_types.try_emplace(type);
 		entry& e = it->second;
@@ -683,6 +717,11 @@ struct linker : function_syntax<node> {
 		}
 		return &e;
 	}
+	static std::string stream_row(const point& p) {
+		std::string name = "b";
+		for (bool bit : p.bits) name += bit ? '1' : '0';
+		return name;
+	}
 	tref stream_at(tref v, const entry& e, const trefs& z) {
 		const auto& io = tau::get(v)[0];
 		trefs parts = io.get_children();
@@ -690,18 +729,10 @@ struct linker : function_syntax<node> {
 		operator_term<node> table{ .kind = term_table, .m = z.size(), .args = {} };
 		for (point p(z.size()); p; ++p) {
 			poll_limits();
-			std::string name = io[0].get_string() + ".b";
-			for (bool bit : p.bits) name += bit ? '1' : '0';
-			parts[0] = tau::build_var_name(name);
+			parts[0] = tau::build_var_name(io[0].get_string() + "." + stream_row(p));
 			tref row = tau::get(tau::bf, tau::get(tau::variable,
 				tau::get(io.value, parts), e.typed));
-			// A total surjection onto the two coefficients of sbf[n].
-			// Restricting the raw row by a conjunct would restrict inputs.
-			if (e.bits) {
-				tref one = operator_term<node>::bit(true);
-				row = tau::get(tau::bf, tau::get(tau::bf_ref,
-					tau::build_ref(apply_step, { one, one, row })));
-			}
+			if (e.bits) row = this->bit_row(row);
 			table.args.push_back(row);
 		}
 		return table.at(*this, z);
@@ -942,7 +973,8 @@ struct linker : function_syntax<node> {
 	}
 	/// The function @p e as the first argument of its applications.
 	static tref function_term(const entry& e, size_t result = 0) {
-		trefs ch{ tau::build_var_name(e.name) };
+		trefs ch{ e.constant ? tau::get(tau::uconst_name,
+			e.name.substr(1, e.name.size() - 2)) : tau::build_var_name(e.name) };
 		if (e.typed) ch.push_back(e.typed);
 		// A call in a stored formula can already have an algebra. Its
 		// enclosing operation keeps its type when solve links the call.
@@ -1603,7 +1635,7 @@ struct linker : function_syntax<node> {
 		}
 		// Declarations contain no terms. A function member is linked
 		// at the use where tuple expansion supplies its typed name.
-		if (t.is(tau::type_def)) return n;
+		if (t.is(tau::type_def) || t.is(tau::input_def) || t.is(tau::output_def)) return n;
 		if (t.is(tau::type) && is_function_type(n)) fail("the type "
 			+ type_text(n) + " is for the functions of ex and all, free functions, "
 			"parameters and typed stream reads. For a definition add the function "
@@ -1616,7 +1648,7 @@ struct linker : function_syntax<node> {
 		const std::string name = name_of(v);
 		return !name.empty() ? has_definition(name)
 			: text(v) + " has a type of functions, " + type_text(annotation(v))
-				+ ", which can annotate a bound or free function or a parameter of a definition";
+				+ ", which can annotate a function, a constant, a stream or a parameter of a definition";
 	}
 	static std::string has_definition(const std::string& name) {
 		return name + " has a definition, so it is called, as in " + name
@@ -1728,7 +1760,12 @@ struct linker : function_syntax<node> {
 		if (first) ask_free(n, solve);
 		resolved.clear();
 		const size_t outside = scope.size();
-		for (const asked_name& a : *asks) scope.push_back(asked_entry(a, n));
+		for (const asked_name& a : *asks) {
+			auto& e = scope.emplace_back(asked_entry(a, n));
+			// solve keeps the free function for open_functions. No
+			// lexical variable can have the spelling of a constant.
+			e.constant = !solve && a.name.starts_with('<');
+		}
 		const size_t inside = scope.size();
 		tref out = rec(n);
 		if (solve) for (size_t i = outside; i < inside; ++i) {

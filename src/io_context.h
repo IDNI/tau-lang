@@ -573,10 +573,9 @@ struct adt_stream_component {
 };
 
 /**
- * @brief Layout record for one tuple-typed io stream: how a physical
- * stream's flattened members are grouped back together for the wire format.
+ * @brief Groups tuple members or function rows into one physical stream.
  *
- * Built by the ADT flattener when a tuple-typed `input_def`/`output_def` is
+ * Built by the ADT flattener when a composite `input_def`/`output_def` is
  * expanded (`adt_flatten_rewrite_io_def`); consumed by `adt_tuple_reader`/
  * `adt_tuple_writer` below and by the interpreter's stream construction.
  *
@@ -585,7 +584,7 @@ struct adt_stream_component {
 template <NodeType node>
 struct adt_stream_layout {
 	size_t root_name_sid = 0;  ///< Dict id of the stream's root variable name (e.g. `"p"`).
-	size_t type_sid = 0;       ///< Dict id of the stream's tuple type name (e.g. `"Point"`).
+	size_t type_sid = 0;       ///< Dict id of the tuple type name, zero for a function table.
 	bool   is_input = true;    ///< `true` for an input stream, `false` for output.
 	size_t stream_id = 0;      ///< File name dict id; `0` means console.
 	std::vector<adt_stream_component<node>> components; ///< Flattened members, in type order.

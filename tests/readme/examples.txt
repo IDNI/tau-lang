@@ -1017,7 +1017,25 @@
 + sat ex x:sbf thrice(x)
 ~ x is an element, given where a definition takes a function of type bf[1->1]
 
+[Constants of function type]
+
+> sat <:c>:bf<sbf>[1->1](0) = 0
+= T
+
+> valid <:c>:bf<sbf>[1->1](0) = 0
+= F
+
+> sat <:c>:bf<sbf>[1->1] = <:d>:bf<sbf>[1->1]
+= T
+
+> solve <:c>:bf<sbf>[1->1](0) = {a}:sbf
+~ <:c>
+
 [Streams of functions]
+
+> o1:bf<sbf>[1->1] := out console
+> sat (o1[0](0) = 0) && (o1[1](0) = 1)
+= T
 
 > run 4 steps (all k:bv[1] o1[0]:bf<bv[1]>[1->1](k) = 0) && (always ([t > 0] -> (all k:bv[1] (o1[t]:bf<bv[1]>[1->1](k) = 1 <-> (o1[t-1]:bf<bv[1]>[1->1](k) = 1 || k = i1[t]:bv[1])))))
 < 0
@@ -1032,7 +1050,8 @@
 ~ o1.b10[0] := 0
 
 + o1 : bf<bv[1]>[1->1] := out console
-~ For a stream declaration write one element per row
++ sat o1[0](0) != o1[0](1)
+= T
 
 [What is not supported]
 
@@ -1061,6 +1080,13 @@
 
 > valid <:r>:hom<sbf,sbf>(<:a>:sbf & <:b>:sbf) = <:r>(<:a>) & <:r>(<:b>)
 = T
+
+> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = x
+> sat J({p}:sbf)
+= T
+
+> solve <:h>:hemi<sbf,sbf>({p}:sbf) = {q}:sbf
+~ <:h> := hemi(
 
 > realizable always o1[t]:sbf <= <:boss>:hemi<sbf,sbf>(<:sales>:sbf | <:support>:sbf)
 = T

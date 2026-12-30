@@ -2654,10 +2654,11 @@ stored_function_member_cannot_disagree_with_itself
 	> sat ex X:P X.f(0) != X.f(0)
 
 # File and console declarations need ordinary element or tuple slots.
+# The two rows of the declared function provide those slots.
 function_input_needs_rows_in_its_declaration
-	right refused
-	right text stream declaration write one element per row
+	right T
 	> i1:bf<sbf>[1->1] := in console
+	> valid i1[0](0) = i1[0](0)
 
 # A scalar o1 would add an independent stream beside the two rows.
 scalar_read_of_a_table_is_ambiguous

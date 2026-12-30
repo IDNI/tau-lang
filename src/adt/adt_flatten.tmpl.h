@@ -1596,7 +1596,7 @@ result<bool> read_stream_layout(tref n, bool resolved_aliases, const adt_registr
 	const tref typed = syntax_child(t, tau::typed);
 	auto [it, fresh] = streams.try_emplace(root);
 	auto& use = it->second;
-	use.wire |= !read;
+	use.wire |= !read || (ctx && ctx->adt_streams.contains(root));
 	if (fresh && ctx) {
 		// A second raw parse can replace an I/O registration until
 		// update_types has accepted it as a typed declaration.
@@ -1656,15 +1656,6 @@ result<bool> read_stream_layout(tref n, bool resolved_aliases, const adt_registr
 			use.layout = std::make_shared<layout>(std::move(next));
 		}
 	}
-	if (use.wire && use.layout && use.layout->table())
-		return r.with_error(code::type_error, "the type "
-			+ ba_types<node>::name_or_invalid(use.layout->written).substr(1)
-			+ " is for the functions of ex and all, parameters and typed stream reads. "
-				"For a stream declaration write one element per row");
-	if (use.bare && use.layout && use.layout->table())
-		return r.with_error(code::type_error, "write the table type "
-			+ ba_types<node>::name_or_invalid(use.layout->written).substr(1)
-			+ " at every read of " + dict(root));
 	return r.with_value(true);
 }
 
@@ -1752,14 +1743,66 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 		for (tref n : streams)
 			if (!r.merge_take(read_stream_layout<node>(n, resolved_aliases, reg, ctx, uses)))
 				return r;
-		for (const auto& [root, use] : uses) if (const auto& l = use.layout) {
-			if (l->tuple) {
+		second_order::detail::linker<node> tables;
+		for (auto& [root, use] : uses) if (auto& l = use.layout) {
+			if (l->table() && !use.wire && use.bare)
+				return r.with_error(code::type_error, "write the table type "
+					+ ba_types<node>::name_or_invalid(l->written).substr(1)
+					+ " at every read of " + dict(root));
+			if (l->table() && use.wire && l->fields.members.empty()) {
+				const auto* f = tables.stream_table(get_ba_type_tree<node>(l->type));
+				if (!f) return r.with_error(code::type_error, "the type "
+					+ ba_types<node>::name_or_invalid(l->written).substr(1)
+					+ " is for the functions of ex and all. For a stream, "
+					+ tables.error.value_or("write its algebra and arity"));
+				auto rows = std::make_shared<stream_layout<node>>(*l);
+				const tref base = get_ba_type_tree<node>(get_ba_type_id<node>(f->typed));
+				for (second_order::point p(tables.points(f->dims)); p; ++p) {
+					poll_limits();
+					rows->fields.members.push_back({ { dict(tables.stream_row(p)) }, base });
+				}
+				l = std::move(rows);
+			}
+			if (l->tuple || (use.wire && l->table())) {
 				reg.pin_stream(root, l);
 				pinned = true;
 			}
 			if (ctx && (l->tuple || l->table())) ctx->layouts.insert_or_assign(root, l);
 			else if (ctx) ctx->layouts.erase(root);
 		}
+		// A declaration supplies the same annotation as an explicit
+		// o[t]:bf<B>[m->1]. Without it the grammar reads o[t](x)
+		// as an indexed reference. Leave ordinary recurrences alone.
+		auto table_type = [&](size_t root) -> tref {
+			const auto* l = reg.stream(root);
+			if (!l && ctx && ctx->adt_streams.contains(root)) {
+				auto it = ctx->layouts.find(root);
+				if (it != ctx->layouts.end()) l = it->second.get();
+			}
+			return l && l->table() ? get_ba_type_tree<node>(l->type) : nullptr;
+		};
+		auto annotate = [&](tref n) {
+			const auto& t = tau::get(n);
+			if (t.is(tau::variable) && t.child_is(tau::io_var) && t.children_size() == 1) {
+				if (tref type = table_type(t[0][0].get_string_id()))
+					return tau::get(tau::variable, t.first(), type);
+			}
+			if (!t.is(tau::bf_ref) || !t.child_is(tau::ref) || t.children_size() != 1)
+				return n;
+			const adt_callee<node> call(t.first());
+			if (!call.offsets || tau::get(call.offsets).children_size() != 1
+				|| !call.args || call.fallback) return n;
+			tref type = table_type(tau::get(call.sym).get_string_id());
+			if (!type) return n;
+			tref io = tau::get(tau::io_var, tau::build_var_name(tau::get(call.sym).get_string()),
+				tau::get(call.offsets).first());
+			trefs args{ tau::build_sym(tau::get(io).to_str()), call.args };
+			if (call.typed) args.push_back(call.typed);
+			return tau::get(tau::bf_ref, tau::get(tau::ref, args),
+				tau::get(tau::variable, io, type));
+		};
+		if (pinned || (ctx && !ctx->adt_streams.empty()))
+			spec = post_order<node>(spec).apply_unique(annotate);
 	}
 
 	// The text of a tau constant can use a stream from the session

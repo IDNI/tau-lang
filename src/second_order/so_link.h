@@ -52,6 +52,10 @@
  *                     it is for functions of one type, (f)(g). With a space,
  *                     `f (0)` is refused.
  *
+ * A constant of this type has the same applications. After inference its
+ * coefficients are constants, shared by every use of its name. A call
+ * passing one to a definition can expose an application after inference.
+ *
  * A free name written with a type of functions, `f:bf<sbf>[1->1](0)`, or compared
  * with a function has the type and arity that `ex f` in front would give it.
  * A call alone can still get a definition. When solve asks for a value, a
@@ -74,8 +78,8 @@
  *                     another kind of argument matches no definition.
  *
  * After inference a function chosen across time becomes its coefficients at
- * the same quantifier, unless a call still takes it. Function streams are
- * refused.
+ * the same quantifier, unless a call still takes it. A constant has one
+ * constant per corner. A stream has one element stream per corner.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_LINK_H__
@@ -84,6 +88,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "../tau_tree.h"
@@ -108,6 +113,23 @@ inline constexpr const char* apply_value = "@at";
 /// that f is asked for, also when the formula simplifies to one without f. The
 /// name goes on with the one of its applications (open_functions).
 inline constexpr const char* asked_prefix = "@asked";
+
+/// One coefficient of a stored function, read by callers and by solve.
+struct constant_corner {
+	std::string name;
+	std::string kind;
+	std::string bits;
+	static std::optional<constant_corner> read(const std::string& s) {
+		const size_t at = s.rfind('(');
+		if (at == s.npos || !s.ends_with(')')) return {};
+		std::string_view bits(s.data() + at + 1, s.size() - at - 2);
+		const std::string_view kind = bits.starts_with(apply_bf) ? apply_bf : apply_sbf;
+		if (!bits.starts_with(kind)) return {};
+		bits.remove_prefix(kind.size());
+		if (bits.empty() || bits.find_first_not_of("01") != bits.npos) return {};
+		return constant_corner{ s.substr(0, at), std::string(kind), std::string(bits) };
+	}
+};
 
 /// The data of the `ref_arg` around a function of @p k arguments, whose
 /// coefficients are 0 and 1 when @p bits. A function whose arguments are functions
@@ -135,6 +157,10 @@ tref as_applications(tref n);
 /// algebra, held across steps. The binders it adds have no canonical number yet.
 template <NodeType node>
 tref functions_over_time_as_elements(tref n);
+
+/// Read each function constant at the corners its arguments can reach.
+template <NodeType node>
+tref constant_functions_as_elements(tref n);
 
 /// The arguments of the call or application @p n, each a `bf`; for an
 /// application the first is the function.

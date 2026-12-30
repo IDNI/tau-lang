@@ -254,7 +254,8 @@ refused('as_element', 'an operator is no element', 'sat ex h:hemi<sbf,sbf> h = 0
 refused('constant_as_element', 'nor is one that is a constant', 'sat <:r>:hemi<sbf,sbf>({p}:sbf) = <:r>', 'stands where an element does')
 refused('two_kinds', 'one constant, two kinds', 'sat <:r>:hemi<sbf,sbf>({p}:sbf) = <:r>:hom<sbf,sbf>({p}:sbf)', 'two kinds')
 refused('stream', 'a stream of operators', 'sat always o1[t]:hemi<sbf,sbf> = 0', 'not supported yet')
-refused('definition', 'a constant operator is known in a command only', 'K(x) := <:r>:hemi<sbf,sbf>(x). sat K(0) = 0', 'is a constant')
+by_reason('refusals', 'definition', 'Every hemi sends zero to zero, also in a definition.',
+          'K(x) := <:r>:hemi<sbf,sbf>(x). sat K(0) = 0', 'T')
 refused('function_argument', 'one operator with a condition on all functions', f"sat ex h:hemi<{B1},{B1}> all f:{B1} h(f) = f'",
         'the operator h is applied to an argument with the variable f')
 refused('transitive', 'an axiom that is not among the two', "sat ex r:hemi<sbf,sbf> all x:sbf (r(r(x)) & r(x)' = 0)",

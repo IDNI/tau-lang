@@ -97,6 +97,19 @@ conjunct of the formula of `sat`, `run` and the like, and the premise of that of
 Beside semantic operators it is joined by `&&&`, or its complement by `|||`. Over a domain
 `bv[n]` the constants are the n values at the elements with one bit.
 
+A rule can apply a constant to its parameter. Keep its kind and name on
+the call, as in `@hemi<:h>(x,0:sbf)`. The zero carries the algebra through
+inference. After expansion the arguments of every call are known, including
+those in indexed rounds. The same constant pass builds the joint graph
+and puts its axioms on the appropriate side of the question.
+
+To print a hemi, partition its arguments into disjoint cells. On a cell
+inside at least one argument use the meet of the images of all arguments
+containing it. This includes the actual image of the cell by monotonicity.
+For each supplied argument the union of the new images therefore includes
+its prescribed image and lies inside that image. The outside cell can map
+to zero. A single argument needs just one pair.
+
 **The elimination** goes from the innermost quantifier to the outermost. `all h phi` is
 `!ex h !phi`. For the block `ex h ..` it narrows the scope first (over `||`, and over `&&`
 where the members share no operator), then takes the first of these that applies:
@@ -280,8 +293,9 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
 - An operator bound around a temporal operator, where it is sound.
 - Transitive and symmetric hemis.
 - The two axioms for constants, and constants from or to functions.
-- `solve` does not show an operator.
-- Operators in the bodies of recurrences.
+- Printing solutions for operators other than element-valued constant hemis.
+- Unindexed recurrences with a constant operator. On an infinite algebra
+  even an increasing sequence of images can grow forever.
 - An argument with a variable of `fall` or `fex` around it. These become the values at 0 and 1,
   which is right for Boolean functions only: `h(x) & x'` is 0 at both, and `fex x (h(x) & x')` is
   0 only when h(x) <= x for all x. It would be a condition on all x, as in a formula.

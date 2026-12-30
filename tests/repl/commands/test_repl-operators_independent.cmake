@@ -541,8 +541,8 @@ operators_refused(refusals-two_kinds "two kinds"
 # a stream of operators
 operators_refused(refusals-stream "not supported yet"
 	"sat always o1[t]:hemi<sbf,sbf> = 0")
-# a constant operator is known in a command only
-operators_refused(refusals-definition "is a constant"
+# Every hemi sends zero to zero, also in a definition.
+operators_answer(refusals-definition T
 	"K(x) := <:r>:hemi<sbf,sbf>(x). sat K(0) = 0")
 # one operator with a condition on all functions
 operators_refused(refusals-function_argument "the operator h is applied to an argument with the variable f"

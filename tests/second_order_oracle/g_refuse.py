@@ -59,11 +59,12 @@ def build(R):
         R.verdict(slug, text, comment, expect=expect, how='specification',
                       verb='realizable' if slug.endswith('realizable') else 'sat')
 
+    R.verdict('stream_of_functions', 'i1[0](0,1) = i1[0](0,1)',
+              'A stream whose values are functions has one value at each corner and step',
+              expect=True, how='specification', verb='i1:bf<bv[2]>[2->1] := in console. valid')
+
     R.section = 'not supported: a clear message, no verdict'
     unsupported = [
-        ('stream_of_functions', 'i1:bf<bv[2]>[2->1] := in console.',
-         'a stream whose values are functions',
-         'the type bf<bv.2.>.2->1. is for the functions of ex and all'),
         ('function_to_definition', 'p(g) := g(0) = 1. sat ex f:bf<bv[2]>[1->1] p(f)',
          'a function given to a definition whose head types no function',
          'the function f stands where an element does'),

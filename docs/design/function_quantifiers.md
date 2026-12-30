@@ -473,8 +473,17 @@ or 1. This condition restricts the witnesses of `ex` and the instances of
 `all`. An applied `sbf` already denotes a single element.
 
 Functions require Boolean algebras. A stream of functions is played as one stream
-for each value at zeros and ones (`o1.b0`, `o1.b1`). A declaration of a stream
-takes no type of functions.
+for each value at zeros and ones (`o1.b0`, `o1.b1`). A declaration registers
+those rows in the stream layout. Both the declaration and each application
+read the same list of argument bits, first argument changing fastest.
+
+A function constant has a constant for each corner of its table. The name
+includes the argument bits. An application uses `table_at`, so no other
+corner is needed for an argument already equal to zero or one. Calls of a
+definition and later steps use the same names. The existing depth of an
+element constant separates the choices in a quotation from the ones outside.
+When solving, a corner from a stored definition is an application of the
+function requested by the caller at those bits.
 
 **The argument of a call says what kind of function it is.** A parameter is a
 function when its head writes a type of functions. Its variable has the type of the
