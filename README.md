@@ -2268,11 +2268,9 @@ opts the codegen test suite into a minutes-long real `cmake` build.
 plays the game on the machine that `ltlsynt` found. `ltl` shows that machine as one
 `G(φ)` formula: a strategy of one state (common for F, G(F), R, W) by the guard of its
 loop, one of more states with outputs of its own (`o__ltl_ms0__`, `o__ltl_ms1__`, …)
-that hold the state in binary, ⌈log₂ k⌉ of them for k states. A formula deeper than
-2048 tree nodes, or with a conjunction or disjunction of more than 1024 operands, is
-not shown, rather than risk the stack. The self-check of a realizable verdict says that
-it did not run for a set of programs that reads `this`, whose program has no text of
-its own to give for it.
+that hold the state in binary, ⌈log₂ k⌉ of them for k states. The self-check of a
+realizable verdict says that it did not run for a set of programs that reads `this`,
+whose program has no text of its own to give for it.
 
 ### Operator precedence
 
