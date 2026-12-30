@@ -1559,3 +1559,18 @@ rule_with_a_past_that_nobody_played_keeps_the_values_played
 	> run 2 steps always (o3[t]:bv[1] = 0 && ((i1[t] <= { always (o3[-1]:bv[1] = 1 -> (o4[t]:bv[1] = 0 || O (o2[t]:bv[1] = 1))) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> T
 	> F
+
+# The `O` also reads o2 at step -1, which has no value, so that comparison can be true there. Then the
+# statement asks o3 = 0 for ever, and i1 says that o3 is 1: `<=` does not hold.
+rule_with_a_past_operator_that_looks_back_before_the_run_is_compared_for_every_past
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps always (o2[t]:bv[1] = 0 && ((i1[t] <= { always (O (o2[t-1]:bv[1] = 1) -> o3[t]:bv[1] = 0) }:tau) ? (o1[t]:bv[1] = 1 && u[t] = i1[t]) : (o1[t]:bv[1] = 0 && u[t] = 0)))
+	> always (o3[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
+
+# Where the comparison is true at step -1, which has no value, every program is in the set. So it is not 0.
+value_with_a_past_operator_that_looks_back_before_the_run_is_not_empty
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps always (o2[t]:bv[1] = 0 && ((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (O (o2[t-1]:bv[1] = 1))

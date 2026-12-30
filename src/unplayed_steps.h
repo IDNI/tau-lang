@@ -559,7 +559,10 @@ private:
 		if (s.kind == found::own) return since ? tau::build_wff_since(a, b)
 			: tau::build_wff_trigger(a, b);
 		if (s.kind == found::nothing) open.push_back({ s.read, s.step, true });
-		if (s.kind == found::lost) unresolved = true;
+		// No value stands for the truth of a comparison that looks back before the run:
+		// the set is then asked as it is written.
+		if (s.kind == found::lost || (settled && keep_samples && s.kind == found::nothing))
+			unresolved = true;
 		unread_input |= s.unread_input;
 		// A name free in the operand may be bound around the past
 		// operator. The missing comparison still has one truth for
