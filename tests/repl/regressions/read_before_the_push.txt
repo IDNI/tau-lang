@@ -50,7 +50,6 @@ push_applied_element_and_hemi_are_not_two_constants
 # the request. A literal followed by (0,0) is not a call in the
 # grammar, so the printed operator must evaluate that substitution.
 push_solved_hemi_block_uses_the_projected_element
-	open
 	right ends
 	right text <:h> *:= *hemi\( *\{ *p *\}:sbf *-> *\{ *q *\}:sbf *\)
 	> solve <:c>:sbf = {p & x1'}:sbf && <:h>:hemi<sbf,sbf>(<:c>:sbf(0,0)) = {q}:sbf
