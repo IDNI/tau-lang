@@ -227,9 +227,10 @@ typed_name_with_a_definition_applied_is_no_product
 	> a(x:sbf) := x = 0
 	> valid a:sbf(0) = 0
 
-# Parentheses around the constant separate it from the next factor.
-constant_in_a_parenthesis_before_a_parenthesis_is_a_factor
-	right T
+# An sbf constant applies like a variable. With c = 1 and x = 0 the
+# application gives one and the product gives zero.
+parenthesized_sbf_constant_applies_like_a_variable
+	right F
 	> valid all x:sbf (<:c>:sbf)(x) = <:c> & x
 
 # The value a(0) is an element, and a parenthesis behind an element is a factor.
