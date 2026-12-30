@@ -686,10 +686,10 @@ struct compiler {
 				build_out_var_at_t_minus<node>(z, 1, type));
 			add(follow, x_is_z);
 		}
-		neg.guard = tau::build_wff_always(follow);
-		tref guard = neg.guard;
+		const tref clause = neg.clause = tau::build_wff_imply(
+			tau::build_wff_always(follow), tau::build_wff_neg(spec));
 		out.negatives.push_back(std::move(neg));
-		return tau::build_wff_imply(guard, tau::build_wff_neg(spec));
+		return clause;
 	}
 
 	void add(tref& fm, tref clause) {

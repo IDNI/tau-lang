@@ -12348,10 +12348,9 @@ result<tref> interpreter<node>::update_specification(tref value) {
 		const tref first = step_clock<node>(tau::ctn_eq, "t", 0);
 		const tref later = step_clock<node>(tau::ctn_gt, "t", 0);
 		for (const auto& neg : compiled.negatives) {
-			const tref clause = !neg.guard ? nullptr
-				: tau::build_wff_imply(neg.guard, tau::build_wff_neg(neg.spec));
-			if (!clause || !tau::get(fm).find_top([&](tref n) {
-				return n == clause; }))
+			// beside another conjunct the clause is another node of the same text
+			if (!neg.clause || !tau::get(fm).find_top([&](tref n) {
+				return tau::subtree_equals(n, neg.clause); }))
 				return r.with_error(code::internal_error,
 					"the clause of a complemented literal of the update "
 					"is not in its compiled specification",
@@ -12369,7 +12368,7 @@ result<tref> interpreter<node>::update_specification(tref value) {
 				body = tau::build_wff_and(body, tau::build_wff_imply(later,
 					tau::build_bf_eq(now, build_out_var_at_t_minus<node>(z, 1, type))));
 			}
-			on_update_clock.emplace(clause, tau::build_wff_neg(
+			on_update_clock.emplace(neg.clause, tau::build_wff_neg(
 				flatten_always_conjuncts<node>(tau::build_wff_and(
 					tau::build_wff_always(body), neg.spec))));
 		}
