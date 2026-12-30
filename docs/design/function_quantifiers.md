@@ -568,7 +568,7 @@ The fixed-step rule above remains available for other scopes and types.
 **A table read by an update.** A run can write a quotation at one step
 and zero at every other step. The quotation can read a whole table
 from the played prefix when revision takes it. A positive assignment
-to a single output need only copy the text. In `written_values_at_step`,
+to a single output need only copy the text. In `run_program::normalize`,
 `disjoint_update_copies` uses the clock sets of `early_time` to check
 that each sample has at most one such assignment. A fixed date always
 names the same sample. Two overlapping assignments can force the quoted

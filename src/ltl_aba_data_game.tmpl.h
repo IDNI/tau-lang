@@ -8165,7 +8165,6 @@ struct data_game_search {
 	result<data_game_verdict>& r;
 	report& drops;
 	bool keep_moves = false;
-	bool copies_may_conflict = false;
 	const decltype(limits_deadline()) deadline = limits_deadline();
 	const bool atoms_read_constants = std::ranges::any_of(atoms,
 		[](const auto& a) { return reads_constant<node>(a.first); });
@@ -8286,7 +8285,8 @@ struct data_game_search {
 		if (!start) return;
 		if (!rigid) {
 			wins = codes.reached(*start);
-			if (copies_may_conflict && wins == false) wins.reset();
+			// Different texts can coincide at the step (step_names_its_sets).
+			if (codes.w.copy_type != SIZE_MAX && wins == false) wins.reset();
 			if (strategy && wins == true && (bits || !view)) code_moves(codes, view);
 			return;
 		}
@@ -8675,104 +8675,25 @@ private:
 	}
 };
 
-template <NodeType node>
-static bool is_carried_constant(tref b) {
-	if (!is_set_constant<node>(b)) return false;
-	const auto& c = tree<node>::get(b)[0];
-	return is_spec_type<node>(c.get_ba_type()) && c.get_ba_constant_id()
-		&& with_spec<bool>(c, [](const auto& x) { return x.run_update; });
-}
-
 // The constants of @p atoms that an update carries (tau_ba::run_update), each once.
 template <NodeType node>
 trefs carried_constants(const game_atoms& atoms) {
 	using tau = tree<node>;
 	subtree_set<node> found;
 	for (const auto& [atom, _] : atoms)
-		for (tref b : tau::get(atom).select_top(is_carried_constant<node>))
-			found.insert(tau::trim_right_sibling(b));
+		for (tref b : tau::get(atom).select_top([](tref b) {
+			if (!is_set_constant<node>(b)) return false;
+			const auto& c = tau::get(b)[0];
+			return is_spec_type<node>(c.get_ba_type()) && c.get_ba_constant_id()
+				&& with_spec<bool>(c, [](const auto& x) { return x.run_update; });
+		})) found.insert(tau::trim_right_sibling(b));
 	return { found.begin(), found.end() };
 }
 
-// unplayed_steps.h includes the game through satisfiability.h.
-template <NodeType node> struct unplayed_steps;
 template <NodeType node> static bool is_clock_of_run(tref n);
-// interpreter.tmpl.h
-template <NodeType node>
-static std::set<std::string> update_carrying_streams(tref fm, bool* compares = nullptr);
-template <NodeType node>
-void quoted_update_input_reads(tref fm, trefs& reads);
 // ltl_aba_compositional.tmpl.h
 template <NodeType node>
 static void conjuncts_under_time(tref fm, const trefs& time, trefs& out);
-
-// Whether u takes the value that a stream has at a step, as the comparisons of a formula
-// hand it on, each at its own step: under `u[1] = i1[1]` i1[1] is an update and i1[0]
-// is none, and under `u[1] = o4[0]` o4[0] is one. Beside a formula on another clock
-// (@p same_clock false) only the names tell.
-template <NodeType node>
-struct update_dates {
-	using tau = tree<node>;
-	using step = std::optional<int64_t>; // no value where it is every step
-	struct read { std::string name; bool fixed; int64_t at; };
-	struct comparison { std::vector<read> reads; early_time_detail::step_set when; };
-	std::vector<comparison> comparisons;
-	bool same_clock;
-
-	update_dates(tref fm, const bool same_clock) : same_clock(same_clock) {
-		using namespace early_time_detail;
-		if (fm) for (tref part : written_conjuncts<node>(fm)) {
-			trefs clauses;
-			const tref op = op_of<node>(part);
-			const bool always = same_clock && op && tau::get(op).is(tau::wff_always);
-			if (always) conjuncts_under_time<node>(tau::get(op).first(), {}, clauses);
-			else clauses.push_back(part);
-			for (tref clause : clauses) {
-				std::optional<step_set> when;
-				for (tref a : tau::get(clause).select_top(is_atomic_fm<node>)) {
-					std::vector<read> reads;
-					for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>))
-						if (is_spec_type<node>(tau::get(v).get_ba_type())) reads.push_back(read_of(v));
-					if (reads.size() < 2) continue;
-					if (!when) when = always && !has_temporal<node>(clause)
-						? truth_steps<node>(clause).second : step_set::all();
-					comparisons.push_back({ std::move(reads), *when });
-				}
-			}
-		}
-	}
-
-	read read_of(tref v) const {
-		const bool fixed = same_clock && is_io_initial<node>(v);
-		return { get_var_name<node>(v), fixed, !same_clock ? 0
-			: fixed ? get_io_time_point<node>(v) : steps_ahead<node>(v) };
-	}
-
-	bool takes(tref v) const {
-		const read start = read_of(v);
-		std::map<std::string, std::set<step>> seen;
-		std::vector<std::pair<std::string, step>> todo;
-		// A chain such as o4[t] = o4[t-1] hands a value on to every step.
-		auto reach = [&](const std::string& name, step s) {
-			auto& steps = seen[name];
-			if (steps.size() > 8) s.reset();
-			if (steps.insert(s).second) todo.emplace_back(name, s);
-		};
-		reach(start.name, start.at);
-		for (size_t i = 0; i < todo.size(); ++i) {
-			const auto [name, s] = todo[i];
-			if (name == "u") return true;
-			for (const auto& c : comparisons) for (const read& x : c.reads) {
-				if (x.name != name || (s && start.fixed && (x.fixed ? x.at != *s : *s < x.at
-					|| !early_time_detail::has_step(c.when, static_cast<size_t>(*s - x.at)))))
-						continue;
-				for (const read& y : c.reads) reach(y.name, s && x.fixed == y.fixed
-					? step(*s - x.at + y.at) : start.fixed && y.fixed ? step(y.at) : step{});
-			}
-		}
-		return false;
-	}
-};
 
 // Two equations can inspect the same written value only where both
 // constrain the same sample. Prove this absence before opening any
@@ -8812,22 +8733,10 @@ static bool disjoint_update_copies(tref fm, const std::set<std::string>& carrier
 				bool equal, flip;
 				const auto sides = code_equality<node>(x, equal, flip, true);
 				if (target || !sides || !equal || flip) return false;
-				tref earlier = (*sides)[0].var;
-				target = (*sides)[1].var;
-				if (!target) std::swap(earlier, target);
-				if (earlier) {
-					// A stream that takes an earlier value of another
-					// one hands it on and asks nothing of it.
-					const bool fixed = is_io_initial<node>(target);
-					if (fixed != is_io_initial<node>(earlier)) return false;
-					auto at = [fixed](tref v) { return fixed
-						? get_io_time_point<node>(v) : steps_ahead<node>(v); };
-					if (at(earlier) == at(target)) return false;
-					if (at(earlier) > at(target)) std::swap(earlier, target);
-					if (is_input_stream<node>(earlier) || is_weak_read<node>(earlier)
-						|| (fixed && at(earlier) < 0)) return false;
+				for (const auto& side : *sides) if (side.var) {
+					if (target || is_input_stream<node>(side.var)) return false;
+					target = side.var;
 				}
-				if (!target || is_input_stream<node>(target)) return false;
 			}
 			if (!target || is_weak_read<node>(target)) return false;
 			step_set when;
@@ -8849,256 +8758,13 @@ static bool disjoint_update_copies(tref fm, const std::set<std::string>& carrier
 	return !written.empty();
 }
 
-// Both a program and a verdict need the relation between the written
-// values and the move before separating streams, eliminating outputs
-// or renaming inputs for a counterexample. A program already has the
-// marks. A verdict supplies a marked copy beside the original question.
-// As in choose_update_move_, use a parameter per sample, shared by every
-// literal. A comparison of samples alone takes just two branches, even
-// for an infinite type, however many there are. A read mixed with a future
-// value can instead be tabulated over a small type. Keep the original
-// question if that fails.
-// With @p quoted_at_steps an input that only the values name keeps its
-// reads there, and each step of the run puts its sample in.
-template <NodeType node>
-static tref written_values_at_step(tref fm, tref marked = nullptr,
-	const bool quoted_at_steps = false)
-{
-	using tau = tree<node>;
-	using steps = unplayed_steps<node>;
-	const bool program = !marked;
-	if (program) marked = fm;
-	if (!tau::get(marked).find_top(is_carried_constant<node>)) return fm;
-	// A single assignment passes the text to revision. Only a
-	// comparison can ask the game to choose a sample for it.
-	bool compares;
-	const auto carriers = update_carrying_streams<node>(marked, &compares);
-	if (!compares) return fm;
-	const use_hooks_guard<node> keep(false);
-	// A verdict can still negate the question. Only a program is
-	// committed to these copies in their present polarity.
-	if (program && disjoint_update_copies<node>(marked, carriers)) return fm;
-	std::map<std::string, tref> streams;
-	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
-		streams.emplace(get_var_name<node>(v), v);
-	// An input that only the values name has its samples too: a run
-	// reads it at every step for them, and a verdict asks what it plays.
-	std::set<std::string> quoted;
-	trefs reads;
-	quoted_update_input_reads<node>(marked, reads);
-	for (tref v : reads) {
-		const auto& name = get_var_name<node>(v);
-		if (streams.contains(name)) continue;
-		quoted.insert(name);
-		if (!quoted_at_steps)
-			streams.emplace(name, read_steps_back<node>(v, 0));
-	}
-	subtree_map<node, tref> changes;
-	for (tref a : tau::get(marked).select_top(is_atomic_fm<node>)) {
-		const auto written = tau::get(a).select_top(is_carried_constant<node>);
-		if (written.empty()) continue;
-		tref at = nullptr;
-		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>)) {
-			if (!is_spec_type<node>(tau::get(v).get_ba_type())) continue;
-			if (at && !tau::subtree_equals(step_of_read<node>(at), step_of_read<node>(v)))
-				return fm;
-			at = v;
-		}
-		if (!at) return fm;
-		const bool fixed = is_io_initial<node>(at);
-		const int_t base = fixed ? get_io_time_point<node>(at) : steps_ahead<node>(at);
-		subtree_map<node, tref> samples;
-		subtree_set<node> quoted_samples;
-		bool complete = true, waits = false;
-		steps ask;
-		ask.read = [&](tref v, int_t j) -> typename steps::sample {
-			const int_t when = is_io_initial<node>(v) ? get_io_time_point<node>(v)
-				: j - get_io_var_shift<node>(v);
-			if (when >= 0) return {};
-			const auto& name = get_var_name<node>(v);
-			auto s = streams.find(name);
-			const size_t tid = tau::get(v).get_ba_type();
-			// A run input absent from the outer rule has no sample to
-			// substitute. Leave that date in the value's free past,
-			// shared by its literals. Other reads still see this move.
-			if (s == streams.end() && name != "this"
-				&& is_input_stream<node>(v)
-				&& base >= -(when + 1)) {
-				waits |= quoted.contains(name);
-				return {};
-			}
-			// A comparison can itself be the only constraint on an
-			// output of this move. Its value is still the player's to
-			// choose. Never invent a past step or an input to read.
-			if (s == streams.end() && when == -1
-				&& tau::get(v).is_output_variable())
-				s = streams.emplace(name, read_steps_back<node>(v, 0)).first;
-			if (s == streams.end() || tau::get(s->second).get_ba_type() != tid
-				|| (when < -1 && base < -(when + 1))) {
-				complete = false;
-				return {};
-			}
-			// The update starts one step after its carrier is written.
-			const int_t offset = base + (when + 1);
-			const tref read = io_var_read_at<node>(s->second, fixed
-				? tau::get_integer(offset) : step_after<node>(time_of_read<node>(at), offset));
-			const tref key = tau::build_bf_uconst("", name + "[" + std::to_string(when)
-				+ "]", tid);
-			samples.emplace(tau::trim(key), tau::get(tau::bf, read));
-			if (quoted.contains(name)) quoted_samples.insert(tau::trim(key));
-			return { steps::found::played, key };
-		};
-		// The texts of the written values with their samples as constants,
-		// and the values whose texts wait for a sample of the step.
-		trefs texts;
-		subtree_map<node, size_t> place;
-		subtree_set<node> waiting_texts, waiting;
-		for (tref c : written) with_spec<tref>(tau::get(c)[0], [&](const auto& x) -> tref {
-			with_formula_changed(x, [&](tref f) {
-				if (!complete) return f;
-				const auto [it, first] = place.try_emplace(f, texts.size());
-				if (first) {
-					if (holds_past_operator<node>(f)
-						|| tau::get(f).find_top(is_clock_of_run<node>)) {
-						complete = false;
-						return f;
-					}
-					waits = false;
-					ask.start = get_deepest_lookback<node>(f);
-					texts.push_back(tau::trim_right_sibling(ask.with_some_values(f)));
-					if (waits) waiting_texts.insert(f);
-				}
-				if (waiting_texts.contains(f)) waiting.insert(c);
-				return texts[it->second];
-			});
-			return nullptr;
-		});
-		// The written value @p c with the texts @p parts.
-		auto written_value = [&](tref c, const trefs& parts) -> tref {
-			const auto& t = tau::get(c)[0];
-			return with_spec<tref>(t, [&](const auto& x) -> tref {
-				auto changed = with_formula_changed(x, [&](tref f) {
-					const auto it = place.find(f);
-					if (it != place.end()) return parts[it->second];
-					complete = false;
-					return f;
-				});
-				if (!complete) return nullptr;
-				// A literal consisting only of free reads can be
-				// unchanged after all the samples have been bound.
-				// A term can hide more reads in its operands.
-				if (!changed) {
-					if (x.is_term_form()) return nullptr;
-					changed.emplace(x);
-				}
-				const size_t tid = t.get_ba_type();
-				if (!changed->is_term_form() && changed->nso_rr.main) {
-					const auto& body = tau::get(changed->nso_rr.main->get());
-					// Left with the clock alone, as `always [t > 0]`,
-					// the value is 0 or 1 too.
-					const bool closed = !body.find_top(is<node, tau::variable>);
-					if (body.equals_T() || (closed && *changed == true))
-						return build_bf_t_type<node>(tid);
-					if (body.equals_F() || (closed && *changed == false))
-						return build_bf_f_type<node>(tid);
-				}
-				// A value that waits for a sample keeps its mark: a step
-				// supplies the values marked so. A verdict has no steps.
-				using BA = std::decay_t<decltype(x)>;
-				return build_bf_ba_constant<node>(typename node::constant(
-					BA(*changed, program && waiting.contains(c))), tid);
-			});
-		};
-		// The comparison where the texts are @p parts by now. Equal parts are
-		// answered once, so a conjunction of tests costs its length.
-		std::map<trefs, tref> answered;
-		auto split = [&](auto&& self, const trefs& parts, size_t room) -> tref {
-			if (const auto it = answered.find(parts); it != answered.end())
-				return it->second;
-			poll_limits();
-			tref test = nullptr, parameter = nullptr;
-			for (tref part : parts) {
-				for (tref p : tau::get(part).select_top(is_read_comparison<node>)) {
-					const auto vars = tau::get(p).select_top(is<node, tau::variable>);
-					if (vars.empty()) continue;
-					if (std::ranges::all_of(vars, [&](tref v) { return samples.contains(v); })) {
-						test = p;
-						break;
-					}
-					// No table for such an input. The step has its
-					// sample, whatever the size of the type.
-					if (std::ranges::any_of(vars, [&](tref v) {
-						return quoted_samples.contains(v); })) return nullptr;
-					const auto v = std::ranges::find_if(vars, [&](tref v) {
-						return samples.contains(v); });
-					if (v != vars.end()) {
-						parameter = tau::get(tau::bf, *v);
-						break;
-					}
-				}
-				if (test || parameter) break;
-			}
-			auto with = [&](tref what, tref is, size_t left) -> tref {
-				const use_hooks_guard<node> fold(true);
-				const subtree_map<node, tref> known{ { what, is } };
-				trefs next;
-				for (tref part : parts) next.push_back(tau::trim_right_sibling(
-					rewriter::replace<node>(part, known)));
-				if (next == parts) return nullptr;
-				const use_hooks_guard<node> unfolded(false);
-				return self(self, next, left);
-			};
-			tref answer = nullptr;
-			if (test) {
-				const tref yes = with(test, tau::_T(), room);
-				const tref no = yes ? with(test, tau::_F(), room) : nullptr;
-				if (!no) return nullptr;
-				answer = tau::build_wff_conditional(
-					bind_parameters<node>(test, samples), yes, no);
-			} else if (parameter) {
-				const tref read = samples.at(tau::trim(parameter));
-				report drops;
-				const auto domain = finite_elements<node>(find_ba_type<node>(read),
-					max_set_values_again, drops);
-				if (!domain || room < domain->size()) return nullptr;
-				answer = tau::_F();
-				for (tref v : *domain) {
-					const tref part = with(parameter, v, room / domain->size());
-					if (!part) return nullptr;
-					answer = tau::build_wff_or(answer,
-						tau::build_wff_and(tau::build_bf_eq(read, v), part));
-				}
-			} else {
-				subtree_map<node, tref> values;
-				for (tref c : written) {
-					const tref value = written_value(c, parts);
-					if (!value) return nullptr;
-					values.emplace(c, value);
-				}
-				// A value that is 0 or 1 now folds what it stands in:
-				// no decision reads `x & 1'`.
-				const use_hooks_guard<node> fold(true);
-				answer = rewriter::replace<node>(a, values);
-			}
-			return answered.emplace(parts, answer).first->second;
-		};
-		const tref value = complete ? split(split, texts, data_game_tabulate_max) : nullptr;
-		if (!value) return quoted.empty() || quoted_at_steps ? fm
-			: written_values_at_step<node>(fm, program ? nullptr : marked, true);
-		changes.emplace(a, value);
-	}
-	return changes.empty() ? fm : rewriter::replace<node>(marked, changes);
-}
-
 // Whether a step asks of the sets only what each of them is: given what is known
 // before its outputs are chosen, certain equalities such as `u[t] = {...}` have to
 // hold, whatever the other outputs are. A move copying whole texts then
-// stays a move when two different texts denote the same set. A single
-// positive copy always has a solution. Only simultaneous equations
-// (u = C && u = 1) can lose on names and still win on values.
+// stays a move when two different texts denote the same set. The converse
+// need not hold (u = C && u = 1), so only a win on names counts.
 template <NodeType node>
-bool step_names_its_sets(const data_arena<node>& arena, const game_atoms& atoms,
-	bool& copies_may_conflict) {
+bool step_names_its_sets(const data_arena<node>& arena, const game_atoms& atoms) {
 	using tau = tree<node>;
 	using chooser = typename data_arena<node>::chooser;
 	auto current = [](tref v) {
@@ -9158,7 +8824,6 @@ bool step_names_its_sets(const data_arena<node>& arena, const game_atoms& atoms,
 		return !bdd.full;
 	};
 	auto without_sets = [&](data_bdd::id x) { return bdd.quantify(x, sets, true); };
-	bool together = false;
 	for (const auto& v : arena.v) {
 		const bool moves = v.mover == 1 && v.picks == chooser::outputs;
 		data_bdd::id all = data_bdd::F;
@@ -9173,18 +8838,12 @@ bool step_names_its_sets(const data_arena<node>& arena, const game_atoms& atoms,
 		}
 		bool holds = true;
 		if (moves) bdd.each_node(all, [&](const auto& n) {
-			if (!sets[n.var]) return;
-			holds = holds && n.lo == data_bdd::F;
-			// All set variables are consecutive in this order. A
-			// second required equality must follow the first directly.
-			if (n.hi > data_bdd::T && sets[bdd.nodes[n.hi].var]) together = true;
-		});
+			holds = holds && (!sets[n.var] || n.lo == data_bdd::F); });
 		// every move asks for the same equalities, and nothing else asks for one
 		for (data_bdd::id x : each) holds = holds && x == (moves
 			? bdd.conj(all, without_sets(x)) : without_sets(x));
 		if (!holds || bdd.full) return false;
 	}
-	copies_may_conflict = together;
 	return true;
 }
 
@@ -9255,7 +8914,7 @@ result<data_game_verdict> solve_data_game(
 	// numbered constant or a cell does, including tests on other edges.
 	trefs written;
 	if constexpr (pack_has_tau_ba_v<node>)
-		written = carried_constants<node>(atoms);
+		if (strategy) written = carried_constants<node>(atoms);
 	size_t copy_type = SIZE_MAX;
 	auto window_for = [&](bool preferred) -> std::optional<code_window> {
 		if (!written.empty() && copy_type == SIZE_MAX) return std::nullopt;
@@ -9308,10 +8967,9 @@ result<data_game_verdict> solve_data_game(
 	if (start) made.start = &*start;
 	const auto& arena = direct ? *direct : made;
 	// The same game with each value of `written` read through an input of its
-	// own. A win supplies a move for each value. When a value reads
-	// outputs of that move the interpreter checks their agreement.
-	// A loss says nothing, nor does a win for some values of the
-	// constants where the caller asks for all of them.
+	// own. A win there holds whatever the values are, so also at every step for
+	// the ones they have; a loss says nothing. Nor does a win for some values of
+	// the constants, where the caller asks for all of them.
 	auto won_through_inputs = [&] {
 		step_relations<node> inputs;
 		auto name_of = [](size_t i) { return "i__written" + std::to_string(i); };
@@ -9329,32 +8987,28 @@ result<data_game_verdict> solve_data_game(
 		std::shared_ptr<data_game_strategy<node>> candidate;
 		htref condition;
 		auto won = solve_data_game<node>(skeleton, read, input_props, output_props,
-			formulas, strategy || constants_condition ? &candidate : nullptr,
-			nullptr, codes_only, codes_again, &through,
+			formulas, &candidate, nullptr, codes_only, codes_again, &through,
 			constants_condition ? &condition : nullptr);
 		if (!won.has_value() || won.value() != data_game_verdict::realizable
-			|| (strategy && !candidate)) return false;
+			|| !candidate) return false;
 		if (constants_condition) {
-			if (!condition && candidate) if (auto c = won_game_condition(candidate.get());
+			if (!condition) if (auto c = won_game_condition(candidate.get());
 				c.has_value() && c.value()) condition = tau::geth(c.value());
 			if (!condition || !tau::get(condition).equals_T()) return false;
 			*constants_condition = condition;
 		}
-		if (strategy) {
-			for (size_t i = 0; i < written.size(); ++i)
-				if (const auto s = candidate->index.find(name_of(i)); s != candidate->index.end())
-					candidate->streams[s->second].written = tau::geth(written[i]);
-			*strategy = std::move(candidate);
-		}
+		for (size_t i = 0; i < written.size(); ++i)
+			if (const auto s = candidate->index.find(name_of(i)); s != candidate->index.end())
+				candidate->streams[s->second].written = tau::geth(written[i]);
+		*strategy = std::move(candidate);
 		r.append(std::move(won).report());
 		return true;
 	};
 	// A step that only asks for copies can win by copying their texts.
 	// Otherwise play the texts as supplied values in every pass. Only
 	// the original formulas may follow an inconclusive input game.
-	bool copies_may_conflict = false;
 	if (!written.empty()) {
-		if (step_names_its_sets<node>(arena, atoms, copies_may_conflict)) {
+		if (step_names_its_sets<node>(arena, atoms)) {
 			copy_type = find_ba_type<node>(written.front());
 			if (!first_window()) return r.with_value(data_game_verdict::undecided);
 		} else if (won_through_inputs())
@@ -9369,7 +9023,7 @@ result<data_game_verdict> solve_data_game(
 		<< (formulas && has_first_window ? ", then formula regions" : "");
 
 	data_game_search<node> game{ arena, atoms, formulas, codes_only,
-		strategy, constants_condition, r, drops, !written.empty(), copies_may_conflict };
+		strategy, constants_condition, r, drops, !written.empty() };
 	const bool again = !has_first_window
 		|| game.first_table(*window, data_game_bdd_caps(!codes_only));
 	game.formula_passes(question);

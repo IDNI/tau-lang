@@ -697,8 +697,6 @@ struct run_revision {
 	std::map<std::string, int_t> stream_since_;
 };
 
-template <NodeType node> struct update_dates; // ltl_aba_data_game.tmpl.h
-
 /// Position, memory and outstanding obligations of the player.
 template <NodeType node>
 struct run_step {
@@ -724,8 +722,6 @@ struct run_step {
 	/// Cache carried tau values only beside the same specification.
 	assignment<node> carried_;
 	tref carried_beside_ = nullptr;
-	/// When u takes a value under that specification, once a value asks.
-	std::shared_ptr<const update_dates<node>> update_dates_;
 	/// The rule asks about a carried value beyond handing it to u.
 	bool compares_updates_ = false;
 	/// The last step had no move agreeing with its own comparisons.
@@ -852,7 +848,6 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_step<node>::memory;
 	using run_step<node>::carried_;
 	using run_step<node>::carried_beside_;
-	using run_step<node>::update_dates_;
 	using run_step<node>::compares_updates_;
 	using run_step<node>::compared_with_outputs_open_;
 	using run_step<node>::history_;
@@ -1648,8 +1643,9 @@ private:
 	bool refuse_unread_set_(report& to, tref set);
 	void name_unread_input_(report& to, tref update, tref read);
 
-	/// Defer to revision for values that can reach u.
-	tref carried_update(tref var, tref value);
+	/// Defer to revision for values that can reach u. Find carriers lazily.
+	tref carried_update(tref var, tref value,
+		std::optional<std::set<std::string>>& carriers) const;
 
 	/// Play from this vertex with each comparison of a carried value
 	/// constrained by the outputs of the same move where possible.
