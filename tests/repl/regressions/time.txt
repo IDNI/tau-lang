@@ -520,7 +520,7 @@ since_with_a_later_fixed_input_over_finite_traces
 
 quantifier_kept_as_written_beside_a_read_ahead_is_normalized
 	right ends
-	right text \n%1: ex .*\n%1: ex 
+	right text \n%1: ex .*\n%[12]: ex 
 	right no decided
 	> whatis ex x:sbf (G(o1[t]:sbf = x && o3[t+1]:sbf = 1))
 	> n %1

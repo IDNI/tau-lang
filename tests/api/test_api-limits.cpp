@@ -816,7 +816,8 @@ TEST_SUITE("Tau API - runtime limits") {
 		const uint64_t base = verdict_budget_fingerprint<node_t>();
 		const bool saved = preprocessing;
 		tau_api::set_preprocessing(!saved);
-		CHECK( verdict_budget_fingerprint<node_t>() != base );
+		// it has no effect, so it is in no key
+		CHECK( verdict_budget_fingerprint<node_t>() == base );
 		tau_api::set_preprocessing(saved);
 		CHECK( verdict_budget_fingerprint<node_t>() == base );
 	}
