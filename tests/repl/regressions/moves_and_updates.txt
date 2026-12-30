@@ -1,4 +1,5 @@
-# A move of a run and the update that comes with it have to agree.
+# A move and its update agree whenever possible. With no such move,
+# an outside offer cannot stop the run (our choice in revision.md).
 
 # With o1 = 1 the offered update reads that very one and has a program.
 # Zero is legal too. README, output-prefer, chooses one when possible.
@@ -81,3 +82,122 @@ found_move_search_counts_through_excluded_words
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (o1[t]:bv[32] = 0 || o1[t]:bv[32] = {2}:bv[32] || o1[t]:bv[32] = {2147483648}:bv[32]) && (u[t] = 0 -> o1[t]:bv[32] != 0) && (u[t] != 0 -> o1[t]:bv[32] != {2}:bv[32]))
 	> o1[-1]:bv[32] != 0
+
+# Either bit would require the other. With the bit open, one allows
+# the offer, so u is nonempty and the rule writes zero. That played
+# zero rules the offer out. The following F still gets a move.
+an_offer_with_no_agreeing_bit_never_ends_the_run
+	right o1 0 1
+	right text no update was performed
+	> i0 : tau := in console
+	> o2 : bv[1] := out console
+	> run 2 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+	> F
+
+# The only pairs the rule can write are 00 and 11. The union is
+# empty at 00 and nonempty at 11, each requiring the opposite pair.
+# With both outputs open either quotation can supply a program.
+an_offer_can_close_a_circle_through_two_outputs_and_a_union
+	right o1 0 1
+	right o2 0 1
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o2[t]:bv[1] = o1[t]:bv[1] && (o1[t] = 1 <-> u[t] = 0))
+	> { o1[-1]:bv[1] = 1 && G (o4[t]:bv[1] = 0) }:tau | { o2[-1]:bv[1] = 1 && G (o4[t]:bv[1] = 1) }:tau
+	> F
+
+# A zero makes u universal and hence demands a one. A one makes
+# it empty and demands a zero. The open test has a counterexample
+# to universality, so the first output is zero. T then demands one.
+an_offer_without_an_agreeing_output_tests_one_on_all_choices
+	right o1 0 1
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 1 <-> u[t] = 1))
+	> o1[-1]:bv[1] = 0
+	> T
+
+# At zero every program in the offer writes zero, requiring one
+# on o1. At one the offer allows a counterexample, requiring zero.
+# That counterexample defeats inclusion with o1 open. The actual
+# zero then makes the offer change o2 from one to zero.
+an_offer_can_take_effect_after_a_circle_through_inclusion
+	right o1 0 1
+	right o2 1 0
+	right no no update was performed
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o2[t]:bv[1] = 1 && (o1[t]:bv[1] = 1 <-> u[t] <= { G (o2[t]:bv[1] = 0) }:tau))
+	> G (o2[t]:bv[1] = o1[-1]:bv[1])
+	> F
+
+# At zero the quotation is universal and its complement empty, at
+# one the reverse. A witness at one makes the complement nonempty
+# with the output open. Choosing a witness before complementing
+# would give the opposite answer.
+an_offer_leaves_the_output_open_through_the_complement
+	right o1 0 1
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 1 <-> u[t] = 0))
+	> { o1[-1]:bv[1] = 0 }:tau'
+	> F
+
+# No bit agrees with the first test. With the bit open the offer
+# has a program at one and a counterexample at zero, so it is
+# neither zero nor one. No single guessed bit gives both answers.
+two_tests_of_an_offer_can_have_different_witnesses
+	right o1 0 1
+	right o2 0 0
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 1 <-> u[t] = 0) && (o2[t]:bv[1] = 1 <-> u[t] = 1))
+	> o1[-1]:bv[1] = 1
+	> F
+
+# Both offers close the circle through o1. The input copied to o3
+# is known. Every admitted program writes zero on o4 exactly for
+# the first input. With F the empty set is included in every set.
+opening_the_outputs_keeps_the_input_read_beside_an_inclusion
+	right o1 0 0 1
+	right o2 1 0 1
+	right o3 0 1 0
+	input i1 0 1 0
+	> i0:tau := in console
+	> i1:bv[1] := in file("i1")
+	> run 3 steps G (u[t] = i0[t] && o3[t]:bv[1] = i1[t]:bv[1] && (o1[t]:bv[1] = 1 <-> u[t] = 0) && (o2[t]:bv[1] = 1 <-> u[t] <= { G (o4[t]:bv[1] = 0) }:tau))
+	> o1[-1]:bv[1] = 1 && G (o4[t]:bv[1] = i1[-1]:bv[1])
+	> o1[-1]:bv[1] = 1 && G (o4[t]:bv[1] = i1[-1]:bv[1])
+	> F
+
+# A nonzero value exists in sbf, so the open offer is nonempty
+# and the rule writes zero. Every nonzero value would itself
+# require zero. With F the preference for one can be met.
+an_offer_never_needs_a_list_of_the_elements_of_sbf
+	right o1 0 1
+	> set output-prefer "o1=1"
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && (o1[t]:sbf = 0 <-> u[t] != 0))
+	> o1[-1]:sbf != 0
+	> F
+
+# Only the first and third offers close the circle. Both bits agree
+# for the second offer, so the preference chooses one. Applying the
+# open test again there would choose zero instead.
+only_the_offers_without_an_agreeing_move_leave_outputs_open
+	right o1 0 1 0 1
+	> set output-prefer "o1=1"
+	> i0:tau := in console
+	> run 4 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 1 <-> u[t] = 0))
+	> o1[-1]:bv[1] = 1
+	> o1[-1]:bv[1] = 0
+	> o1[-1]:bv[1] = 1
+	> F
+
+# The first offer is nonempty only at one, while the equivalence
+# requires zero there. At the second step only the implication
+# remains. One now agrees, so it wins even though the preference
+# for zero could be met by leaving the output open.
+an_agreeing_move_beats_a_preference_for_an_open_answer
+	right o1 0 1
+	> set output-prefer "o1=0"
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 0 -> u[t] != 0) && ([t = 0] -> (u[t] != 0 -> o1[t] = 0)))
+	> o1[-1]:bv[1] = 1
+	> o1[-1]:bv[1] = 1

@@ -418,7 +418,8 @@ An update written at step s holds from step s+1, which is its own step 0.
   moving lookbacks, past operators and the clock of the run, including reads
   in definitions (`reads_steps_before`).
 - **The move and its update.** This implementation takes the inputs as
-  they arrived and chooses the outputs and the value of `u` together.
+  they arrived and chooses the outputs and the value of `u` together
+  whenever a move agrees with the comparisons it brings about.
   At step s, step -1 of the update reads that very move. Thus `u[s] = 0`
   means that no program starting at s+1 meets the update with that move
   and the earlier steps fixed. A preference orders only moves that meet
@@ -427,6 +428,11 @@ An update written at step s holds from step s+1, which is its own step 0.
   to `u`. An input skipped at a step has one unknown value there, shared
   by every read of it. One program must work for every such value.
   All inputs and outputs already played keep their values.
+- **When no move agrees**, this implementation leaves only the current
+  outputs open in each comparison because an outside offer must never
+  stop a run that could go on. Thus `u[s] = 0` holds if no choice of
+  those outputs admits a program, and after the move revision checks
+  the offer against the values actually played.
 - `choose_update_move_` gives each output read at step -1 a parameter.
   For a comparison of such outputs alone, its truth divides the moves
   into two parts. Where a test also needs a future play, the game gives

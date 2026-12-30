@@ -2015,6 +2015,9 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 						negation_decided<node>(fm)) : fm);
 				}
 			}
+			// With the step reader but no trial, an output parameter
+			// stays a constant of the whole set. A program chooses it
+			// once, also in a union or a complement.
 			if (complete) return after.decide(one);
 		}
 		// With the past still unspecified, even a decision of one part

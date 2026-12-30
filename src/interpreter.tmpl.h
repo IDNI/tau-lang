@@ -3340,6 +3340,7 @@ result<std::optional<solution<node>>> interpreter<node>::choose_update_move_() {
 		return update_literal_at_step(f, current); };
 	const scoped_value asking{ update_at_step<node>, &literal };
 	const scoped_value comparing{ move_tests<node>::active, &tests };
+	auto play = [&] { return provider_->produce({}, memory, time_point, formula_time_point); };
 	solution<node> sample;
 	answer best;
 	std::vector<bool> kept;
@@ -3374,7 +3375,6 @@ result<std::optional<solution<node>>> interpreter<node>::choose_update_move_() {
 		};
 
 		auto back = provider_->place();
-		auto play = [&] { return provider_->produce({}, memory, time_point, formula_time_point); };
 		TAU_TRY(auto move, play());
 		if (tests.outputs.empty()) return r.with_value(std::move(move));
 		bool fits = false;
@@ -3448,7 +3448,17 @@ result<std::optional<solution<node>>> interpreter<node>::choose_update_move_() {
 			"the chosen outputs do not satisfy the remaining update conditions");
 		sample = std::move(*next);
 	}
-	if (resume) resume();
+	if (best) {
+		if (resume) resume();
+	} else {
+		// No move agrees. We are back at the original vertex. Keep the
+		// same history reader but leave its output parameters free in
+		// each whole test. The ordinary set decision then looks for a
+		// witness at any values of those outputs, shared by all leaves.
+		const scoped_value open{ move_tests<node>::active, nullptr };
+		compared_with_outputs_open_ = true;
+		TAU_TRY(best, play());
+	}
 	return r.with_value(std::move(best));
 }
 
@@ -3595,6 +3605,7 @@ interpreter<node>::take_step_(const assignment<node>& values,
 	std::optional<solution<node>> produced;
 	{
 		auto sc = r.open("produce_step_solution");
+		compared_with_outputs_open_ = false;
 		auto from_provider = r.merge_take(compares_updates_ ? choose_update_move_()
 			: provider_->produce({}, memory, time_point, formula_time_point));
 		// a provider that failed (gave up, say) keeps its own error;
@@ -10620,6 +10631,7 @@ result<void> interpreter<node>::reset() {
 	formula_time_point = 0;
 	announced_step_ = -1;
 	last_outputs_.clear();
+	compared_with_outputs_open_ = false;
 	// The run starts again: every goal counts from step 0.
 	goal_records_.clear();
 	stream_since_.clear();
@@ -11075,7 +11087,10 @@ bool is_update_value_zero(tref value, const interpreter<node>* run) {
 		if (!c || !tau::get(c).is_ba_constant()
 			|| tau::get(c).get_ba_constant_id() == 0) return false;
 		if (with_spec<bool>(tau::get(c), [](const auto& x) { return x.run_update; })) {
-			if (!run || !run->compares_updates_) return false;
+			// A move chosen with open outputs can itself rule the offer
+			// out. Let revision report that refusal at the played values.
+			if (!run || !run->compares_updates_ || run->compared_with_outputs_open_)
+				return false;
 			const run_update_scope carried;
 			bool needs_history = false;
 			const std::function<tref(tref)> literal = [&](tref f) {

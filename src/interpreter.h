@@ -701,6 +701,9 @@ struct run_step {
 	tref carried_beside_ = nullptr;
 	/// The rule asks about a carried value beyond handing it to u.
 	bool compares_updates_ = false;
+	/// The last step had no move agreeing with its own comparisons.
+	/// Revision still has to ask the offer about the move actually played.
+	bool compared_with_outputs_open_ = false;
 	run_history<node> history_;
 	/// Past operator, start and whether it belongs to an alternative.
 	/// Keep the operator alive alongside its value.
@@ -821,6 +824,7 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_step<node>::carried_;
 	using run_step<node>::carried_beside_;
 	using run_step<node>::compares_updates_;
+	using run_step<node>::compared_with_outputs_open_;
 	using run_step<node>::history_;
 	using run_step<node>::past_carry_;
 	using run_step<node>::time_point;
@@ -1606,7 +1610,7 @@ private:
 		std::optional<std::set<std::string>>& carriers) const;
 
 	/// Play from this vertex with each comparison of a carried value
-	/// constrained by the outputs of the same move.
+	/// constrained by the outputs of the same move where possible.
 	result<std::optional<solution<node>>> choose_update_move_();
 
 	/// Both callers have opened whole_or_nothing. Only the stream
@@ -1774,7 +1778,8 @@ tref unpack_tau_constant(tref constant);
 
 /**
  * @brief An unrealizable program set is zero. For a comparison made
- * by @p run use the completed move. Leave unread values to revision.
+ * by @p run use the completed move. Leave unread values and an offer
+ * compared with the outputs still open to revision.
  * @tparam node Tree node type.
  * @param value The committed value of u, possibly wrapped.
  * @return `true` when @p value is 0.

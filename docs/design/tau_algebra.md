@@ -147,7 +147,12 @@ against zero is a realizing program. Against one it is a program in
 the complement, which for one quotation can be shown by a violating
 trace. The same output parameter occurs in all the quotations of a
 test. The run restricts its move to the conditions of the answers it
-uses. Each skipped input has one value per step and the program must
+uses whenever such a move exists. If none agrees, the ordinary set
+decision leaves the output parameters free in the entire comparison.
+For `u <= A` it seeks a witness in `u & A'` at any choice of those
+outputs. Two tests may have different witnesses, so an offer that is
+empty at zero and universal at one passes neither `u = 0` nor `u = 1`.
+Each skipped input has one value per step and the program must
 work for every value of that input. Only a question with the values
 substituted can be reused across steps. Where the history is still
 unspecified, `run_normalizes_to` and `same_after_any_run` can establish
