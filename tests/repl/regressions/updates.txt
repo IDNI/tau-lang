@@ -9416,6 +9416,11 @@ an_update_under_an_assumption_keeps_the_rule_it_fits
 	> (G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1))
 	> F
 	> F
+	> F
+	> F
+	> F
+	> F
+	> F
 
 # After the update G (o1 = 1) only the second side is left. From its own step 0 on O ([t = 0]) is T, so the
 # text says o1 = 1 and o2 = 1 at every step beside the rule of u, in about 70 characters.
