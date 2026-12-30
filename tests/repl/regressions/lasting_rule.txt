@@ -560,11 +560,33 @@ update_that_asks_a_past_operator_about_every_value_is_not_empty
 	> always (all x:bv[1] ((O (o3[t]:bv[1] = x)) -> o3[t]:bv[1] = x))
 	> F
 
-# From step 0 the input i2 can be 0 for ever. A run in which it was 1 can perform this update.
-update_that_reads_an_input_of_the_past_is_not_empty
-	right o1 0 1
+# No step has read i2. It can have been 0 at step 0 and be 0 at the next step, and once fails.
+update_that_asks_an_unread_input_to_have_been_1_is_empty
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (o2[t]:bv[1] = 1 && (O (i2[t]:bv[1] = 1)))
+	> F
+
+# The run read i2 = 1 at step 0, so once holds from then on and o2 = 1 is left to the program.
+update_that_reads_an_input_of_the_past_is_not_empty
+	right o1 0 1
+	right o7 1 0
+	input i2 1 0
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i2[t]:bv[1])
+	> always (o2[t]:bv[1] = 1 && (O (i2[t]:bv[1] = 1)))
+	> F
+
+# The run read i2 = 0 at step 0, and i2 can be 0 at the next step.
+update_that_reads_an_input_of_the_past_that_was_0_is_empty
+	right o1 1 1
+	right o7 0 0
+	input i2 0 0
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i2[t]:bv[1])
 	> always (o2[t]:bv[1] = 1 && (O (i2[t]:bv[1] = 1)))
 	> F
 
@@ -614,19 +636,41 @@ lasting_rule_once_witness_counts_without_an_update
 	> T
 	> F
 
-# A value that can become the update, that needs the steps before it, and that reads a fixed step of its own.
-# From step 0 no program is in the first two: i3 can be 0. After a step with i3 at 1 there is one: it answers i2 at the step it sees it.
-update_that_answers_an_input_at_its_first_step_is_not_empty
-	right o1 0 1
+# No step has read i3. It can have been 0 at step 0 and be 0 at the next step, and once fails.
+update_that_answers_an_input_at_its_first_step_after_an_unread_one_is_empty
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (always (O (i3[t]:bv[1] = 1))) && (i2[0]:bv[1] = 1 -> o2[0]:bv[1] = 1)
 	> F
 
-update_that_answers_an_input_at_its_third_step_is_not_empty
+# The run read i3 = 1 at step 0. The program sees i2 at its first step and answers it there.
+update_that_answers_an_input_at_its_first_step_is_not_empty
 	right o1 0 1
+	right o7 1 0
+	input i3 1 0
+	> i3:bv[1] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i3[t]:bv[1])
+	> (always (O (i3[t]:bv[1] = 1))) && (i2[0]:bv[1] = 1 -> o2[0]:bv[1] = 1)
+	> F
+
+# No step has read i3. It can have been 0 at step 0 and be 0 at the next step, and once fails.
+update_that_answers_an_input_at_its_third_step_after_an_unread_one_is_empty
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (always (O (i3[t]:bv[1] = 1))) && (i2[2]:bv[1] = 1 -> o2[2]:bv[1] = 1)
+	> F
+
+# The run read i3 = 1 at step 0. The program sees i2 at its third step and answers it there.
+update_that_answers_an_input_at_its_third_step_is_not_empty
+	right o1 0 1
+	right o7 1 0
+	input i3 1 0
+	> i3:bv[1] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i3[t]:bv[1])
 	> (always (O (i3[t]:bv[1] = 1))) && (i2[2]:bv[1] = 1 -> o2[2]:bv[1] = 1)
 	> F
 
@@ -654,19 +698,41 @@ empty_update_with_a_statement_or_a_condition
 	> (always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1))) || (i2[0]:bv[1] = 1)
 	> F
 
-# The program answers i2[2] from step 2 on, and plays 1 before.
-update_with_a_statement_that_reads_a_step_to_come_is_not_empty
-	right o1 0 1
+# No step has read i3. It can have been 0 at step 0 and be 0 at the next step, and once fails.
+update_with_a_statement_that_reads_a_step_to_come_after_an_unread_input_is_empty
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (always (O (i3[t]:bv[1] = 1))) && (always (i2[2]:bv[1] = 1 -> o2[t]:bv[1] = 1))
 	> F
 
-# An output at a fixed step can follow an input at the step before it.
-update_whose_later_output_follows_an_input_is_not_empty
+# The run read i3 = 1 at step 0. The program plays o2 = 1 before it sees i2[2], and answers it from then on.
+update_with_a_statement_that_reads_a_step_to_come_is_not_empty
 	right o1 0 1
+	right o7 1 0
+	input i3 1 0
+	> i3:bv[1] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i3[t]:bv[1])
+	> (always (O (i3[t]:bv[1] = 1))) && (always (i2[2]:bv[1] = 1 -> o2[t]:bv[1] = 1))
+	> F
+
+# No step has read i3. It can have been 0 at step 0 and be 0 at the next step, and once fails.
+update_whose_later_output_follows_an_input_after_an_unread_one_is_empty
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (always (O (i3[t]:bv[1] = 1))) && (always (o2[2]:bv[1] = 1 -> o3[t]:bv[1] = 1)) && (o2[2]:bv[1] = i2[1]:bv[1])
+	> F
+
+# The run read i3 = 1 at step 0. The program keeps its own o3 at 1, and o2[2] copies i2[1], which it has seen.
+update_whose_later_output_follows_an_input_is_not_empty
+	right o1 0 1
+	right o7 1 0
+	input i3 1 0
+	> i3:bv[1] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i3[t]:bv[1])
 	> (always (O (i3[t]:bv[1] = 1))) && (always (o2[2]:bv[1] = 1 -> o3[t]:bv[1] = 1)) && (o2[2]:bv[1] = i2[1]:bv[1])
 	> F
 
@@ -694,11 +760,22 @@ update_after_steps_that_no_run_plays_is_empty
 	> always ((O (i3[t]:bv[1] = 1 && i4[t]:bv[1] = 1)) && !(O (i3[t]:bv[1] = 1)))
 	> F
 
-# The step with i3 at 1 can have been the last one before the update, which then keeps o2 at 1.
-update_whose_past_reads_ahead_is_not_empty
-	right o1 0 1
+# No step has read i3. It can have been 0 at step 0 and be 0 at the next step.
+update_whose_past_reads_ahead_after_an_unread_input_is_empty
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (O (i3[t]:bv[1] = 1 && (always o2[t]:bv[1] = 1)))
+	> F
+
+# The run played i3 = 1 and o2 = 1 at step 0. The program keeps o2 at 1.
+update_whose_past_reads_ahead_is_not_empty
+	right o1 0 1
+	right o7 1 0
+	input i3 1 0
+	> i3:bv[1] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i3[t]:bv[1] && o2[t]:bv[1] = 1)
 	> always (O (i3[t]:bv[1] = 1 && (always o2[t]:bv[1] = 1)))
 	> F
 
@@ -794,28 +871,60 @@ lasting_rule_run_guard_has_expired_before_missing_read
 	> F
 	> F
 
-# At its first step the update reads its own o2[0], which copies the input i3 of that step.
-update_keeps_its_first_output_only_once_it_has_seen_the_input
-	right o1 0 1
+# No step has read i2. It can have been 0 at step 0 and be 0 at the next step, and once fails.
+update_that_keeps_its_first_output_after_an_unread_input_is_empty
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always ((O (i2[t]:bv[1] = 1)) && o2[t]:bv[1] = i3[t]:bv[1] && o3[t]:bv[1] = o2[0])
 	> F
 
-# Where the run had i2 = 1 and no other of the eight values, every program is in the first set and
-# none in the others. The difference is a union of 128 intersections, and the first is not empty.
-update_symmetric_difference_of_eight_past_tests
+# The run read i2 = 1 at step 0. The first step of the update sets o2[0] to its input i3, and o3 keeps that o2[0].
+update_keeps_its_first_output_only_once_it_has_seen_the_input
 	right o1 0 1
+	right o7 1 0
+	input i2 1 0
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i2[t]:bv[1])
+	> always ((O (i2[t]:bv[1] = 1)) && o2[t]:bv[1] = i3[t]:bv[1] && o3[t]:bv[1] = o2[0])
+	> F
+
+# No step has read i2. Where it was 0, no program is in any of the sets that are not complemented.
+update_symmetric_difference_of_eight_tests_of_an_unread_input_is_empty
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> ((((((({ G (O (i2[t]:bv[4] = {1})) }:tau ^ { G (O (i2[t]:bv[4] = {2})) }:tau) ^ { G (O (i2[t]:bv[4] = {3})) }:tau) ^ { G (O (i2[t]:bv[4] = {4})) }:tau) ^ { G (O (i2[t]:bv[4] = {5})) }:tau) ^ { G (O (i2[t]:bv[4] = {6})) }:tau) ^ { G (O (i2[t]:bv[4] = {7})) }:tau) ^ { G (O (i2[t]:bv[4] = {8})) }:tau)
 	> F
 
-# After the same run it is in the first set and outside the eleven others.
-update_in_one_past_test_and_outside_eleven_others
+# The run read i2 = 1, so every program is in the first set and none in the others.
+update_symmetric_difference_of_eight_past_tests
 	right o1 0 1
+	right o7 1 0
+	input i2 1 0
+	> i2:bv[4] := in file("i2")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[4] = i2[t]:bv[4])
+	> ((((((({ G (O (i2[t]:bv[4] = {1})) }:tau ^ { G (O (i2[t]:bv[4] = {2})) }:tau) ^ { G (O (i2[t]:bv[4] = {3})) }:tau) ^ { G (O (i2[t]:bv[4] = {4})) }:tau) ^ { G (O (i2[t]:bv[4] = {5})) }:tau) ^ { G (O (i2[t]:bv[4] = {6})) }:tau) ^ { G (O (i2[t]:bv[4] = {7})) }:tau) ^ { G (O (i2[t]:bv[4] = {8})) }:tau)
+	> F
+
+# No step has read i2. Where it was 0, no program is in any of the sets that are not complemented.
+update_in_one_test_of_an_unread_input_and_outside_eleven_others_is_empty
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G (O (i2[t]:bv[4] = {1})) }:tau & { G (O (i2[t]:bv[4] = {2})) }:tau' & { G (O (i2[t]:bv[4] = {3})) }:tau' & { G (O (i2[t]:bv[4] = {4})) }:tau' & { G (O (i2[t]:bv[4] = {5})) }:tau' & { G (O (i2[t]:bv[4] = {6})) }:tau' & { G (O (i2[t]:bv[4] = {7})) }:tau' & { G (O (i2[t]:bv[4] = {8})) }:tau' & { G (O (i2[t]:bv[4] = {9})) }:tau' & { G (O (i2[t]:bv[4] = {10})) }:tau' & { G (O (i2[t]:bv[4] = {11})) }:tau' & { G (O (i2[t]:bv[4] = {12})) }:tau'
+	> F
+
+# The run read i2 = 1, so every program is in the first set and none in the others.
+update_in_one_past_test_and_outside_eleven_others
+	right o1 0 1
+	right o7 1 0
+	input i2 1 0
+	> i2:bv[4] := in file("i2")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[4] = i2[t]:bv[4])
 	> { G (O (i2[t]:bv[4] = {1})) }:tau & { G (O (i2[t]:bv[4] = {2})) }:tau' & { G (O (i2[t]:bv[4] = {3})) }:tau' & { G (O (i2[t]:bv[4] = {4})) }:tau' & { G (O (i2[t]:bv[4] = {5})) }:tau' & { G (O (i2[t]:bv[4] = {6})) }:tau' & { G (O (i2[t]:bv[4] = {7})) }:tau' & { G (O (i2[t]:bv[4] = {8})) }:tau' & { G (O (i2[t]:bv[4] = {9})) }:tau' & { G (O (i2[t]:bv[4] = {10})) }:tau' & { G (O (i2[t]:bv[4] = {11})) }:tau' & { G (O (i2[t]:bv[4] = {12})) }:tau'
 	> F
 
