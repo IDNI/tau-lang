@@ -6095,7 +6095,9 @@ complementary cases covers every choice, so
 `valid { <:c>:sbf = 0 }:tau | { <:c>:sbf != 0 }:tau = 1` gives T.
 
 At one depth, a type supplied by one block also types the same name in
-another block. Two types for one symbol are an error. In
+another block. For a function this includes its arity, and for an operator
+its kind, domain and range. The declaration can come from a later block
+or from a definition called at that depth. Two types for one symbol are an error. In
 `sat <:c>:bv[1] != 0 && { <:c> != 0 && <:c> != 1 }:tau != 0` the outer
 bit can be 1. The inner constant defaults to `tau` and can be a nonempty
 proper set, so the answer is T. Types are local to the command. Even on

@@ -489,8 +489,19 @@ The linker reads the name and the depth of the call before it interprets
 the bits. Otherwise `@bf0` and `@sbf0` would let two incompatible
 declarations of the same symbol choose independent rows. The expansion
 checks the signatures of the reached rules together with the caller,
-including the signatures recovered from stored corners. A rule written
-before the type is known holds `<:c>(x)` as `@adjacent`, with the prime
+including the signatures recovered from stored corners.
+
+The command reads the source of each quotation in `tau_constant_bodies`.
+Before joint stream typing, `constant_operator_pass::read_kinds` collects
+function and operator declarations at each depth from those sources and
+the definitions they call. This uses the text before linking because a
+parenthesis might already have become a product, or an argument list
+with several entries might still lack its declaration. The second read
+and the typing of each value use the collected types for that depth.
+Only types pass between blocks. Separate nonemptiness questions may
+choose different tables.
+
+A rule written before the type is known holds `<:c>(x)` as `@adjacent`, with the prime
 recorded separately. Once the type is known it becomes an application or
 an ordinary product. A written `&` always means a product. A comma in the
 argument list permits a direct call of a function of several arguments,

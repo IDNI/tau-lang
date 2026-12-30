@@ -2624,7 +2624,8 @@ bool holds_unread_tau_constant(tref n) {
 template <NodeType node>
 std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 	const std::string* value,
-	const std::vector<htref>* definition_heads, tref in_values = nullptr)
+	const std::vector<htref>* definition_heads, tref in_values = nullptr,
+	std::map<size_t, second_order::detail::constant_operator_pass<node>>* gather = nullptr)
 {
 	using tau = tree<node>;
 	// A text at its depth, and the number of the nearest body around it that states
@@ -2674,7 +2675,7 @@ std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 	if (in_values) collect(in_values, 2, 0);
 	use_hooks_guard<node> hooks_off(false);
 	const scoped_value top_level{ semantic_operators_allowed, true };
-	tau_constant_body_scope constant_body;
+	const size_t outside = tau_constant_body_depth;
 	std::vector<std::pair<tref, size_t>> bodies;
 	struct body_scope {
 		std::set<size_t> names;
@@ -2691,18 +2692,42 @@ std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 		if (seen.contains(input)) continue;
 		const auto& [text, depth, around] = input;
 		const charvar_scope<node> names(text.charvar);
+		const scoped_value at_depth(tau_constant_body_depth, outside + depth);
+		tref written = nullptr;
 		// (a stream declared with a record type is flattened as the
 		// reading of the constant flattens it, each member of its type)
 		typename tau::get_options opts{ .parse = { .start = tau::spec },
 			.infer_ba_types = false, .reget_with_hooks = false,
-			.context = definitions<node>::instance().get_io_context() };
+			.context = definitions<node>::instance().get_io_context(),
+			.as_written = gather ? &written : nullptr };
 		tref body = tau::get(text.text, opts).value_or(nullptr);
 		if (!body) {
 			// The multiline grammar also takes arithmetic directives.
 			opts.parse.start = tau::spec_multiline;
 			body = tau::get(text.text, opts).value_or(nullptr);
-			if (!body) continue;
 		}
+		// An application can need the declaration of a later sibling even
+		// to link as a call with several arguments. Read its original tree
+		// in the scope of its enclosing definitions, outermost first.
+		if (gather && written) {
+			auto& pass = (*gather)[outside + depth];
+			pass.defs = {};
+			for (const auto& [head, rhs] : uconst_types<node>::instance().line_rules)
+				pass.defs.local.push_back(tau::get(tau::rec_relation, head->get(), rhs->get()));
+			if (n) {
+				if (tref spec = tau::get(n).find_top(is<node, tau::spec>))
+					pass.defs.read(spec);
+			}
+			trefs parents;
+			for (size_t k = around; k; k = scopes[k].parent)
+				parents.push_back(bodies[k - 1].first);
+			for (tref parent : parents | std::views::reverse) pass.defs.read(parent);
+			pass.defs.read(written);
+			const tref main = tau::get(written).find_top(is<node, tau::main>);
+			pass.read_kinds(main ? main : written, false, true);
+			if (!body) collect(written, depth + 1, around);
+		}
+		if (!body) continue;
 		const bool names_constant = tau::get(body).find_top(is_uconst<node>) != nullptr;
 		if (!typed && !counts(body, names_constant)) continue;
 		scopes.push_back({ defined(body), around });
@@ -3108,6 +3133,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 	// body.
 	std::optional<tau_stream_typing> streams;
 	std::optional<tau_stream_typing_scope> streams_in_force;
+	using pass = second_order::detail::constant_operator_pass<node>;
+	typename pass::signatures signatures;
+	std::optional<scoped_value<const typename pass::signatures*>> command;
 	subtree_map<node, size_t> command_scope;
 	const subtree_map<node, size_t>* scope = global_scope;
 	if (outermost && !tau_stream_typing_in_force
@@ -3115,8 +3143,23 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_unlowered(tref n,
 	{
 		streams.emplace();
 		streams->keep_value_syntax = options.keep_value_syntax;
-		const auto bodies = tau_constant_bodies<node>(n, nullptr,
-			definition_heads, options.in_values);
+		std::map<size_t, pass> gathered;
+		auto bodies = tau_constant_bodies<node>(n, nullptr,
+			definition_heads, options.in_values, &gathered);
+		for (const auto& [depth, p] : gathered) {
+			if (p.error) {
+				emit_inference_error(options.diagnostics, *p.error);
+				return failed;
+			}
+			for (const auto& [name, type] : p.functions)
+				signatures[depth].emplace(name, tau::geth(type));
+			for (const auto& [name, k] : p.constants)
+				signatures[depth].emplace(name, tau::geth(k.type));
+		}
+		if (!signatures.empty()) {
+			command.emplace(pass::command, &signatures);
+			bodies = tau_constant_bodies<node>(n, nullptr, definition_heads, options.in_values);
+		}
 		if (!bodies.empty()) {
 			auto typed = command_stream_types<node>(n, bodies,
 				global_scope, definition_heads, options);

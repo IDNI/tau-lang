@@ -124,7 +124,11 @@ a violating trace. These choices depend only on the local question. An
 outer `valid` says nothing about which question a quotation asks.
 
 The name of a constant is local to the depth of its use, including a use
-through a definition. A nested specification is a separate value. Lifting
+through a definition. The linker collects the kind and both algebras
+with the function declarations of that depth before it resolves an
+application in any block. Each block keeps its own applications until
+the question about the sets determines which images share a graph.
+A nested specification is a separate value. Lifting
 an update into a run brings its applications to the running depth. Include
 the pairs already chosen there before substituting the stored values.
 This tests extension even if the old and new arguments are different.

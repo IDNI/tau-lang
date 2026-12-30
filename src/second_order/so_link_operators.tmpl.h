@@ -530,6 +530,7 @@ struct operator_definitions : function_syntax<node> {
 				out.temporal |= r.reads->temporal;
 				out.external |= r.reads->external;
 				for (tref x : tau::get(r.body).select_all([](tref x) {
+					if (is_application<node>(x)) return true;
 					const auto* s = ref_symbol<node>(x);
 					const auto& t = tau::get(x);
 					return s ? is_constant_operator(*s)
@@ -570,6 +571,11 @@ struct constant_operator_pass : operator_syntax<node> {
 	// A parenthesis after a function constant belongs to the function
 	// linker. Its type can be on another occurrence, even a comparison.
 	std::map<std::string, tref> functions;
+	// Only the declared types cross from one quotation to another. Images,
+	// moving arguments and witnesses belong to the question about a value.
+	using signature = std::map<std::string, htref>;
+	using signatures = std::map<size_t, signature>;
+	static inline thread_local const signatures* command = nullptr;
 	bool storing = false;
 	bool operand = false;
 	bool has_adjacent = false;
@@ -646,11 +652,14 @@ struct constant_operator_pass : operator_syntax<node> {
 			sym.substr(at + 1, sym.size() - at - 2)), tau::get(tau::typed, type), args.front() });
 	}
 
-	/// The kinds and the algebras that the constants applied in @p n are written
-	/// with.
-	bool read_kinds(tref n, bool linked = false) {
-		constants.clear();
-		functions.clear();
+	/// The kinds and algebras of the constants in @p n. A preliminary read
+	/// gathers declarations in the bodies reached at one depth, including
+	/// those whose only other occurrence is in another body.
+	bool read_kinds(tref n, bool linked = false, bool gathering = false) {
+		if (!gathering) {
+			constants.clear();
+			functions.clear();
+		}
 		has_adjacent = false;
 		trefs calls = tau::get(n).select_all(is<node>({ tau::op_call, tau::variable }));
 		if (linked) {
@@ -663,11 +672,7 @@ struct constant_operator_pass : operator_syntax<node> {
 					calls.push_back(as_written(a));
 					continue;
 				}
-				if (!is_application<node>(a)) continue;
-				tref v = applied_variable<node>(a);
-				if (!v || !tau::get(v).child_is(tau::uconst_name)) continue;
-				note_function(tau::get(v)[0].get_string(), tau::get(a)[0].get_string(),
-					application_arity<node>(a), tau::get(v).get_ba_type());
+				if (is_application<node>(a)) calls.push_back(a);
 			}
 		}
 		// If the caller uses the same symbol as a rule, keep both uses
@@ -675,23 +680,45 @@ struct constant_operator_pass : operator_syntax<node> {
 		std::set<std::string> used, later;
 		for (tref c : calls) if (tau::get(c).child_is(tau::uconst_name))
 			used.insert(tau::get(c)[0].get_string());
-		if (!linked && !used.empty()) for (tref c : tau::get(n).select_all(is<node, tau::ref>)) {
-			const auto* s = ref_symbol<node>(c);
-			if (!s || s->starts_with('@')) continue;
-			for (tref x : defs.of(c).constants) {
-				if (tau::get(x).is(tau::ref)) x = as_written(x);
-				const auto& name = tau::get(x)[0].get_string();
-				if (auto row = constant_corner::read(name); row && used.contains(row->name)) {
+		if (!linked && (gathering || !used.empty())) {
+			for (tref c : tau::get(n).select_all(is<node, tau::ref>)) {
+				const auto* s = ref_symbol<node>(c);
+				if (!s || s->starts_with('@')) continue;
+				for (tref x : defs.of(c).constants) {
+					if (is_application<node>(x)) {
+						calls.push_back(x);
+						continue;
+					}
+					if (tau::get(x).is(tau::ref)) x = as_written(x);
+					const auto& name = tau::get(x)[0].get_string();
+					auto row = constant_corner::read(name);
+					if (!gathering && !used.contains(row ? row->name : name)) continue;
+					if (!row) later.insert(name);
 					calls.push_back(x);
-					continue;
 				}
-				if (!used.contains(name)) continue;
-				later.insert(name);
-				calls.push_back(x);
+			}
+		}
+		if (command && !gathering && !storing && tau_constant_body_depth) {
+			const auto at = command->find(tau_constant_body_depth);
+			if (at != command->end()) for (const auto& name : used) {
+				auto it = at->second.find(name);
+				if (it == at->second.end()) continue;
+				tref type = it->second->get();
+				if (base::is_function_type(type)) note_function(name, type);
+				else note_operator(name, type);
 			}
 		}
 		bool applies = false;
 		for (tref x : calls) {
+			if (is_application<node>(x)) {
+				tref v = applied_variable<node>(x);
+				if (!v || !tau::get(v).child_is(tau::uconst_name)) continue;
+				const auto& name = tau::get(v)[0].get_string();
+				if (linked || gathering || used.contains(name))
+					note_function(name, tau::get(x)[0].get_string(),
+						application_arity<node>(x), tau::get(v).get_ba_type());
+				continue;
+			}
 			applies |= tau::get(x).is(tau::op_call);
 			if (!tau::get(x).child_is(tau::uconst_name)) continue;
 			tref type = annotation(x);
@@ -713,7 +740,7 @@ struct constant_operator_pass : operator_syntax<node> {
 			note_operator(name, type);
 			constants[name].deferred = later.contains(name);
 		}
-		if (constants.empty()) return applies || !functions.empty();
+		if (gathering || constants.empty()) return applies || !functions.empty();
 		for (tref x : calls) {
 			const auto& t = tau::get(x);
 			if (!t.is(tau::op_call) || !t.child_is(tau::uconst_name)) continue;
@@ -2877,6 +2904,7 @@ bool uses_operators(tref n) {
 		if (t.is(tau::variable) && t.child_is(tau::uconst_name)) {
 			tref type = detail::function_syntax<node>::annotation(x);
 			if (type && detail::function_syntax<node>::is_function_type(type)) return true;
+			if (!type && detail::constant_operator_pass<node>::command) return true;
 			bare |= !type;
 		}
 		calls |= t.is(tau::ref);

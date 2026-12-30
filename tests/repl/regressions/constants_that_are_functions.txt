@@ -537,3 +537,117 @@ constant_hemi_chosen_by_a_run_must_extend_to_an_input_update
 	> { G (o2[t]:sbf = K(1)) }:tau
 	> F
 	> F
+
+# README, One signature at each depth. Both sides of the intersection
+# ask about c(1). A member cannot give it two different values. Reading
+# the second use as a product instead gives it a separate unknown.
+found_one_corner_across_two_blocks
+	right F
+	> sat { <:c>:bf<sbf>[1->1](1) = 1 }:tau & { <:c>(1) = 0:sbf }:tau != 0
+
+# A hemi preserves order since it preserves joins. As p <= 1, the
+# image of p cannot be one when the image of one is zero.
+found_one_hemi_across_two_blocks
+	right F
+	> sat { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 }:tau & { <:r>(1) = 0:sbf }:tau != 0
+
+# The constant one function meets both conditions at zero. A product
+# with zero in the block without an annotation could never do so.
+found_zero_corner_across_two_blocks
+	right T
+	> sat { <:c>:bf<sbf>[1->1](0) = 1 }:tau & { <:c>(0) = 1:sbf }:tau != 0
+
+# The first block supplies the arity as well as the algebra. Projection
+# on the second argument works for both occurrences.
+found_binary_signature_across_two_blocks
+	right T
+	> sat { <:c>:bf<sbf>[2->1](0,1) = 1 }:tau & { <:c>(0,1) = 1:sbf }:tau != 0
+
+# Even with separate witnesses, the two signatures must agree. Each
+# block admits a zero function but they give c different arities.
+found_two_arities_in_separate_tests
+	right refused
+	> sat { <:c>:bf<sbf>[1->1](0) = 0 }:tau != 0 && { <:c>:bf<sbf>[2->1](0,1) = 0 }:tau != 0
+
+# A member of a set is a program together with its constants, so each test
+# may have a witness of its own. No one member belongs to both sets.
+found_one_choice_for_each_nonemptiness_test
+	right T
+	> sat { <:c>:bf<sbf>[1->1](0) = 0 }:tau != 0 && { <:c>:bf<sbf>[1->1](0) = 1 }:tau != 0
+
+# A declaration in the right operand applies to its left sibling too.
+# The one function works at zero. At 01 the two requests contradict.
+zero_corner_declared_in_the_second_block
+	right T
+	> sat { <:c>(0) = 1:sbf }:tau & { <:c>:bf<sbf>[1->1](0) = 1 }:tau != 0
+
+binary_corner_declared_in_the_second_block
+	right F
+	> sat { <:c>(0,1) = 1:sbf }:tau & { <:c>:bf<sbf>[2->1](0,1) = 0 }:tau != 0
+
+# Complementing a call complements the image. Choose c(1) = 0.
+prime_on_a_call_declared_in_the_second_block
+	right T
+	> sat { <:c>(1)' = 1:sbf }:tau & { <:c>:bf<sbf>[1->1](1) = 0 }:tau != 0
+
+# A hom sends 1 to 1. A hemi can send every nonempty set to 1,
+# including p, which is a proper part of 1.
+hom_declared_in_the_second_block_preserves_one
+	right F
+	> sat { <:r>(1) = 0:sbf }:tau & { <:r>:hom<sbf,sbf>(0) = 0 }:tau != 0
+
+hemi_declared_in_the_second_block_can_expand_a_part
+	right T
+	> sat { <:r>({p}:sbf) = 1 }:tau & { <:r>:hemi<sbf,sbf>(1) = 1 }:tau != 0
+
+# The declaration comes from the rule reached in the other block.
+# A constant one function suffices. No hemi can reverse inclusion.
+function_signature_from_a_rule_in_another_block
+	right T
+	> J(x:sbf) := <:c>:bf<sbf>[1->1](x) = 1
+	> sat { J(0) }:tau & { <:c>(0) = 1:sbf }:tau != 0
+
+hemi_signature_from_a_rule_in_another_block
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1
+	> sat { <:r>(1) = 0:sbf }:tau & { J({p}:sbf) }:tau != 0
+
+# Two witnesses can disagree on a row. Its type still has to agree.
+separate_tests_share_the_type_and_can_choose_opposite_rows
+	right T
+	> sat { <:c>(0) = 1:sbf }:tau != 0 && { <:c>:bf<sbf>[1->1](0) = 0 }:tau != 0
+
+separate_tests_cannot_change_a_function_into_a_hemi
+	right refused
+	> sat { <:c>:bf<sbf>[1->1](1) = 0 }:tau != 0 && { <:c>:hemi<sbf,sbf>(1) = 0 }:tau != 0
+
+# The first two occurrences are at depth two. Their one corner
+# cannot be both 0 and 1. The depth-one declaration has another arity.
+nested_siblings_take_the_signature_at_their_own_depth
+	right F
+	> sat { { <:c>(1) = 0:sbf }:tau & { <:c>:bf<sbf>[1->1](1) = 1 }:tau != 0 && <:c>:bf<sbf>[2->1](0,1) = 0 }:tau != 0
+
+# A name in a different command or at a different depth cannot change
+# an undeclared product with zero into a call.
+a_signature_stops_at_the_command_and_depth
+	right text %1: T
+	right text %2: F
+	> sat { <:c>:bf<sbf>[1->1](0) = 1 }:tau != 0. sat <:c>:bf<sbf>[1->1](0) = 1 && { <:c>(0) = 1:sbf }:tau != 0
+
+# The separate nonemptiness test in the running specification supplies
+# the signature at depth one. Its witness can use zero. When the update
+# is lifted to depth zero the program has already chosen one at zero.
+an_update_uses_the_function_named_in_a_sibling_of_the_run
+	needs ltlsynt
+	right o1 1 1 1
+	right o2 x 1 1
+	> run 3 steps <:c>:bf<sbf>[1->1](0) = 1 && G (o1[t]:sbf = <:c>(0)) && { <:c>:bf<sbf>[1->1](0) = 0 }:tau != 0 && G (u[t] = { G (o2[t]:sbf = <:c>(0)) }:tau)
+	> q
+
+# The declaration is after the update. A hemi can take p to one.
+# The running map must do so, whereas a product with p is at most p.
+an_update_uses_the_hemi_named_later_in_the_run
+	needs ltlsynt
+	right o2 x 1 1
+	> run 3 steps <:r>:hemi<sbf,sbf>({p}:sbf) = 1 && G (o1[t]:sbf = 1) && G (u[t] = { G (o2[t]:sbf = <:r>({p}:sbf)) }:tau) && { <:r>:hemi<sbf,sbf>(1) = 0 }:tau != 0
+	> q
