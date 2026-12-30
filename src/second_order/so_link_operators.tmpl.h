@@ -95,11 +95,18 @@ bool is_operator_variable(tref v) {
 
 namespace detail {
 
+// A deferred application of a constant has all its reads in its
+// arguments, just like a linked application. Walk through it when
+// looking for a call that could hide a read at another step.
+enum class refs { all, opaque };
+
 template <NodeType node>
-const std::string* ref_symbol(tref n) {
+const std::string* ref_symbol(tref n, refs which = refs::all) {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
-	return t.is(tau::ref) && t.child_is(tau::sym) ? &t[0].get_string() : nullptr;
+	if (!t.is(tau::ref) || !t.child_is(tau::sym)) return nullptr;
+	const auto& name = t[0].get_string();
+	return which == refs::opaque && is_adjacent_call(name) ? nullptr : &name;
 }
 
 } // namespace detail
@@ -1591,7 +1598,7 @@ struct rigid_map : operator_syntax<node> {
 	{
 		return !base::can_lack_value(a) && !tau::get(a).find_top([&](tref y) {
 			const auto& v = tau::get(y);
-			if (v.is(tau::ref) || v.is(tau::op_call) || v.is(tau::capture)
+			if (ref_symbol<node>(y, refs::opaque) || v.is(tau::op_call) || v.is(tau::capture)
 				|| is_functional_quantifier<node>(y)) return true;
 			if (!v.is(tau::variable) || v.child_is(tau::uconst_name)) return false;
 			if (v.child_is(tau::io_var)) return !step_zero || v[0].children_size() < 2
@@ -1664,7 +1671,7 @@ struct rigid_map : operator_syntax<node> {
 	static bool total(tref a) {
 		return !base::can_lack_value(a) && !tau::get(a).find_top([](tref x) {
 			const auto& t = tau::get(x);
-			return t.is(tau::ref) || t.is(tau::op_call) || t.is(tau::capture)
+			return ref_symbol<node>(x, refs::opaque) || t.is(tau::op_call) || t.is(tau::capture)
 				|| is_functional_quantifier<node>(x) || (t.is(tau::io_var)
 					&& (t.children_size() < 2 || is_io_shift<node>(x)
 						|| is_io_ahead<node>(x) || (is_io_initial<node>(x)
@@ -1706,7 +1713,7 @@ struct rigid_map : operator_syntax<node> {
 		if (!tau::get(x).find_top(match)) return nullptr;
 		// Substitution cannot cross a binding or an opaque call.
 		if (tau::get(x).find_top([&](tref y) {
-			const auto* f = ref_symbol<node>(y);
+			const auto* f = ref_symbol<node>(y, refs::opaque);
 			return is_functional_quantifier<node>(y) || (f && *f != name);
 		})) return nullptr;
 		tref out = nullptr;
@@ -1761,7 +1768,7 @@ struct rigid_map : operator_syntax<node> {
 		}
 		// A predicate or a temporal operand can read a different step.
 		if (is_temporal_quantifier<node>(x) || t.is(tau::wff_once)
-			|| t.is(tau::wff_historically) || t.is(tau::ref)) g = nullptr;
+			|| t.is(tau::wff_historically) || ref_symbol<node>(x, refs::opaque)) g = nullptr;
 		return map_children<node>(x, [&](tref c) { return read(c, g); });
 	}
 
@@ -2002,7 +2009,7 @@ struct trace_bounds : operator_syntax<node> {
 			const auto& t = tau::get(x);
 			if (temporal(x) || is_logical_or_functional_quant<node>(x)
 				|| t.is(tau::op_call) || t.is(tau::capture)) return true;
-			if (const auto* f = ref_symbol<node>(x))
+			if (const auto* f = ref_symbol<node>(x, refs::opaque))
 				return *f != name || !plain_call_args<node>(x);
 			if (!t.is(tau::io_var)) return false;
 			if (t.children_size() != 2 || !t[1].has_child() || is_io_initial<node>(x)

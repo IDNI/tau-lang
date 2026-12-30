@@ -724,13 +724,13 @@ struct linker : function_syntax<node> {
 		return type && tau::get(type).get_string() == "sbf"
 			&& !has_parameter(type);
 	}
-	/// Parenthesizing the name in (a:sbf)(t) gives an adjacent product.
-	/// Parentheses around a constant separate the factors in (<:c>:sbf)(t).
+	/// A parenthesized sbf name touching its argument is parsed as an
+	/// adjacent product. An explicit & never has this mark.
 	static tref applied_element(const tau& c) {
 		if (!c.is(tau::bf_and) || !(c.value.data & adjacent_product)
 			|| !c[0].child_is(tau::variable)) return nullptr;
 		const tref v = c[0].first();
-		return is_sbf(v) && !tau::get(v).child_is(tau::uconst_name) ? v : nullptr;
+		return is_sbf(v) ? v : nullptr;
 	}
 	/// The variable with its type in the typed call @p c, a:sbf(s, t), or nullptr.
 	static tref typed_name(const tau& c) {
@@ -1148,7 +1148,7 @@ struct linker : function_syntax<node> {
 		// a product written like an application of its first factor
 		if (c.is(tau::bf_and) && c.value.data) {
 			if (tref v = applied_element(c))
-				return tau::get(v).child_is(tau::io_var)
+				return !tau::get(v).child_is(tau::var_name)
 					|| takes_arguments(lookup(name_of(v)), v)
 						? applied_at(t, { 1 }, d, z) : t;
 			const dims_t f = applied_term(c);

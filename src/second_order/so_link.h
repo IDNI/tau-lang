@@ -51,9 +51,10 @@
  *
  *   (f)(0), (f | g)(0), f(0)(0)
  *                     a term that is a function, applied to the parenthesis
- *                     right after it. For elements this is the product, and so
- *                     it is for functions of one type, (f)(g). With a space,
- *                     `f (0)` is refused.
+ *                     right after it. A typed sbf name also applies its
+ *                     letters, as in (a:sbf)(x) and (<:c>:sbf)(x). Ordinary
+ *                     factors and two functions of one type form a product.
+ *                     With a space, `f (0)` is refused for a function f.
  *
  * A constant of this type has the same applications. After inference its
  * coefficients are constants, shared by every use of its name. A call

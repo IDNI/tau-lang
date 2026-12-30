@@ -108,6 +108,12 @@ type `bf<sbf>[k->1]`. Inference or the caller of a stored rule can supply
 the type of a call kept as `@adjacent`. For an algebra without letters,
 `element_at` keeps the argument reads and returns the element itself.
 
+The parser marks a parenthesis touching another as a possible application.
+`linker::applied_element` recognizes both `(a:sbf)(x)` and
+`(<:c>:sbf)(x)` by the type on the name. The usual application rule
+puts a trailing complement on the result. A space or an explicit `&`
+keeps the product.
+
 **A constant operator is removed from the text.** Each `<:r>(t)` becomes a constant `<:r(t)>`,
 and one sentence is added: `ex r (r(t1) = <:r(t1)> && r(t2) = <:r(t2)> && ..)`. It is a
 conjunct of the formula of `sat`, `run` and the like, and the premise of that of `valid`.
@@ -163,6 +169,13 @@ the first input. A finite domain supplies columns. Over an infinite
 domain, a guard on a total argument at the same step can restrict it
 to finitely many fixed terms. Both reductions work inside an operand
 because they keep the images available for the rest of the question.
+
+An application of a constant reads exactly the arguments supplied to it,
+even while its type is pending. The temporal checks follow those arguments
+through `@adjacent` and its complemented form. Thus `h(<:c>(0))` has a
+fixed argument and `h(<:c>(i1[t]))` still reads the current input. A
+definition within an argument can hide further reads, so it still blocks
+the same reductions.
 
 For a complete decision `nso_rr_apply_to_run` passes the place of the
 operator laws through expansion to `name_operator_images`. A conjunct

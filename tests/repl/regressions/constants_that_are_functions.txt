@@ -954,3 +954,74 @@ constant_hemi_below_a_definition_with_a_stream_as_argument
 	needs ltlsynt
 	right T
 	> sat J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0. G J(i1[t]:sbf)
+# The zero element gives zero at zero.
+a_parenthesized_sbf_constant_can_take_zero_as_argument
+	right T
+	> sat (<:c>:sbf)(0) = 0
+
+# The three spellings replace x1 by x. A prime after the argument
+# complements the result. A space or an explicit & still gives a product.
+a_parenthesized_sbf_constant_substitutes_only_at_a_touching_argument
+	right T
+	> valid all x:sbf ((<:c>:sbf)(x) = <:c>:sbf(x) && (<:c>:sbf)(x)' = <:c>(x)' && (<:c>:sbf) (x) = (<:c>:sbf) & (x))
+
+# Equal elements agree after substituting any x for their first letter.
+equal_sbf_constants_and_variables_agree_in_all_three_spellings
+	right T
+	> valid all a:sbf all x:sbf (<:c>:sbf = a -> ((<:c>:sbf)(x) = (a:sbf)(x) && <:c>(x) = a(x) && <:c>:sbf(x) = a:sbf(x)))
+
+# The application of one at zero is one. No product with zero is one.
+an_explicit_meet_with_a_parenthesized_sbf_constant_stays_a_meet
+	right text %1: T
+	right text %2: F
+	> sat (<:c>:sbf)(0) = 1. sat (<:c>:sbf) & (0) = 1
+
+# The two sides are the same projection of the same element.
+normalization_agrees_on_both_spellings_of_an_sbf_projection
+	right T
+	> n (<:c>:sbf)(0) = <:c>:sbf(0)
+
+# The two projections determine x1 by expansion in the first letter.
+solve_recovers_one_sbf_element_from_both_spellings
+	right ends
+	right text <:c>(:sbf)? *:= *\{ *x1 *\}
+	> solve (<:c>:sbf)(0) = 0 && <:c>(1) = 1
+
+# The projections force x1' for the run, so each output complements
+# its input, including at the first step.
+a_run_applies_the_same_parenthesized_sbf_constant_at_each_step
+	needs ltlsynt
+	right o1 1 0 1
+	input i1 0 1 0
+	> i1:sbf := in file("i1")
+	> run 3 steps (<:c>:sbf)(0) = 1 && <:c>(1) = 0 && G (o1[t]:sbf = (<:c>:sbf)(i1[t]:sbf))
+	> q
+
+# Take c = x2 and evaluate x2 at one. Both calls at zero give x2,
+# a proper element, and that single hom sends it to one at every step.
+an_inferred_constant_application_is_fixed_under_a_trace_operator
+	right T
+	> sat <:c>:sbf(0) != 1 && (ex h:hom<sbf,bv[1]> always (h(<:c>(0)) = 1 && o1[t]:sbf = 0))
+
+# The complemented projection is x2' for c = x2. Evaluation at
+# x2 = 0 sends it to one. A hom can never send zero to one.
+a_complemented_constant_application_is_also_fixed_over_time
+	right text %1: T
+	right text %2: F
+	> sat <:c>:sbf(0) != 0 && (ex h:hom<sbf,bv[1]> G (h(<:c>(0)') = 1 && o1[t]:sbf = 0))
+	> sat <:c>:sbf(0) = 0 && (ex h:hom<sbf,bv[1]> G (h(<:c>:sbf(0)) = 1 && o1[t]:sbf = 0))
+
+# The input can change. Evaluation at p = 1 works whenever the guard
+# asks for the image of p. With input zero no hom can give one.
+a_guard_can_fix_the_value_of_a_moving_constant_application
+	right text %1: T
+	right text %2: F
+	> sat <:c>:sbf = {x1}:sbf && (ex h:hom<sbf,bv[1]> G (<:c>(i1[t]:sbf) = {p}:sbf -> h(<:c>(i1[t]:sbf)) = 1))
+	> sat <:c>:sbf = {x1}:sbf && (ex h:hom<sbf,bv[1]> G (<:c>(i1[t]:sbf) = 0 -> h(<:c>(i1[t]:sbf)) = 1))
+
+# Keep a nonzero part k. If the input meets it, output a proper nonzero
+# part of the intersection and keep that part, otherwise output zero.
+# One ultrafilter extends the chain. Zero witnesses the extra projection.
+a_fixed_constant_application_allows_one_ultrafilter_for_the_trace
+	right T
+	> sat ex h:hom<sbf,bv[1]> always ((o1[t]:sbf < i1[t]:sbf && h(o1[t]) = h(i1[t]:sbf) || i1[t]:sbf = 0) && <:c>(0) = 0:sbf)
