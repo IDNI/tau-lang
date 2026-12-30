@@ -31,7 +31,6 @@ OP = {"&": operator.and_, "|": operator.or_, "^": operator.xor}
 CMP = {"=": operator.eq, "!=": operator.ne, "<": operator.lt, "<=": operator.le}
 
 
-# Searched apply_fun, power, Tables. They consume the other oracles' types.
 def apply(rows, *args, top=3):
     """Select a corner separately at each bit. First argument is most significant."""
     result = 0
@@ -43,12 +42,10 @@ def apply(rows, *args, top=3):
     return result
 
 
-# Searched consts_of, literal. Need unambiguous partial masks as well as top.
 def bv(x):
     return f"{{{x}}}:bv[2]"
 
 
-# Searched atoms_of, column, Tables. Here the result is a list of total maps.
 def maps(kind, n, m):
     """P(n) -> P(m). In hom each target atom has exactly one source.
     On sbf[k] only 0 and 1 are scalars, so gh = hom and lh = hemi there.
@@ -66,8 +63,6 @@ def maps(kind, n, m):
                                     if x & (1 << j)), 0) for x in range(1 << n))
 
 
-# Searched case, emit_case, verdict_case. Need a standalone regression block
-# with several typed lines, checks on several outputs and optional input files.
 def case(group, why, right, *commands, inputs=()):
     if isinstance(right, bool):
         right = "T" if right else "F"
@@ -78,7 +73,6 @@ def case(group, why, right, *commands, inputs=()):
     groups[group].setdefault((commands, inputs), (checks[0], why, lines))
 
 
-# Searched write_group, random_cases and render. They target generated CMake.
 def write(seed):
     counts = Counter()
     blocks = []
@@ -105,8 +99,6 @@ def write(seed):
     print(header)
 
 
-# Searched matrix_general, Terms and shapes. Need the same word interpreted
-# with both corner tables and maps on atoms, including complemented calls.
 def word(steps, x, f, g):
     """Use strings for rendering and tables indexed by the whole word for evaluation."""
     y = x
@@ -121,7 +113,6 @@ def word(steps, x, f, g):
     return y
 
 
-# Searched g_prefix.build, g_calls.build. Neither mixes unary maps and functions.
 def compositions():
     functions = list(maps("bf", 2, 2))
     for kind in ("bf", *KINDS):
@@ -171,8 +162,6 @@ def compositions():
              f"(all x:Mask {left} = ({name} {op} g)(x)))")
 
 
-# Searched g_transformations.Sentence, Bounded. Use pairs of actual output
-# columns to iterate a transformation and to feed it to a second function.
 def tuples():
     tables = list(product(BIT, repeat=4))
     for k in range(56):
@@ -213,8 +202,6 @@ def tuples():
              f"f({bv(x)}) = ({bv(p)}, {bv(q)}) && g(f({bv(y)})) {rel} {bv(want)})")
 
 
-# Searched FunT, Pow, g_ladder.build. Here both coefficients of the
-# higher-order function are themselves whole unary tables.
 def higher():
     for width in (1, 2):
         top = (1 << width) - 1
@@ -244,8 +231,6 @@ def higher():
                  f"{lhs} = (g({arg}) {op} {final})")
 
 
-# Searched _check_functional_quantifiers, g_functional.build. Fold both
-# ranges explicitly, including the cases where the inner binder hides a name.
 def folds():
     functions = list(product(WORD, repeat=2))
     for first, second, op, connect, b in product(("fex", "fall"), ("fex", "fall"), OP, OP, BIT):
@@ -276,8 +261,6 @@ def folds():
              f"({binder} f:bf<bv[2]>[1->1] (f(x) {op} f({bv(c)}))) = f({bv(c)})))")
 
 
-# Searched split, AtomlessEval. Need supports of corner pairs inside each
-# half of one fixed cut, including the restricted diagonal for sbf[1].
 def supports(crisp):
     # Bits 0..3 name the (f(0),f(1)) patterns outside P, 4..7 inside.
     # An arbitrary nonempty subset may occur on either side, since either
@@ -289,8 +272,6 @@ def supports(crisp):
         yield top, top & 0xf0, (top & 0xcc, top & 0xaa)
 
 
-# Searched g_types.build, _game_atomless. Use one fixed cut for qint and
-# sbf alike. No finite approximation to the range of an element quantifier.
 def cells():
     for base, cut, typ in (("sbf", "{p}:sbf", "bf<sbf>[1->1]"),
                            ("sbf", "{p}:sbf", "sbf[1]"),
@@ -361,8 +342,6 @@ def cells():
                  CMP[rel](mask, arg[c]), f"valid ({quant} z:sbf (z({a}) {op} z({b})')) {rel} {c}")
 
 
-# Searched mixed, constant, by_values. Here entire maps on a four-element
-# subalgebra suffice, in both directions, including paired algebras.
 def bridges():
     # 1 and 2 below denote complementary pieces in each algebra. For a
     # source cut every map extends: pick one ultrafilter on each piece,
@@ -401,8 +380,6 @@ def bridges():
                      f"(f({b}) = 1 && (all x:bv[{m}] f(h(x)) = h(x {op} {a}:bv[{m}])))")
 
 
-# Searched written, functions, points. The very same masks act as sets of
-# truth assignments in substitutions and as incidence matrices in relations.
 def written():
     unary = ("0:sbf", "{x1'}:sbf", "{x1}:sbf", "1:sbf")
     binary = {"{x1}:sbf": 12, "{x2}:sbf": 10, "{x1 & x2}:sbf": 8,
@@ -470,8 +447,6 @@ def written():
              f"valid {q} f:bf<bv[2]>[1->1] f(Gate({bv(x)})) {rel} Gate(f({bv(y)}))")
 
 
-# Searched g_calls.build, call, g_types.build. Evaluate the requested
-# recurrence index directly, carrying the same table through each call.
 def definitions():
     for k, op, a, b in product((1, 2, 3), OP, BIT, BIT):
         count = 0
@@ -546,8 +521,6 @@ def definitions():
          f"sat f:{BF}(0) = f(0)")
 
 
-# Searched constant_depth.witnesses, over_tau. Intersections must share
-# one inner witness while a symbol outside the braces can vary independently.
 def depths():
     for base, cut in (("sbf", "{p}:sbf"), ("qint", "{[0,2)}:qint")):
         for op, b, neg, cmd in product(OP, BIT, BIT, ("sat", "valid")):
@@ -593,9 +566,6 @@ def depths():
              f"sat walk[{k}]({a}) = {b} && <:c>:{BF}({b}) = {c}")
 
 
-# Searched g_solve.build, check_witness and free_text. solve has no history
-# entry. Only request witnesses with one forced unary truth table. Match the
-# whole RHS so the identity cannot pass for its complement, or vice versa.
 def answers():
     for x, a in ROWS:
         for mode, base in enumerate(("bv[1]", "sbf", "qint")):
@@ -636,8 +606,6 @@ def answers():
              count > 0, f"{command} {formula}", "sat %1")
 
 
-# Searched game_oracle.zielonka, steps, some_trace. These games have an
-# exact finite horizon. No automaton, fairness approximation or search bound.
 def game(command, traces, ni, no):
     """Leaves in chronological product order, with the output varying fastest.
     Fold siblings only after later steps have been decided. A single output
@@ -650,8 +618,6 @@ def game(command, traces, ni, no):
     return wins[0]
 
 
-# Searched r_step0, verdict_case, run_case. Both players can supply a
-# function at a written step. The output must sometimes predict an input.
 def positions():
     plays = list(product(product(ROWS, ROWS), repeat=3))
     for k in range(54):
@@ -667,8 +633,6 @@ def positions():
              f"o1[{a}]{typ}({z}) = i1[{a}]:{BF}({x})")
 
 
-# Searched trace_sat, temporal_oracle.gen_specs. Here time guards make
-# three steps exhaustive even for U and S. No assumption about a fourth.
 def windows():
     plays = list(product(product(BIT, ROWS), repeat=3))
     for mode in ("G", "F", "U", "S"):
@@ -715,8 +679,6 @@ def windows():
              f"({mode[0]} {mode[1]} (o1[t]({arg}) = {value}))")
 
 
-# Searched constant_depth.corpus and operators_oracle.constant. The choice
-# goes outside the game, at a leaf, or inside each step of that leaf.
 def scopes():
     plays = list(product(ROWS, repeat=2))  # each round is (input bit, output bit)
     for kind in ("bf", *KINDS):
@@ -784,8 +746,6 @@ def scopes():
                  f"G (o1[t]:{base} = f(i1[t]:{base}) && o1[t]:{base} = (i1[t]:{base} {op} {cut})))")
 
 
-# Searched missing, refusal_case, step0_parts. Quantify truth choices on
-# each complete trace before deciding anything about strategies.
 def missing():
     for k, arg, bit in product((1, 2), BIT, BIT):
         atom = f"o1[t-{k}]:{BF}({arg}) = {bit}"
@@ -829,8 +789,6 @@ def missing():
                  "sat " + formula)
 
 
-# Searched run_case, played. The checker already understands o1.b0 and
-# o1.b1. Supply it with unique values for each step, including after revision.
 def runs():
     for op, swap, flip in product(OP, BIT, BIT):
         data = rng.sample([0, 0, 1, 1], 4)
@@ -875,10 +833,6 @@ def runs():
              inputs=("i1 " + " ".join(map(str, data)),))
 
 
-# Searched seed, corpus, witnesses. These records concern this independent
-# derivation and the hand-in boundary, not the result of a Tau invocation.
-# Maximum per verdict. Keep complete sets of closely related scope,
-# history, missing-read and execution questions together.
 quotas = {
     **{"words_" + k: 8 for k in ("bf", *KINDS)},
     "pointwise": 7, "compound": 7, "tuple_square": 8, "tuple_feed": 8, "higher": 10,
