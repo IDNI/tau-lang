@@ -627,6 +627,7 @@ result<std::optional<self_check_finding>> ltl_self_check_finding(tref fm,
 	using namespace self_check_detail;
 	result<std::optional<self_check_finding>> r;
 	const self_check_scope checking;
+	const no_mealy_view as_run_plays;
 	const htref keep_fm = tau::geth(fm);
 	// What `run` reads: a spec, a formula, a term of type tau or a set of
 	// programs. A parsed spec comes as `start`, which holds the spec.

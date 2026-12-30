@@ -253,14 +253,20 @@ inline size_t ltl_max_observations_param = 0;
 
 /// The bounds of the Mealy view of a data-game strategy
 /// (`code_strategy::build_mealy`): a machine to show or to write out, with one
-/// move for each case. A run chooses among the moves of the strategy, so it
-/// makes no view (@ref no_mealy_view). The view of a program
+/// move for each case. A run chooses among the moves of the strategy, so the
+/// command `run` makes no view (@ref no_mealy_view). The view of a program
 /// (`tau gen` / `tau compile`) has no such bound: it ends only at the room of
 /// the node table and the limits of the command.
 /// Not an option.
 inline size_t data_game_mealy_states = 4096;
 /// @copydoc data_game_mealy_states
 inline size_t data_game_mealy_edges = size_t{1} << 16;
+
+/// While it lives, a strategy that is no program's gets no Mealy view, and where
+/// every step is played for itself no table of its moves is made.
+struct no_mealy_view {
+	const scoped_value<size_t> on{ data_game_mealy_states, 0 };
+};
 
 /**
  * @brief Retired: the options `--ltl-mealy-max-states` and
@@ -386,16 +392,6 @@ inline bool counter_strategy_asked() {
 inline bool ltlsynt_outputs_asked() {
 	return strategy_export_asked() || counter_strategy_asked();
 }
-
-/// While it lives, a strategy that is no program's gets no Mealy view, and where
-/// every step is played for itself no table of its moves is made. The interpreter
-/// has it wherever it makes a program to play, so a run gives the same values
-/// at the prompt, from a file and in the library. A strategy or a
-/// counter-strategy asked for beside the verdict keeps the view.
-struct no_mealy_view {
-	const scoped_value<size_t> on{ data_game_mealy_states,
-		ltlsynt_outputs_asked() ? data_game_mealy_states : 0 };
-};
 
 /// `ltl-simplification`: the level of `ltlsynt --simplify=`. Empty keeps
 /// the default of ltlsynt.

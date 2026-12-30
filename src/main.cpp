@@ -319,6 +319,9 @@ int run_tau_spec(string spec_file) {
 			std::cerr << "Spec file is empty: " << spec_file << "\n";
 		return run.finish(0);
 	}
+	// Like REPL run, the file plays the moves of the strategy.
+	std::optional<no_mealy_view> moves_only;
+	if (!ltlsynt_outputs_asked()) moves_only.emplace();
 	// The setup of the run is the command that reads the spec: the reading
 	// counts in its time, and a reading the time limit stopped answers that
 	// limit.
