@@ -1084,10 +1084,10 @@ struct printer : tau_parser_nonterminals {
 			if (!width) return 0;
 			inputs[i] = { *width, is_signed(t) };
 		}
-		f.free_operands = true;
 		// An order needs both sides of one family.
 		if (op == arithmetic_op::c_max && inputs[0].is_signed != inputs[1].is_signed)
 			return 0;
+		f.free_operands = true;
 		const auto result = exact_width(op, inputs[0],
 			shift ? inputs[0] : inputs[1], *count).result;
 		if (result.is_signed == is_signed(ty) && result.width <= 0xffff)
