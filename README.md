@@ -3375,12 +3375,12 @@ expansion: `fex x f` becomes `f[x:=0] | f[x:=1]` and `fall x f` becomes
 `f[x:=0] & f[x:=1]`, innermost first. So it does over a call of a function that has
 no definition, `fex x h:bf<sbf>[1->1](x)` is `h(0) | h(1)`, where the call is
 read by the values of the function (see
-[Functions and predicates](#functions-and-predicates)). For a join or meet
+[Functions and predicates](#functions-and-predicates)). The commands `dnf`,
+`cnf` and `mnf` do so too, or report a type error. For a join or meet
 over functions see [`ex` and `all` beside `fex` and `fall`](#ex-and-all-beside-fex-and-fall).
 A body with arithmetic, a cast,
 `min`/`max`, a call that holds `x` over a type with arithmetic, or a quantifier that
-remains keeps the functional quantifier as an atomic term, and the
-commands `dnf`, `cnf` and `mnf` keep it over every call that holds `x`. Over
+remains keeps the functional quantifier as an atomic term. Over
 bitvectors the solver decides such a term bit
 by bit: bit `i` of `fex x f` is 1 when some value of `x` makes bit `i` of `f` 1,
 and bit `i` of `fall x f` is 1 when every value does. So `(fex x (x + y:bv[4])) = 0`
@@ -5412,7 +5412,7 @@ number of arguments still makes the call an error.
 A function given its own type, as in
 `g:bf<sbf>[1->1](b)`, is already a variable.
 
-For `normalize` and `qelim`, a call without a type or definition initially
+For `normalize`, `qelim` and `mnf`, a call without a type or definition initially
 stands for one letter. If a quantifier would remain over an argument,
 Tau tries again with the
 name as a free Boolean function. All its calls must agree on one number

@@ -14,6 +14,7 @@ give it a different meaning.
 - `run` has no program for some satisfiable specifications, although README says that each can be run. `run 2 steps all x:sbf F (o1[t]:sbf = x)` ends with `not executable: it is realizable`.
 - An update can use a step that the run no longer keeps while a running rule still holds that sample, although README says that such an update is refused (`push_union_reads_a_sample_still_needed_by_the_run` in [updates.txt](tests/repl/regressions/updates.txt)).
 - `solve --<type>` does not give its type to a constant: `solve --bv[8] (x > {3})` is refused. Write `{3}:bv[8]`.
+- `dnf` and `cnf` keep a functional quantifier over a call without a definition, as in `dnf fex x:sbf h(x)`. They should write `h(0) | h(1)`, as `mnf` does.
 - `mnf` returns a disjunctive normal form that is made shorter and not the minterms: `mnf a & b | a' & c | b & c` gives `ab|a'c`.
 - Some stream names that README leaves to the user are refused: `o__ltl_alive`, `o__code<n>`, `o__class`, `o__bit<n>` and `i__written<n>`.
 - A constant operator to functions is refused when its argument may have no value, as in `sat <:r>:hemi<bv[2],bf<bv[2]>[1->1]>({2}:bv[2] / <:d>:bv[2]) = 0` under `overflow off`, and an operator is refused when its result is a function with functions as values, as in `sat ex h:hemi<sbf,bf<bf<sbf>[1->1]>[1->1]> h(0) = 0`. Both should give T.
