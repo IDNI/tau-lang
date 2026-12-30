@@ -10148,11 +10148,10 @@ htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) con
 	// together with the new rule. The normalizer may have combined or
 	// split their clauses, so verify their joint specialization.
 	auto partial = [&](const rules_given_way& g) {
-		tref where = g.where;
-		auto splits = [&where] {
+		auto splits = [](tref where) {
 			return !tau::get(where).equals_T() && !tau::get(where).equals_F()
 				&& !reads_hidden<node>(where); };
-		if (g.rules.empty() || (where && !splits())) return;
+		if (g.rules.empty() || (g.where && !splits(g.where))) return;
 		auto relevant = [&](tref c) {
 			if (!tau::get(c).child_is(tau::wff_always)) return false;
 			const auto outs = pwr_step_outputs<node>(tau::trim2(c));
@@ -10173,18 +10172,23 @@ htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) con
 			now.push_back(tau::trim2(c));
 		}
 		if (added.empty() || now.empty()) return;
+		// Asked of the rules as written, the condition names their constants, too. With the
+		// chosen values in it the text would be wrong for any other value.
+		const tref by = build_wff_and<node>(added);
+		auto found = rules_given_way_to<node>(original, by, (int_t)time_point);
+		if (!found.has_value()) return;
+		tref where = found.value().where;
 		if (!where) {
 			// Beside arithmetic the condition of the whole part is not
-			// asked (rules_given_way_to). These few rules can still give it.
-			const tref rules = read_chosen_constants<node>(original, chosen);
-			const auto ruled = revise_rule_by_rule<node>(rules,
-				build_wff_and<node>(added), (int_t)time_point, rules);
+			// asked. These few rules can still give it.
+			const auto ruled = revise_rule_by_rule<node>(original, by,
+				(int_t)time_point, original);
 			if (!ruled.has_value() || !ruled.value().body) return;
 			where = tau::_F();
 			for (const rules_given_way& x : ruled.value().given)
 				where = build_wff_or<node>(where, x.where);
-			if (!splits()) return;
 		}
+		if (!splits(where)) return;
 		added.push_back(tau::build_wff_or(where, original));
 		const tref written = with_played_values(build_wff_and<node>(added), true);
 		const tref specialized = read_chosen_constants<node>(written, chosen);

@@ -779,7 +779,8 @@ in the running formula is at depth zero.
 If a rule gives way only under a condition, its text in `this` keeps
 the old symbols where it survives. For example, when a new rule sets
 o1 to zero where i1 is one, the old rule `o1 = <:c>` survives as
-`i1 = 1 || o1 = <:c>`. The new rule also holds. Before using these
+`i1 = 1 && <:c> != 0 || o1 = <:c>`. The new rule also holds. The condition
+has the symbol, too, since `this` speaks of each value of c. Before using these
 words, `quoted_after` checks that substituting the chosen constants
 gives the rule installed by revision.
 

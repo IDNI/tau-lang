@@ -513,6 +513,21 @@ this_keeps_a_constant_in_a_rule_of_a_number_that_gives_way_in_part
 	> F
 	> F
 
+# Where the rule gives way hangs on c, too: at c = 2 it does for i2 != 2, and not for i2 != 1.
+this_says_for_each_value_of_a_constant_where_its_rule_gives_way
+	needs ltlsynt
+	input i1 0 1 1
+	input i2 0 1 2
+	right o1 1 1 2
+	right o5 x 1 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[2] := in file("i2")
+	> run 3 steps o1[0]:bv[2] = { 1 }:bv[2] && G (o1[t]:bv[2] = <:c>:bv[2] && u[t] = i0[t]) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { <:c>:bv[2] = { 2 }:bv[2] }:tau != 0))
+	> { G (i1[t]:bv[1] = 1 -> o1[t]:bv[2] = i2[t]:bv[2]) }:tau
+	> F
+	> F
+
 # The c of the update is the c of the run once the update holds. Both rules
 # are read at 1, and in this[t] both have the one symbol: o1 and o2 can be 0
 # together, and not o1 alone.
