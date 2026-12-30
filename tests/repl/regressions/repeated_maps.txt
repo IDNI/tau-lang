@@ -1,0 +1,116 @@
+# A rule that only calls itself one step below, at other arguments, repeats one map of
+# them. N steps are then N times this map, and the powers of two of it make about
+# 2 log2(N) of them. The wanted answers are worked out by counting, not by a program.
+
+# The places move in cycles of 2 and 3, so 7 steps are one.
+places_that_move_in_two_cycles
+	right T
+	> r[0](x1:sbf, x2:sbf, x3:sbf, x4:sbf, x5:sbf):sbf := x1 | x3
+	> r[n](x1, x2, x3, x4, x5) := r[n-1](x2, x1, x4, x5, x3)
+	> valid all x1, x2, x3, x4, x5:sbf r[7](x1, x2, x3, x4, x5) = (x2 | x4)
+
+# Cycles of 2, 3, 5, 7, 11 and 13 come back together after 30030 steps.
+places_that_move_in_six_cycles
+	right T
+	flags --time-limit 5
+	> r[0](x1:sbf, x2:sbf, x3:sbf, x4:sbf, x5:sbf, x6:sbf, x7:sbf, x8:sbf, x9:sbf, x10:sbf, x11:sbf, x12:sbf, x13:sbf, x14:sbf, x15:sbf, x16:sbf, x17:sbf, x18:sbf, x19:sbf, x20:sbf, x21:sbf, x22:sbf, x23:sbf, x24:sbf, x25:sbf, x26:sbf, x27:sbf, x28:sbf, x29:sbf, x30:sbf, x31:sbf, x32:sbf, x33:sbf, x34:sbf, x35:sbf, x36:sbf, x37:sbf, x38:sbf, x39:sbf, x40:sbf, x41:sbf):sbf := x1 | x3 | x6 | x11 | x18 | x29
+	> r[n](x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31, x32, x33, x34, x35, x36, x37, x38, x39, x40, x41) := r[n-1](x2, x1, x4, x5, x3, x7, x8, x9, x10, x6, x12, x13, x14, x15, x16, x17, x11, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x18, x30, x31, x32, x33, x34, x35, x36, x37, x38, x39, x40, x41, x29)
+	> valid all x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31, x32, x33, x34, x35, x36, x37, x38, x39, x40, x41:sbf r[30031](x1, x2, x3, x4, x5, x6, x7, x8, x9, x10, x11, x12, x13, x14, x15, x16, x17, x18, x19, x20, x21, x22, x23, x24, x25, x26, x27, x28, x29, x30, x31, x32, x33, x34, x35, x36, x37, x38, x39, x40, x41) = (x2 | x4 | x7 | x12 | x19 | x30)
+
+# 60000 steps add 60000, and 5536 is what is left to 65536.
+a_counter_of_sixty_thousand_steps
+	right T
+	flags --time-limit 5
+	> c[0](x:bv[16]) := x = 0
+	> c[n](x:bv[16]) := c[n-1](x + {1})
+	> valid all x:bv[16] (c[60000](x) <-> x = {5536})
+
+# 3 to the power 10000 is 833 in 16 bits.
+a_product_of_ten_thousand_factors
+	right T
+	flags --time-limit 5
+	> d[0](x:bv[16]):bv[16] := x
+	> d[n](x) := d[n-1](x * {3})
+	> valid all x:bv[16] d[10000](x) = {833} * x
+
+# The hundred thousandth Fibonacci number is 19067 in 16 bits.
+two_places_that_give_their_sum
+	right T
+	flags --time-limit 5
+	> f[0](x:bv[16], y:bv[16]):bv[16] := x
+	> f[n](x, y) := f[n-1](y, x + y)
+	> valid f[100000]({0}, {1}) = {19067}
+
+# 2 to the power 20 is 0 in 16 bits, but the read at step 0 stays one that is missing.
+a_read_that_the_steps_multiply_by_zero_is_still_missing
+	right refused
+	right text o1\[t-1\]:bv\[16\] at step 0 is a read before step 0
+	> d[0](x:bv[16]):bv[16] := x
+	> d[n](x) := d[n-1](x * {2})
+	> sat G d[20](o1[t-1]:bv[16]) = 0
+
+# A place that is squared 100 times: {3} to the power 2^100 is 1 in 16 bits.
+a_place_that_is_squared_at_every_step
+	right T
+	flags --time-limit 5
+	> s[0](x:bv[16]):bv[16] := x
+	> s[n](x) := s[n-1](x * x)
+	> valid s[100]({3}) = {1}
+
+# After two steps both places hold x & y.
+two_places_that_give_their_meet
+	right T
+	> f[0](x:sbf, y:sbf):sbf := x
+	> f[n](x, y) := f[n-1](y, x & y)
+	> valid all x, y:sbf f[20](x, y) = (x & y)
+
+# The steps end at 5, which has a rule of its own: 995 of them, and x + 995 is 1.
+a_number_between_with_a_rule_of_its_own
+	right T
+	> c[0](x:bv[16]) := x = 0
+	> c[5](x:bv[16]) := x = {1}
+	> c[n](x:bv[16]) := c[n-1](x + {1})
+	> valid all x:bv[16] (c[1000](x) <-> x = {64542})
+
+a_number_below_the_rule_between
+	right T
+	> c[0](x:bv[16]) := x = 0
+	> c[5](x:bv[16]) := x = {1}
+	> c[n](x:bv[16]) := c[n-1](x + {1})
+	> valid all x:bv[16] (c[4](x) <-> x = {65532})
+
+# Two steps at once: an odd number ends at the rule for 1, after 500 times the map.
+a_rule_two_steps_below_at_an_odd_number
+	right T
+	> e[0](x:bv[16]) := x = 0
+	> e[1](x:bv[16]) := x = {7}
+	> e[n](x:bv[16]) := e[n-2](x + {3})
+	> valid all x:bv[16] (e[1001](x) <-> x = {64043})
+
+a_rule_two_steps_below_at_an_even_number
+	right T
+	> e[0](x:bv[16]) := x = 0
+	> e[1](x:bv[16]) := x = {7}
+	> e[n](x:bv[16]) := e[n-2](x + {3})
+	> valid all x:bv[16] (e[1000](x) <-> x = {64036})
+
+# What stands beside the call is asked at every step: x is 3 at the fourth.
+a_condition_beside_the_call_is_asked_at_every_step
+	right F
+	> k[0](x:bv[16]) := T
+	> k[n](x:bv[16]) := x != {3} && k[n-1](x + {1})
+	> n k[10]({0})
+
+a_condition_beside_the_call_is_not_asked_at_the_last_step
+	right T
+	> k[0](x:bv[16]) := T
+	> k[n](x:bv[16]) := x != {3} && k[n-1](x + {1})
+	> n k[3]({0})
+
+# The other rule takes the call at the fourth step, where the places are equal.
+a_second_rule_for_equal_places_takes_its_step
+	right F
+	> h[0](x:bv[16], y:bv[16]) := T
+	> h[n](x:bv[16], x) := F
+	> h[n](x:bv[16], y:bv[16]) := h[n-1](x + {1}, y)
+	> n h[40]({0}, {3})
