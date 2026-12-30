@@ -7,6 +7,7 @@
 
 #include "fixpoint_reduction.h"
 #include "heuristics/normalize_arith.h"
+#include "independent_parts.h"
 #include "partition_refinement.h"
 #include "union_find.h"
 #include "value_parameters.h"
@@ -1319,7 +1320,8 @@ struct code_window {
 	// the order of the streams: `i2 = 1 -> o2 = o1`, `i3 = 1 -> o3 = o2`, ... then
 	// takes a few nodes for each rule. With the inputs, each a group of its own,
 	// behind all outputs a region remembers which outputs are equal, 2^n nodes.
-	void layout(bool one_row = false) {
+	using stream_rank = std::pair<size_t, size_t>;
+	void layout(bool one_row = false, const std::vector<stream_rank>& rank = {}) {
 		slot_of.clear();
 		// Collect each group by its first stream. A bound word needs the
 		// rows of its own group even when all its streams have one bit.
@@ -1353,8 +1355,10 @@ struct code_window {
 			groups[g].members.push_back(s);
 		}
 		for (size_t g = 0; g < groups.size(); ++g) {
-			const auto& members = groups[g].members;
+			auto& members = groups[g].members;
 			if (members.empty()) continue;
+			if (!rank.empty() && groups[g].bits == 1)
+				std::ranges::stable_sort(members, {}, [&](size_t s) { return rank[s]; });
 			const size_t bits = groups[g].bits;
 			const size_t chains = std::max<size_t>(1, apart[g]);
 			auto place = [&](const bit_row& x) {
@@ -8440,6 +8444,85 @@ struct data_game_search {
 	}
 };
 
+// Keep a quantified relation one proposition until its step is played.
+// In the game the same proposition, wherever an edge reads it, is the
+// conjunction (or disjunction) of its rows. In particular no diagram
+// first has to represent a lookup with every data bit before the address.
+template <NodeType node>
+struct step_relations {
+	using tau = tree<node>;
+	using corners = independent_parts_detail::corner_parts<node>;
+	subtree_map<node, tref> changes;
+	std::vector<corners> relations;
+	game_atoms separated;
+
+	// A label can stand on many edges. Reuse its new spelling there
+	// and when it occurs inside another label.
+	tref label(tref f) {
+		if (auto it = changes.find(f); it != changes.end()) return it->second;
+		const use_hooks_guard<node> keep(false);
+		const tref out = rewriter::replace<node>(f, changes);
+		changes.emplace(f, out);
+		return out;
+	}
+
+	const game_atoms& read(const game_atoms& atoms) {
+		for (const auto& [atom, _] : atoms) {
+			if (is_aba_comparison<node>(atom)) continue;
+			for (tref q : tau::get(atom).select_top(is_child_quantifier<node>)) {
+				if (changes.contains(q)) continue;
+				corners parts;
+				const tref f = independent_parts_detail::parts_reader<node>::at_step(q, parts);
+				// Keep every read (including its delay), and only
+				// distribute a relation with a private read per row.
+				if (parts.rows.empty() || get_free_vars<node>(q) != get_free_vars<node>(f)
+					|| !std::ranges::all_of(parts.rows, [&](tref part) {
+						return std::ranges::any_of(get_free_vars<node>(part),
+							[&](tref x) { return parts.uses.at(x) == 1; });
+					})) continue;
+				changes.emplace(q, f);
+				relations.push_back(std::move(parts));
+			}
+		}
+		if (changes.empty()) return atoms;
+		for (const auto& [a, name] : atoms)
+			separated.emplace_back(label(a), name);
+		return separated;
+	}
+
+	// In each connected set of relations, read bits common to different
+	// rows (address, enable, payload) first. Then keep the private bits
+	// of each row together across steps. Independent relations must not
+	// have to remember one another's inputs.
+	void order(code_window& w) const {
+		if (relations.empty() || !std::ranges::all_of(w.streams,
+			[](const auto& s) { return s.width == 1; })) return;
+		const size_t n = w.streams.size();
+		index_groups component(n), groups(n);
+		std::vector<bool> common(n);
+		for (const auto& relation : relations) {
+			size_t head = SIZE_MAX;
+			for (tref part : relation.rows) {
+				size_t first = SIZE_MAX;
+				for (tref v : get_free_vars<node>(part)) {
+					if (!tau::get(v).child_is(tau::io_var)) continue;
+					const size_t s = w.stream_of<node>(v);
+					if (head == SIZE_MAX) head = s;
+					else component.join(s, head);
+					if (relation.uses.at(v) > 1) common[s] = true;
+					else if (first == SIZE_MAX) first = s;
+					else groups.join(s, first);
+				}
+			}
+		}
+		const auto set = component.numbers(), row = groups.numbers();
+		std::vector<code_window::stream_rank> rank(n);
+		for (size_t s = 0; s < n; ++s)
+			rank[s] = { set[s], common[s] ? 0 : row[s] + 1 };
+		if (!std::ranges::is_sorted(rank)) w.layout(true, rank);
+	}
+};
+
 // With codes_only, even a declined window has to be tried without
 // route bounds. A caller with another route can defer that retry by
 // clearing codes_again: for a game that has turns it gets the first one of the
@@ -8451,7 +8534,7 @@ struct data_game_search {
 template <NodeType node>
 result<data_game_verdict> solve_data_game(
 	const std::string& skeleton,
-	const game_atoms& atoms,
+	const game_atoms& given,
 	const std::vector<std::string>& input_props,
 	const std::vector<std::string>& output_props, bool formulas,
 	std::shared_ptr<data_game_strategy<node>>* strategy = nullptr,
@@ -8477,7 +8560,7 @@ result<data_game_verdict> solve_data_game(
 	// t or so many back: the pipeline reads a fixed step through a stream of
 	// its own before the game (the step counter and its latches, the holds
 	// of hold_fixed_steps_beside_relative).
-	for (auto& [atom, _] : atoms)
+	for (auto& [atom, _] : given)
 		for (tref var : tau::get(atom).select_top(is_child<node, tau::io_var>))
 			if (is_io_initial<node>(var) || get_io_var_shift<node>(var) < 0
 				|| io_var_direction<node>(tau::trim(var)) == 0)
@@ -8487,6 +8570,8 @@ result<data_game_verdict> solve_data_game(
 						"neither an input nor an output",
 						{{label::value, truncate_for_message(
 							tau::get(atom).to_str())}});
+	step_relations<node> relations;
+	const auto& atoms = relations.read(given);
 	// Reports of the deciders this call tries; a caller that decides demotes
 	// the rest to warnings.
 	report drops;
@@ -8500,7 +8585,12 @@ result<data_game_verdict> solve_data_game(
 		with_start.emplace_back(start->matches, "");
 	}
 	const auto& comparisons = start ? with_start : atoms;
-	auto window = make_code_window<node>(comparisons, drops, true, !codes_only);
+	auto window_for = [&](bool preferred) {
+		auto w = make_code_window<node>(comparisons, drops, preferred, !codes_only);
+		if (w) relations.order(*w);
+		return w;
+	};
+	auto window = window_for(true);
 	// A constant named in the table has one code for the entire game.
 	// A carried constant, however, can coincide with 0 or another point
 	// at just one move. Prefer the strategy that keeps those comparisons
@@ -8525,7 +8615,7 @@ result<data_game_verdict> solve_data_game(
 	}
 	const bool has_first_window = window.has_value();
 	auto widen = [&] {
-		window = make_code_window<node>(comparisons, drops, false, !codes_only);
+		window = window_for(false);
 	};
 	if (!has_first_window && codes_only) widen();
 	if (!window && !formulas) {
@@ -8547,11 +8637,17 @@ result<data_game_verdict> solve_data_game(
 		return r.with_error(code::internal_error,
 			"no ltlsynt game construction was tried for the data game");
 	}
-	if (start) {
-		if (direct) made = *direct;
-		made.start = &*start;
+	// The ltlsynt arena was built from the separated atoms above.
+	// An arena supplied by the caller already has its edge labels.
+	if (direct && (start || !relations.changes.empty())) {
+		made = *direct;
+		if (!relations.changes.empty())
+			for (auto& v : made.v) for (auto& e : v.edges)
+				e.label = relations.label(e.label);
+		direct = &made;
 	}
-	const auto& arena = direct && !start ? *direct : made;
+	if (start) made.start = &*start;
+	const auto& arena = direct ? *direct : made;
 	LOG_DEBUG << "Data game arena built from "
 		<< (direct ? "the formula" : "the ltlsynt game") << ": "
 		<< arena.v.size() << " vertices, solved over "

@@ -135,6 +135,45 @@ bool holds_from(const strings& values, size_t from, const char* value) {
 
 TEST_SUITE("fixpoint route: verdicts") {
 
+	TEST_CASE_FIXTURE(own_session, "a step reads the common bit before the eight rows it changes") {
+		// Copy the previous word or complement it, as the input says.
+		// The address is local to the comparison. No move chooses it.
+		std::shared_ptr<data_game_strategy<node_t>> strategy;
+		REQUIRE(strategy_of("G ([t > 0] -> (all a:bv[1] all b:bv[1] all c:bv[1] "
+			"o1[t]:bf<bv[1]>[3->1](a,b,c) = "
+			"(o1[t-1]:bf<bv[1]>[3->1](a,b,c) ^ i1[t]:bv[1]))).",
+			strategy) == fixpoint_verdict::realizable);
+		const auto* codes = dynamic_cast<const code_strategy<node_t>*>(strategy.get());
+		REQUIRE(codes != nullptr);
+		const auto& w = codes->w;
+		CHECK(w.bound.empty());
+		const auto input = w.var(w.index.at("i1"), 0, 0);
+		size_t rows = 0;
+		for (const auto& [name, s] : w.index) if (name.starts_with("o1.b")) {
+			++rows;
+			CHECK(input < w.var(s, 0, 0));
+		}
+		CHECK(rows == 8);
+	}
+
+	TEST_CASE_FIXTURE(own_session, "an archive is forced at the first required step in every row") {
+		// Over sbf the entries cannot be enumerated. The universal
+		// equation at step 3 alone determines the entire witness.
+		const tref fm = prepared("ex f:bf<sbf>[3->1] "
+			"(G ([t >= 3] -> f = o1[t]:bf<sbf>[3->1])).");
+		auto b = temporal_binders<node_t>::prepare(fm, true);
+		REQUIRE(b.has_value());
+		CHECK_FALSE(b.value().remaining);
+		CHECK_FALSE(b.value().finite);
+		size_t recorded = 0;
+		for (tref v : get_free_vars<node_t>(b.value().fm))
+			if (is_child<node_t, tau::io_var>(v) && is_io_initial<node_t>(v)) {
+				CHECK(get_io_time_point<node_t>(v) == 3);
+				++recorded;
+			}
+		CHECK(recorded == 8);
+	}
+
 	TEST_CASE_FIXTURE(own_session, "whole sets compared for equality have one code each") {
 		const tref fm = prepared("G (o1[t]:sbf = i1[t]:sbf && o1[t] != {a}:sbf"
 			" && o1[t] != {b}:sbf && o1[t] != {c}:sbf && o1[t] != {d}:sbf"

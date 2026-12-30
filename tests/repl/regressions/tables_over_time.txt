@@ -1,3 +1,44 @@
+# In the write-mask game of tables.py (fill_depth), flipping two address
+# bits by the same input still permutes all eight singleton masks. After
+# either signal the controller can write the next missing key.
+eight_rows_can_fill_when_one_signal_flips_two_address_bits
+	right T
+	> stock : bf<bv[1]>[3->1] := out console
+	> realizable stock[0] = 0 && (G ([t > 0] -> (all x:bv[1] all y:bv[1] all z:bv[1] (stock[t](x,y,z) = 1 <-> (stock[t-1](x,y,z) = 1 || (x = (o1[t]:bv[1] ^ i1[t]:bv[1]) && y = o2[t]:bv[1] && z = (o3[t]:bv[1] ^ i1[t]:bv[1]))))))) && (F (stock[t] = 1))
+
+# The two masks at k and k xor 2 form a pair when the reply differs
+# from the input. Both inputs allow each of the four disjoint pairs.
+eight_rows_can_fill_in_four_steps_by_replying_with_the_opposite_bit
+	right T
+	> stock : bf<bv[1]>[3->1] := out console
+	> realizable stock[0] = 0 && (G ([t > 0] -> (all x:bv[1] all y:bv[1] all z:bv[1] (stock[t](x,y,z) = 1 <-> (stock[t-1](x,y,z) = 1 || (x = o1[t]:bv[1] && z = o3[t]:bv[1] && (y = o2[t]:bv[1] || i1[t]:bv[1] != o4[t]:bv[1]))))))) && (F ([t <= 4] && stock[t] = 1))
+
+# The same four pairs are available, but even three disjoint writes
+# cover at most six keys.
+eight_rows_cannot_fill_in_three_steps_even_with_the_opposite_reply
+	right F
+	> stock : bf<bv[1]>[3->1] := out console
+	> realizable stock[0] = 0 && (G ([t > 0] -> (all x:bv[1] all y:bv[1] all z:bv[1] (stock[t](x,y,z) = 1 <-> (stock[t-1](x,y,z) = 1 || (x = o1[t]:bv[1] && z = o3[t]:bv[1] && (y = o2[t]:bv[1] || i1[t]:bv[1] != o4[t]:bv[1]))))))) && (F ([t <= 3] && stock[t] = 1))
+
+# As in Tables.scopes, for either input the trace can choose that bit at
+# 010 and zero elsewhere. The earlier zero at 010 does not bind the archive.
+eight_row_archive_can_start_after_a_different_entry
+	right T
+	> realizable o1[1]:bf<bv[1]>[3->1](0,1,0) = 0 && (G ([t >= 3] -> o1[t]:bf<bv[1]>[3->1](0,1,0) = i1[3]:bv[1])) && (ex f:bf<bv[1]>[3->1] (G ([t >= 3] -> f = o1[t]:bf<bv[1]>[3->1])))
+
+# For either value read at step 3 the same archived bit would have to be
+# both that value and its complement. Keep the tests after the first one.
+eight_row_archive_cannot_change_after_its_first_step
+	right F
+	> realizable o1[3]:bf<bv[1]>[3->1](0,1,0) = i1[3]:bv[1] && o1[4]:bf<bv[1]>[3->1](0,1,0) = i1[3]:bv[1]' && (ex f:bf<bv[1]>[3->1] (G ([t >= 3] -> o1[t]:bf<bv[1]>[3->1] = f)))
+
+# The bit game of Tables.positions pairs each output with one input
+# already in hand at step 1. Swapping the outside bits is a bijection.
+sixteen_rows_can_copy_the_current_input_with_the_outside_bits_exchanged
+	right T
+	> iMap : bf<bv[1]>[4->1] := in console
+	> sat all a:bv[1] all b:bv[1] all c:bv[1] all d:bv[1] o1[1]:bf<bv[1]>[4->1](a,b,c,d) = iMap[1](d,b,c,a)
+
 # Step 0 clears every row even though the write input is high. Only step 2
 # sets a row. Reading 1011 between reads of 1010 must never return that bit.
 four_place_table_keeps_the_write_at_1010

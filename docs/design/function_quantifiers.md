@@ -422,11 +422,22 @@ rebuilds the same binders around the result. The bit pass looks under
 connectives for the head of each such prefix.
 
 A table that a formula reads by address, `all a, b (o[t](a, b) = ...)`, is such a prefix. Written
-out, its term selects another free variable at each corner of the addresses, and a diagram that
-reads those before the addresses has 2^(2^k) parts for k places. So where each corner has a
-variable that stands in no other one, `in_independent_parts` asks the formula corner by corner
-before a diagram is built: exact for an equation under `all` and a disequation under `ex`, over
-one bit for every formula, and otherwise only where the formula restricts the addresses to 0 and 1.
+out, its term selects a different variable at each corner. With k places there are
+r = 2^k such variables. On bits, after reading them and before reading the
+address, the diagram of the lookup has 2^r possible residual functions. An
+address where two words differ distinguishes the two residuals.
+`in_independent_parts` can read the entire condition at each corner first.
+The variables selected can be bound outside this block, as when a question
+over fixed steps binds the inputs and outputs in turn. Those choices stay
+in the same order around the result.
+
+For a Boolean polynomial, the part of its value on each minterm of the
+arguments is the part of its corner value there. The minterms cover 1. Thus
+an equation holds everywhere iff it holds at every corner, and a disequation
+holds somewhere iff it holds at some corner. For other formulas the address
+type must have just two elements or the formula must exclude all other
+arguments. For example, the identity on `sbf` takes only 0 and 1 at the
+corners, yet it can return a proper part of 1.
 
 **Pointwise decisions.** `so_pointwise` reduces eligible formulas to
 questions over {0, 1}. The result can express a condition on free
@@ -476,6 +487,31 @@ Functions require Boolean algebras. A stream of functions is played as one strea
 for each value at zeros and ones (`o1.b0`, `o1.b1`). A declaration registers
 those rows in the stream layout. Both the declaration and each application
 read the same list of argument bits, first argument changing fastest.
+
+**A relation at one step.** The linker keeps the arguments for typing. The
+temporal reduction can still treat a whole quantified comparison as one
+proposition. Once the reads of the step are known, `step_relations` in
+`ltl_aba_data_game.tmpl.h` asks `parts_reader::at_step` for the same corner
+conditions used by elimination. It accepts a split with a private variable
+per row and the same free reads, delays included. A universal block becomes
+their conjunction, an existential one their disjunction. This changes
+the data on an edge, leaving its destination, player and clock intact.
+
+For one-bit streams the window orders the bits used in several rows of a
+relation before its private bits. Each row keeps the bits it compares
+together, including copies from different steps. For instance, after fixing
+the key, payload and enable, a store compares just the old and new bits of
+each untouched row. The key can depend on both players. The order of bits
+in the diagram is independent of which player moves first.
+
+**A value kept over time.** On an infinite trace starting at zero, if
+`ex f G ([t >= k] -> o[t] = f)` holds, then every coefficient of f is
+the corresponding read of o at k. In `temporal_binders::prepare` the
+existing search for a forced value at a clock change sees the individual
+equations too. It substitutes into the entire scope, so a change at k+1
+can still falsify the requirement. An input guard left at k supplies no
+such equation. A different trace can supply a different witness, whereas
+a function constant still has one value across traces.
 
 A function constant has a constant for each corner of its table. The name
 includes the argument bits. An application uses `table_at`, so no other

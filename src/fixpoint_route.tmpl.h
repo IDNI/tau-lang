@@ -16,6 +16,7 @@
 #include "fixpoint_reading.h"
 #include "fixpoint_reduction.h"
 #include "fixpoint_route.h"
+#include "independent_parts.h"
 #include "output_preferences.h"
 #include "print_syntax.h"
 #include "run_product.h"
@@ -3043,10 +3044,22 @@ result<temporal_binders<node>> temporal_binders<node>::prepare(tref fm, bool at_
 					if (x.kind != zero_value::formula_v) continue;
 					trefs tests;
 					chain_operands<node>(x.fm, all ? tau::wff_or : tau::wff_and, tests);
-					for (tref test : tests)
+					for (size_t i = 0; i < tests.size(); ++i) {
+						const tref test = tests[i];
+						// A value can be forced by one row of a
+						// universally addressed equation (dually a
+						// disjunction for all). Only use this to find
+						// the witness. Keep the entire original scope.
+						if (tau::get(test).child_is(all ? tau::wff_ex : tau::wff_all)) {
+							independent_parts_detail::corner_parts<node> corners;
+							independent_parts_detail::parts_reader<node>::at_step(test, corners);
+							tests.insert(tests.end(), corners.rows.begin(), corners.rows.end());
+							continue;
+						}
 						if (tref v = value_of<node>(test, var, all, body);
 							v && !value_reads<node>(v).changes())
 							return put_value<node>(body, var, tau::trim(v));
+					}
 				}
 			}
 		}

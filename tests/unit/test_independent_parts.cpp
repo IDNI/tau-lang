@@ -201,6 +201,16 @@ TEST_SUITE("a formula in independent parts") {
 			CHECK(get_free_vars<node_t>(r).size() == 16);
 		}
 
+		// Closing a step binds all 16 outputs outside the address.
+		// The same 16 equations must remain inside that choice.
+		const tref open = parse(all + t + " = 0.");
+		const tref closed = in_independent_parts<node_t>(
+			tau::build_wff_ex_many(get_free_vars<node_t>(open), open));
+		CHECK(get_free_vars<node_t>(closed).empty());
+		CHECK_FALSE(tau::get(closed).find_top(is<node_t, tau::wff_all>));
+		CHECK(tau::get(closed).select_all(is<node_t, tau::wff_ex>).size() == 16);
+		CHECK(tau::get(closed).select_all(is<node_t, tau::bf_eq>).size() == 16);
+
 		// The first row is also read by all the other rows.
 		const tref shared = in_independent_parts<node_t>(
 			parse(all + t + " = (y0:sbf ^ z:sbf)."));

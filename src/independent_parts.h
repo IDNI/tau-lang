@@ -210,6 +210,14 @@ tref atom_in_parts(tref atom, const joins_fn& joins) {
 
 namespace independent_parts_detail {
 
+// The conditions at the corners of a single block and the number of
+// different corners that read each variable.
+template <NodeType node>
+struct corner_parts {
+	trefs rows;
+	subtree_unordered_map<node, size_t> uses;
+};
+
 /// @ref in_independent_parts with the binders above the formula read.
 template <NodeType node>
 struct parts_reader {
@@ -246,20 +254,24 @@ private:
 		return { 1, number.try_emplace(v, number.size()).first->second };
 	}
 
-	// If a side selects a different free variable at every corner, its
-	// diagram reads the selected variables before any of the selectors.
-	// With r corners it has 2^r different residual functions at that cut.
+	// If a side selects a different variable at each of r corners,
+	// reading those variables before the address leaves 2^r different
+	// residual functions. This holds also for variables bound outside
+	// this block (the inputs and outputs of a closed step). Their
+	// binders stay where they are.
 	// Read the whole condition at each corner before building that side.
-	tref separate_corners(tref body, const trefs& vars, bool universal) {
+	tref separate_corners(tref body, const trefs& vars, bool universal,
+		corner_parts<node>* step) {
 		const size_t k = vars.size();
 		// Even allowing inverted edges, 2^(r-1) residuals must beat
-		// two substitutions per corner, charged by the variable count.
-		// This cannot hold for k <= 3, since width >= r + k.
-		if (k <= 3) return nullptr;
+		// the substitutions per corner, charged by the variable count.
+		// Two (side and body) cannot pay for k <= 3 since width >= r + k.
+		// A step needs just the body, which can pay from k = 3 on.
+		if (k < (step ? 3u : 4u)) return nullptr;
 		const size_t width = get_free_vars<node>(body).size();
 		if (width <= k || !second_order::high_bits(width - k, k)) return nullptr;
 		const size_t rows = size_t{1} << k;
-		if (second_order::high_bits(width, rows - k - 2)) return nullptr;
+		if (!step && second_order::high_bits(width, rows - k - 2)) return nullptr;
 		const size_t type = tau::get(vars.front()).get_ba_type();
 		if (!type || !std::ranges::all_of(vars, [type](tref x) {
 			return tau::get(x).is(tau::variable) && tau::get(x).get_ba_type() == type;
@@ -274,6 +286,7 @@ private:
 			if (t.is(tau::bf)) return t.get_ba_type() != type
 				|| !(t.child_is(tau::variable) || t.child_is(tau::ba_constant)
 					|| t.child_is(tau::bf_f) || t.child_is(tau::bf_t)
+					|| t.child_is(tau::bf_parenthesis)
 					|| is_boolean_operation<node>(t.first()));
 			return is_logical_or_functional_quant<node>(n)
 				|| is_temporal_quantifier<node>(n) || t.is(tau::ref)
@@ -299,6 +312,9 @@ private:
 				if (!(universal ? other.equals_T() : other.equals_F())) return nullptr;
 			}
 		}
+		// In a move we need the support of the whole condition, even
+		// when neither side selects a single variable. Read it once.
+		if (step) sides.resize(1);
 		for (tref side : sides) {
 			subtree_unordered_map<node, size_t> uses;
 			trefs parts, selected;
@@ -308,33 +324,43 @@ private:
 				for (size_t i = 0; i < k; ++i)
 					values.emplace(keys[i], p.bits[i] ? tau::_1(type) : tau::_0(type));
 				const auto at = tau::prepare(body, values);
-				tref v = tau::substitute(side, at, identity);
-				if (tau::get(v).child_is(tau::bf_neg)) v = tau::trim2(v);
-				if (!tau::get(v).child_is(tau::variable)
-					|| bound.contains(tau::trim(v)) || uses.contains(tau::trim(v)))
-					break;
+				if (!step) {
+					tref v = tau::substitute(side, at, identity);
+					if (tau::get(v).child_is(tau::bf_neg)) v = tau::trim2(v);
+					if (!tau::get(v).child_is(tau::variable)
+						|| uses.contains(tau::trim(v)))
+						break;
+					selected.push_back(tau::trim(v));
+				}
 				const tref part = tau::substitute(body, at, identity);
-				// Even full binary trees on the remaining variables,
-				// one per corner, must beat the lower bound above.
+				// In the game the common variables go first, so
+				// compare one row with the original cut. Otherwise
+				// charge a full tree on the remaining variables
+				// separately for every corner.
 				const auto& free = get_free_vars<node>(part);
-				if (free.size() + k >= rows - 1
-					|| !subtree_vec_contains<node>(free, tau::trim(v))) break;
+				if (step) {
+					if (free.size() >= rows) break;
+				} else if (free.size() + k >= rows - 1
+					|| !subtree_vec_contains<node>(free, selected.back())) break;
 				for (tref x : free) ++uses[x];
-				selected.push_back(tau::trim(v));
 				parts.push_back(part);
 			}
 			// A selected variable must belong to its own part alone.
 			// Other parameters (e.g. the inputs of a step) may be shared.
 			if (parts.size() == rows && std::ranges::all_of(selected,
 				[&](tref v) { return uses.at(v) == 1; })
-				&& std::ranges::none_of(vars, [&](tref x) { return uses.contains(x); }))
-				return universal ? tau::build_wff_and(parts) : tau::build_wff_or(parts);
+				&& std::ranges::none_of(vars, [&](tref x) { return uses.contains(x); })) {
+				tref f = universal ? tau::build_wff_and(parts) : tau::build_wff_or(parts);
+				if (step) *step = { std::move(parts), std::move(uses) };
+				return f;
+			}
 		}
 		return nullptr;
 	}
 
-	/// The run of binders of one kind from @p n on: one block.
-	tref block(tref n) {
+	/// The run of binders of one kind from @p n on: one block. With
+	/// @p step, read just this block and return its row conditions too.
+	tref block(tref n, corner_parts<node>* step = nullptr) {
 		const auto kind = tau::get(n)[0].get_type();
 		trefs vars;
 		tref body = n;
@@ -343,8 +369,9 @@ private:
 			vars.push_back(tau::trim_right_sibling(q.first()));
 			body = tau::trim_right_sibling(q.second());
 		}
-		if (tref parts = separate_corners(body, vars, kind == tau::wff_all))
-			return of(parts);
+		if (tref parts = separate_corners(body, vars, kind == tau::wff_all, step))
+			return step ? parts : of(parts);
+		if (step) return n;
 		const auto outer = bound;
 		++depth;
 		for (tref v : vars) bound.insert_or_assign(v, joining{ depth,
@@ -359,6 +386,17 @@ private:
 				? tau::build_wff_ex(vars[i], r, false)
 				: tau::build_wff_all(vars[i], r, false);
 		return r;
+	}
+
+public:
+	// A step is already typed and its missing reads accounted for. The
+	// hooks fold the selectors at their corners even if the caller is
+	// reading a formula with the hooks off. No other binder moves.
+	static tref at_step(tref q, corner_parts<node>& parts) {
+		if (!is_child_quantifier<node>(q)
+			|| !tau::get(q).find_top(is_child<node, tau::io_var>)) return q;
+		const use_hooks_guard<node> fold(true);
+		return parts_reader{}.block(q, &parts);
 	}
 };
 
