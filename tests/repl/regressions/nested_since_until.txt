@@ -45,6 +45,31 @@ nested_untils_of_depth_3_wait_for_an_input_that_comes_again
 	right T
 	> realizable (always sometimes i1[t]:sbf = 1) -> ((always (((((i1[t]:sbf = 1) S (i2[t]:sbf = 1)) S (i3[t]:sbf = 1)) S (i4[t]:sbf = 1)) ? ((((o1[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o3[t]:sbf = 1)) U (o4[t]:sbf = 1)) : ((((o4[t]:sbf = 1) U (o3[t]:sbf = 1)) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1)))) && (always ((o1[t]:sbf = 0 || o2[t]:sbf = 0) && (o1[t]:sbf = 0 || o3[t]:sbf = 0) && (o1[t]:sbf = 0 || o4[t]:sbf = 0) && (o2[t]:sbf = 0 || o3[t]:sbf = 0) && (o2[t]:sbf = 0 || o4[t]:sbf = 0) && (o3[t]:sbf = 0 || o4[t]:sbf = 0))) && (always (i1[t]:sbf = 0 -> (o1[t]:sbf = 0 && o4[t]:sbf = 0))))
 
+# An until nested to the left asks at every step that one of its outputs is 1, and only one
+# may be. The first and the last wait for i1, so where i1 is 0 the step has o2 or o3.
+run_of_nested_untils_of_depth_3_that_wait_for_an_input
+	right o1 0 x x 0 0 0 x x 0 0
+	right o4 0 x x 0 0 0 x x 0 0
+	right no := 1\n(o[1-4]\[[0-9]+\] := 0\n)*o[1-4]\[[0-9]+\] := 1
+	right no o1[^\n]*0\no2[^\n]*0\no3[^\n]*0\no4[^\n]*0\n
+	input i1 0 1 1 0 0 0 1 1 0 0
+	input i2 1 0 1 1 1 0 1 0 1 1
+	input i3 0 1 1 0 1 1 1 1 1 0
+	input i4 1 1 0 1 1 1 1 1 1 0
+	> i1:sbf := in file("i1")
+	> i2:sbf := in file("i2")
+	> i3:sbf := in file("i3")
+	> i4:sbf := in file("i4")
+	> run 10 steps (always sometimes i1[t]:sbf = 1) -> ((always (((((i1[t]:sbf = 1) S (i2[t]:sbf = 1)) S (i3[t]:sbf = 1)) S (i4[t]:sbf = 1)) ? ((((o1[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o3[t]:sbf = 1)) U (o4[t]:sbf = 1)) : ((((o4[t]:sbf = 1) U (o3[t]:sbf = 1)) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1)))) && (always ((o1[t]:sbf = 0 || o2[t]:sbf = 0) && (o1[t]:sbf = 0 || o3[t]:sbf = 0) && (o1[t]:sbf = 0 || o4[t]:sbf = 0) && (o2[t]:sbf = 0 || o3[t]:sbf = 0) && (o2[t]:sbf = 0 || o4[t]:sbf = 0) && (o3[t]:sbf = 0 || o4[t]:sbf = 0))) && (always (i1[t]:sbf = 0 -> (o1[t]:sbf = 0 && o4[t]:sbf = 0))))
+
+# No trace meets this one, as only one output may be 1 in a step. At step 0 the condition
+# is o3 = 1. If it holds, the first branch asks for o2 or o4 in that step, or for o1 for ever
+# from it on. If not, the second branch ends in o3 for ever: then the condition holds, and it
+# asks for o1 for ever.
+run_of_a_choice_between_nested_untils_that_no_trace_meets
+	right text not executable: it is unrealizable
+	> run 4 steps (always (((((i2[t]:bv[1] = 1) S (o1[t]:bv[1] = 1)) S (historically (o3[t]:bv[1] = 1))) S (((o2[t]:bv[1] = 1) || (i1[t]:bv[1] = 0)) S ((o1[t]:bv[1] = 1) S (o3[t]:bv[1] = 1)))) ? ((((o4[t]:bv[1] = 0) U (o3[t]:bv[1] = 0)) U ((o1[t]:bv[1] = 1) U (o1[t]:bv[1] = 1))) && (((o2[t]:bv[1] = 1) || (o4[t]:bv[1] = 1)) U (always (o1[t]:bv[1] = 1)))) : ((((o3[t]:bv[1] = 1) U (o1[t]:bv[1] = 0)) U ((o1[t]:bv[1] = 1) && (o1[t]:bv[1] = 1))) && (((o2[t]:bv[1] = 1) || (o4[t]:bv[1] = 0)) U (always (o3[t]:bv[1] = 1)))))) && (always ((o2[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o3[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o3[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0) && (o2[t]:bv[1] = 0 || o3[t]:bv[1] = 0)))
+
 nested_untils_of_depth_4_wait_for_an_input_that_comes_again
 	right T
 	> realizable (always sometimes i1[t]:sbf = 1) -> ((always ((((((i1[t]:sbf = 1) S (i2[t]:sbf = 1)) S (i3[t]:sbf = 1)) S (i4[t]:sbf = 1)) S (i5[t]:sbf = 1)) ? (((((o1[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o3[t]:sbf = 1)) U (o4[t]:sbf = 1)) U (o5[t]:sbf = 1)) : (((((o5[t]:sbf = 1) U (o4[t]:sbf = 1)) U (o3[t]:sbf = 1)) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1)))) && (always ((o1[t]:sbf = 0 || o2[t]:sbf = 0) && (o1[t]:sbf = 0 || o3[t]:sbf = 0) && (o1[t]:sbf = 0 || o4[t]:sbf = 0) && (o1[t]:sbf = 0 || o5[t]:sbf = 0) && (o2[t]:sbf = 0 || o3[t]:sbf = 0) && (o2[t]:sbf = 0 || o4[t]:sbf = 0) && (o2[t]:sbf = 0 || o5[t]:sbf = 0) && (o3[t]:sbf = 0 || o4[t]:sbf = 0) && (o3[t]:sbf = 0 || o5[t]:sbf = 0) && (o4[t]:sbf = 0 || o5[t]:sbf = 0))) && (always (i1[t]:sbf = 0 -> (o1[t]:sbf = 0 && o5[t]:sbf = 0))))
