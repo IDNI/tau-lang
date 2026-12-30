@@ -1,0 +1,151 @@
+# Sets of programs and functions, where the present program answers wrongly. Each question
+# starts a fresh prompt, and its comment says which sentence of README decides it.
+
+# README: Freezing a value and Comparing updates. "In an update, `i2[-1]` is the value
+# that `i2` has at the step that brings the update." "The inputs of step `s` count as they
+# arrived." Write Z for the programs starting o3 at 0, N for those starting it at 1. With
+# i2 = 0 the offer is Z, so the inequality cannot be guaranteed.
+last_day_a_frozen_zero_cannot_differ_from_zero
+	open
+	right F
+	> sat G (u[t] = { o3[0]:bv[1] = i2[-1]:bv[1] }:tau && u[t] != { o3[0]:bv[1] = 0 }:tau)
+
+# Same sentence and path. Copy Z for a zero and N for a one. This always works.
+last_day_a_frozen_bit_selects_one_of_two_sets
+	open
+	right T
+	> sat G (u[t] = { o3[0]:bv[1] = i2[-1]:bv[1] }:tau && (u[t] = { o3[0]:bv[1] = 0 }:tau || u[t] = { o3[0]:bv[1] = 1 }:tau))
+
+# README: "For `realizable` and `sat` write `x != 0` to ask whether some program belongs
+# to `x`." A decision counts u as an output. The first example of "Freezing a value"
+# inside another pair of braces still has its witness o2 = 0, u = 0. No revision is
+# needed.
+last_day_quoting_the_first_example_keeps_its_program
+	open
+	right T
+	> sat { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0) }:tau != 0
+
+# Same sentence and path. Now the inner set must have a program. Its only test fails at
+# the very step that writes it.
+last_day_quoting_a_losing_rule_cannot_give_it_a_program
+	open
+	right F
+	> sat { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0) }:tau != 0
+
+# README: "a comparison needs the entries that its arguments select." Apply "f(x) = f(1) &
+# x | f(0) & x'" twice. At (x,x') the masks of 00 and 11 are both x & x' = 0. Entries 01
+# and 10 together give x' | x = 1. The update must take effect.
+last_day_complementary_arguments_never_select_the_diagonal
+	open
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 1)
+	> G (o1[t]:bv[1] = 1) && (all x:bv[2] o9[-1]:bf<bv[2]>[2->1](x,x') = 1)
+	> F
+
+# Same selection rule, asked of the comparison before revision. Low bit selects 10, high
+# bit 01. Both have value 11, so the test holds for every program.
+last_day_two_selected_bits_already_make_the_offer_universal
+	open
+	right o3 1
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 1 && (u[t] = 1 <-> o3[t]:bv[1] = 1))
+	> o9[-1]:bf<bv[2]>[2->1]({1}:bv[2],{2}:bv[2]) = 1
+
+# README: "`fex x f` the join of `f` over all values of `x`", and the same rule on the
+# entries that count. Every x times the played zero is zero. Every summand is the played
+# 1. No x selects the missing row.
+last_day_no_member_of_a_join_selects_the_missing_entry
+	open
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[2] = 0 && o9[t]:bf<bv[2]>[1->1](0) = 1)
+	> G (o1[t]:bv[1] = 1) && (fex x:bv[2] o9[-1]:bf<bv[2]>[1->1](x * o2[-1]:bv[2])) = 1
+	> F
+
+# README: "A read of `o1[-1]` in the update sees the candidate `o1[s]`." By the operations
+# on sets, U = U' & Q has a solution exactly when Q is empty. Any member of Q would have
+# to belong to U iff it did not. Here o1 = 0 makes Q empty, so U = 0 works at every step.
+last_day_one_equation_can_require_an_empty_set
+	open
+	right T
+	> sat G (o1[t]:bv[1] = 0 && u[t] = u[t]' & { o1[-1]:bv[1] = 1 }:tau)
+
+# Same sentence and path. When o1 = 0 the set is universal. Every U equals its
+# intersection with it.
+last_day_one_equation_can_test_inclusion
+	open
+	right T
+	> valid G (o1[t]:bv[1] = 0 -> u[t] = u[t] & { o1[-1]:bv[1] = 0 }:tau)
+
+# README reads "`u` as an output stream", and `u[-1]` is the update itself. If the chosen
+# u is empty, the test is true and the set is full. For any other u the test is false and
+# the set is empty.
+last_day_an_update_can_test_its_own_output
+	open
+	right F
+	> sat u[0] = { u[-1] = 0 }:tau
+
+# README: decisions read "this" as "an input stream of type `tau`, as any other stream".
+# The environment can give 1, emptying the written set.
+last_day_this_is_an_input_in_a_verdict
+	open
+	right F
+	> sat G (u[t] = { this[-1] = 0 }:tau && u[t] != 0)
+
+# README: "All parts of a union or intersection use that same step." The literal is
+# written directly to u at 1. Its -1 reads o2[1] = 0, so no choice made for o4[0] can make
+# the meet nonempty.
+last_day_an_old_factor_does_not_move_the_other_factor
+	open
+	right F
+	> sat o2[1]:bv[1] = 0 && u[1] = o4[0]:tau & { o2[-1]:bv[1] = 1 }:tau && u[1] != 0
+
+# README: "A value passed to `u` is compared at the step that writes it." Both equalities
+# are at that step. The set passed through o4 contains no program at input 0 and every
+# program at input 1.
+last_day_a_copy_through_a_second_output_still_reads_the_input
+	open
+	right o1 1 0
+	input i2 0 1
+	> i2:bv[1] := in file("i2")
+	> run 2 steps G (u[t] = o4[t]:tau && o4[t] = { i2[-1]:bv[1] = 1 }:tau && (u[t] = 0 <-> o1[t]:bv[1] = 1))
+
+# README: "A definition made under `overflow off` keeps its exact arithmetic when called
+# under `overflow on`, and the other way round." The outer rule still applies at 1. At 0
+# the local rule tests 0 = 0. At 1 the stored rule adds 2 + 2 in two bits, giving 0.
+last_day_the_other_index_still_wraps_inside_a_set
+	open
+	right T
+	> p[n](x) := x + x = 0
+	> overflow off
+	> sat p[0](x) := x = 0. { p[0](0:bv[2]) && p[1]({2}:bv[2]) }:tau != 0
+
+# README: "Write its type at least once in the command." A predicate can take images from
+# a finite word domain into a different algebra. Both calls ask for the same image. Send 0
+# to 0 and 1 to 1, which preserves zero and joins.
+last_day_a_call_in_a_rule_takes_the_domain_too
+	open
+	right T
+	> sat J(x:bv[1]) := <:r>(x) = 1:sbf. J(1) && <:r>:hemi<bv[1],sbf>(1:bv[1]) = 1:sbf
+
+# README: "At the update's step 0, `t` is 0 and `run` is `s+1`." At s = 0 the first test
+# fails. At s = 1 and thereafter every test passes. The value is 0 once, then 1 forever.
+last_day_the_run_clock_cannot_stay_at_zero
+	open
+	right F
+	> sat G (u[t] = { G ([run >= 2]) }:tau && u[t] = 0)
+
+# Same sentence and path. Copy the empty set once and the full set thereafter.
+last_day_the_run_clock_crosses_two
+	open
+	right T
+	> sat G (u[t] = { G ([run >= 2]) }:tau && (u[t] = 1 <-> [t > 0]))
+
+# README: "When no strategy exists, `run` refuses the specification". Step 0 would write
+# the empty update, so no revision can remove the contradiction at step 1.
+last_day_no_first_move_when_the_clock_forbids_the_second
+	open
+	right refused
+	right no o1\[0\] +:=|no outputs in its move|Step provider found no solution
+	> run 2 steps G (o1[t]:bv[1] = 0 && u[t] = { G ([run >= 2]) }:tau && u[t] != 1)
