@@ -460,6 +460,8 @@ tref repl_evaluator<BAs...>::get_spec_as_written(tref arg,
 			TAU_LOG_DEBUG << "The reading as written failed: " << m; });
 		print_benchmarks(rep);
 	}
+	// The folded reading chooses the maps of its operators anew.
+	if (auto* maps = second_order::choosing_operators<node>) maps->clear();
 	return accept(get_any(arg, start_at_zero));
 }
 
@@ -1330,6 +1332,7 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			"`run` and `run N steps` go on with it, `stop` discards it");
 	};
 	tau_spec<node> spec;
+	second_order::chosen_hemis maps;
 	auto fc = bounded ? (n | tt::third) : (n | tt::second);
 	if (fc) {
 		// The preparation (type inference, the expansion of the
@@ -1346,7 +1349,12 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 				if (r.has_error()) return r;
 				return r.with_value(false);
 			}
-			value = get_spec_as_written(bounds->weak, true);
+			{
+				// Applying the definitions chooses the operators' maps.
+				const scoped_value<second_order::chosen_hemis*> capture{
+					second_order::choosing_operators<node>, &maps };
+				value = get_spec_as_written(bounds->weak, true);
+			}
 			by_reference = tau::get(arg).is(tau::history);
 			if (!value) return r.with_value(false);
 			TAU_LOG_DEBUG << "Spec to run: " << TAU_LOG_FM(value);
@@ -1378,7 +1386,8 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			if (!by_reference) texts.push_back(value);
 			constant_choice_text_scope<node> choice_text(
 				std::move(texts), true);
-			gi = interpreter_from_spec<node>(spec, {}, true);
+			gi = interpreter_from_spec<node>(spec, {}, true, nullptr,
+				std::move(maps));
 		}
 		if (!gi.has_value()) {
 			// With the benchmarks on, the setup timing prints alongside

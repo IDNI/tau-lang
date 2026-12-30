@@ -4323,7 +4323,8 @@ result<interpreter<node>> api<node>::get_interpreter(tref spec,
 
 template <NodeType node>
 result<interpreter<node>> interpreter_from_spec(tau_spec<node>& caller_spec,
-	const interpreter_options& options, bool started, const std::string* text)
+	const interpreter_options& options, bool started, const std::string* text,
+	second_order::chosen_hemis maps)
 {
 	return with_budget<node>([&] {
 		// The caller keeps its own build mode.
@@ -4340,6 +4341,7 @@ result<interpreter<node>> interpreter_from_spec(tau_spec<node>& caller_spec,
 		return std::move(read).and_then([&](tref written) {
 			// Keep the written order unless the REPL already supplied it.
 			constant_choice_text_scope<node> choice_text(written);
+			choice_text.operators = std::move(maps);
 			// A parsed main starts in the parser. A main supplied by add()
 			// starts here unless its command has already started it.
 			// The outputs as written: the hooks fold a constraint true for

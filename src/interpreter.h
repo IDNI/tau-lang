@@ -1756,7 +1756,8 @@ struct interpreter_options;
 
 template <NodeType node>
 result<interpreter<node>> interpreter_from_spec(tau_spec<node>& spec,
-	const interpreter_options& options, bool started, const std::string* text = nullptr);
+	const interpreter_options& options, bool started, const std::string* text = nullptr,
+	second_order::chosen_hemis maps = {});
 
 /// With @p started, reads before step zero are already prepared.
 template <NodeType node>
