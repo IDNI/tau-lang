@@ -608,7 +608,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   test of the second. An input that the run never had is no stream of
   the run and gives a comparison no truth of its own. Its value is one
   constant for all sets, unless a set beside it is compared after every
-  past: then it is a read of that past in all of them.
+  past: then it is a read of that past in all of them. A set with a past
+  operator that reads such an input is always compared after the steps
+  of its run, since what the operator says depends on their number.
 - **The whole offer counts.** A single specification is checked on
   all continuations with the values already played in place. In a
   union, meet or complement ask whether one program can belong to
