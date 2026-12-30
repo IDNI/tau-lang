@@ -222,10 +222,12 @@ The code dependencies are the parser library (the `external/parser`
 submodule), the Boost C++ Libraries (including Boost.Log), FTXUI for the REPL,
 unordered_dense, CVC5 (which needs GMP), libcurl, and Spot (`ltlsynt`,
 `autfilt`, `ltlfilt`, `ltl2tgba`) for LTL synthesis. Tau runs the Spot tools
-as programs and links none of them. CVC5 is used only by the bitvector (`bv`)
-and half-open polyhedra (`hsb`) algebras, and libcurl only by the
-natural-language (`nlang`) algebra. The core language and its algorithms are
-independent of CVC5.
+as programs and links none of them. The bitvector (`bv`) and half-open
+polyhedra (`hsb`) algebras use CVC5. On Linux a build with CVC5 can
+also use its SAT solver for [Boolean functions](#quantifiers-over-boolean-functions).
+Other builds can expand the functions at 0 and 1. The core language
+works without CVC5. Only the natural-language (`nlang`) algebra needs
+libcurl.
 
 On Ubuntu 24.04, the CI dependency set can be installed with:
 
@@ -349,6 +351,9 @@ a pack without `bv` and `hsb` does not need CVC5, and one without `nlang` does
 not need libcurl. Annotating a term with the type of an algebra the build does
 not contain is an error that lists the types it does contain
 (`<term>: the type <type> is not one of <types>`).
+
+An older build folder can still name an earlier pack. For the default
+pack, configure it again with `cmake -U TAU_BAS` and the usual arguments.
 
 Some internal machinery — the state bits of an LTL synthesis — needs a type holding a plain 0 or 1. Which algebra provides it is the
 *Boolean carrier*, chosen from an ordered preference:
@@ -943,6 +948,10 @@ rationals on `qlt`. In a Boolean algebra such as `sbf`, `x <= y` is inclusion,
 
 A quantifier can bind several variables at once, so `all x, y, z ...` is
 shorthand for `all x all y all z ...`, and likewise for `ex`.
+
+The colon of `A ? B : C` can touch the first name in C, even if a type
+has that name too. After `type w = bv[2]`, `sat ex w:sbf (F ? T :w = 0)`
+gives `T`. The last part asks whether the bound `w` is zero.
 
 The precedence of the logical operators/quantifiers is as follows (from higher
 precedence to lower):
@@ -2626,9 +2635,11 @@ it then has no effect.
   realizable verdict is not checked by the `ltl-self-check-steps` run.
 - **`u` and `this` in a decision**: `sat`, `realizable` and the test whether
   a `:tau` constant is 0 (`{ ... }:tau = 0`) read `u` as an output stream
-  and `this` as an input stream of type `tau`, as any other stream: they ask
+  and `this` as an input stream of type `tau`. They ask
   whether outputs, `u` among them, can be chosen for every input, `this`
-  among them. They do not follow the revisions `run` makes with what `u`
+  among them. A [comparison of updates](#comparing-updates) speaks of
+  the step that writes `u`. These decisions do not follow the revisions
+  `run` makes with what `u`
   carries, and they do not put into `this` the specification that runs (see
   [Pointwise revision](#pointwise-revision)). So
   `{always (this[t]:tau = 0)}:tau = 0` is T, since no output makes every
@@ -3488,10 +3499,16 @@ declared type stands for its definition here as well: with `type A = sbf`,
 `ex f:bf<A>[1->1]` is `ex f:bf<sbf>[1->1]`. A function takes elements of one algebra, and
 a [tuple](#tuples) as an argument counts as its members, in their order.
 
-Within the scope of a quantifier a name is what the quantifier binds. `f(0)` below
-`ex f` applies this f, also when there is a definition of the same name.
-Under `ex f:bv[2]` every call returns the word chosen for f. The same rule for free names
-applies to functions and elements. `n` and `qelim` leave them free, `solve` gives
+An application with arguments uses the name bound by the quantifier.
+`f(0)` below `ex f` applies this f, also when there is a definition of the same name.
+Under `ex f:bv[2]` a call with arguments returns the word chosen for f.
+An empty pair of parentheses always calls a definition. This holds
+also when a parameter has its name. For example, after `c():sbf := 0`
+and `p(c:sbf) := c() = c(0) && c(1) = 1`, `sat p({x1}:sbf)` gives `T`.
+Here `c()` is 0 and `c(0)` and `c(1)` apply the argument of `p`.
+
+Free names follow the same rule for functions and elements.
+`n` and `qelim` leave them free, `solve` gives
 them values, and a command that decides a formula refuses it and names them all.
 For example, `sat f:bf<tau>[1->1](x) = f(f(x))` names both `f` and `x`.
 
@@ -3516,7 +3533,7 @@ A name in the argument keeps its outer meaning. For example,
 `(fex x f)(x)` is `f(x)`. For ordinary element names `(x)(y)`
 is a product.
 
-Parentheses touching a typed name start an application.
+Parentheses touching a typed name or a named constant start an application.
 `x:bv[8](y)` gives the word `x`. Write `x:bv[8] & (y)` for the
 product. A space as in `x:bv[8] (y)` also gives the product.
 With parentheses around the name, `(x:bv[8])(y)` is a product
@@ -3556,8 +3573,13 @@ bound by `ex`, `all`, `fex` or `fall`. In
 give the value at 0, also where `a` has a definition. For a free name that has
 a definition, `a(0)` is its call, and the other two are refused. Without the type,
 `(a)(0)` is refused. Where a stream or a member of a tuple is an element, write the type at each
-application, as in `o1[t]:sbf(0, 1) = 0` and `x.a:sbf(0) = x.a:sbf(1)`. A member that is a
-function needs no type for one argument, as in `s.price(1)`.
+application, as in `o1[t]:sbf(0, 1) = 0` and `x.a:sbf(0) = x.a:sbf(1)`.
+Tau reads the member name whole before the parenthesis. A member
+that is a function of one argument needs no type at the call. For example,
+`sat type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. ex X:K (X.ag(1) = 1 && X.ag(0) = 0 && X.a(1) = 0)`
+gives `T`. The identity for `ag` and zero for `a` will do. If `ab` is an
+element, `x.ab(y)` is the product `x.ab & y`. For the product of `x.a`
+and `b(y)` write `x.a & b(y)`.
 
 | Command | Condition or answer |
 |---|---|
@@ -3814,12 +3836,14 @@ The two entries start at 0. At step 1 only `o1.b0` is 1. At steps
 2 and 3 both are 1. For a function with two arguments `o1.b01` is the
 entry at (0, 1).
 
-A stream declared with a function type writes its entries in one line, as
-in `o1[0] := { b0: "1", b1: "0" }`. As soon as the specification or an
-update names one entry, all of them are outputs, and one that nothing
-names is 0 at every step. An update can read that 0. Without the
-declaration an entry that nothing names is no output. The run does not
-print it, and an update finds [no value](#steps-without-a-value) there.
+A declared output writes the whole function on one line. As soon as
+the specification or an update names one entry, all are outputs.
+An entry that nothing names is 0. An update can read that 0.
+For example, after `o1 : bf<bv[1]>[1->1] := out console`,
+`run 1 step o1[0](0) = 1` writes `o1[0] := { b0: "1", b1: "0" }`.
+Without the declaration, `run 1 step o1[0]:bf<bv[1]>[1->1](0) = 1`
+writes only `o1.b0[0] := 1`. An update finds
+[no value](#steps-without-a-value) for the other entry there.
 
 A function with n arguments has 2^n such streams, so this is a way for
 small functions, of about four arguments. With more, a question can take
@@ -5381,9 +5405,9 @@ message names both ways out: define `f`, or bind it as a function with `ex f` or
 `all f`. A direct cycle can report "a call of a definition comes back to
 itself with the same arguments, so it has no value". An unresolved call
 can instead report that its definition "needs the value that it defines".
-A call that falls away while the text is read gives no error: a formula
-beside itself, as in `valid p(x:sbf) <-> p(x)`, which is `T` for every `p`, or
-a part beside `|| T` or `&& F`.
+A call that falls away while the text is read gives no error.
+For example, `valid all x:sbf (p(x) <-> p(x))` gives `T`. Both sides are
+the same. A call beside `|| T` or `&& F` can fall away too.
 An unknown name can instead be a free function in
 [`solve`](#solve). A definition of the same name with the wrong
 number of arguments still makes the call an error.
@@ -5989,7 +6013,9 @@ after the name and the step of the stream that took it.
 A run asks for a console value only where the step reads the stream, so a script that writes
 one bare line for each input and step is a line off after the first step that reads fewer. A line
 can name its stream and step instead, as the run prints them: `i2[0] := {3}`, or with the type,
-`i2[0] : bv[3] := {3}`. It is the value of that read alone, whatever the run asks for when it comes,
+`i2[0] : bv[3] := {3}`. The `:=` must follow the step or its type.
+A `:=` in a comment or inside the value names no input.
+The named line gives the value of that read alone, whatever the run asks for when it comes,
 in any order and ahead of its step, and it is left unused when the step does not read the stream.
 Such a line ends a value above it that is not finished, one that misses a bracket: that value is
 refused and asked for again, and the lines after it keep their steps.
@@ -6333,6 +6359,12 @@ text leaves open the definition takes from its calls. This holds across `overflo
 Inside such a value, a parameter types a bare `0` or `1` as it does outside.
 The value can also use aliases and tuple types declared in the session.
 This holds at every depth and for values supplied to a stream of type `tau`.
+
+Each rule keeps the arithmetic in force where it was defined. For
+example, enter `p[n](x) := x + x = 0`, then `overflow off`. Now
+`sat p[0](x) := x = 0. { p[0](0:bv[2]) && p[1]({2}:bv[2]) }:tau != 0`
+gives `T`. The sum at index 1 still wraps to 0 in two bits.
+
 If a replacement changes a function's result type, define each stored caller
 that used the old result type again before using that caller.
 After `foo(x, y) := x`, `solve x:sbf = foo(1, 0)` gives `foo` the type `sbf`. A variable that
@@ -6363,8 +6395,9 @@ A definition entered as a command of its own keeps open what its text
 leaves open. The first command that uses it gives these types, also
 through another definition and inside a value of type `tau`. Only then
 does a parameter still without a type take the common type of the
-others. After `f(x:bv[8], y) := min(x, y)` on a line of its own, a call
-whose second argument has four bits gives `y` four bits.
+others. For example, enter `f(x:bv[8], y) := min(x, y)` on a line of
+its own. Then `sat f({3}, {5}:bv[4]) = {3}:bv[8]` gives `T` and
+`y` has four bits.
 
 `defs` shows the type that a definition has taken. A definition that is written anew starts
 without one, and a command that is refused gives none. A rule of a recurrence that is
@@ -7174,8 +7207,8 @@ with console input (and output) of the form:
 { a: "1", b: "0" }
 ```
 
-A key may be quoted (`{ "a": "1", "b": "0" }`); a member's value is always
-quoted. Write a double quote inside a value twice. For example,
+A key may be quoted (`{ "a": "1", "b": "0" }`). Quote each element
+value. Write a double quote inside a value twice. For example,
 `{ a: "say ""yes""" }` carries the text `say "yes"`. A backslash denotes itself.
 The wire literal is complete on its own line. Like every stream value, a
 `tau`-valued one included, it needs no terminating period. File streams work the same way, one wire
@@ -7189,13 +7222,13 @@ Beware, however, that a member the specification never mentions at *any* time
 point has no output stream at all, and the tuple, missing one member, is then
 never written.
 
-A member can be a function. With `type Stock = {m:bf<bv[1]>[1->1], a:bv[8]}`
-and `stock : Stock := out console` the call `stock[t].m(0)` is the value of
-the member at 0. In the wire format such a member is written by its
-values at zeros and ones, in braces of its own, as in
-`{ m: { b0: "0", b1: "1" }, a: "7" }`. Each of them is a stream, here
-`stock.m.b0` and `stock.m.b1`, as for a [stream of
-functions](#streams-of-functions). One call mentions the whole member:
+A member can be a function. Give its algebra and number of arguments.
+As for a [stream of functions](#streams-of-functions), each entry
+is a stream. The entries go in braces under the member's name.
+With `type Stock = {m:bf<bv[1]>[1->1], a:bv[8]}` and
+`stock : Stock := out console`, `stock[t].m.b0` is `stock[t].m(0)`.
+So `valid G (stock[t].m.b1 = stock[t].m(1))` gives `T`.
+One call mentions the whole member. For example,
 `run 2 steps G (stock[t].m(0) = 1 && stock[t].a = 7)` writes
 `{ m: { b0: "1", b1: "0" }, a: "7" }` at both steps.
 
@@ -7501,8 +7534,14 @@ for first, and are then not asked for again; the answer is the one for the run a
 which is taken with no update (`F`) at this prompt. Whether the specification passes the input on to
 `u` is not looked at: `u[t] = 0` where `i1[t] = 0` still refuses an update that `preview` finds good.
 
-A rule on an input stream that `u` reads is an update given at that step, also when `u` is then 0. The
-type of a rule on an input is checked when the step reads it: a conflict is an error of that step, which is
+The word `preview` can still be a name. For example, at the prompt for
+`i0` in `run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)`, give
+`preview := out console. o1[0]:bv[1] = 1.` and then `F`. The first
+line declares a stream and gives an update. The run writes 0 then 1 on `o1`.
+
+A rule on an input is an offer at the step that reads it for `u`,
+even if the specification sets `u` to 0 instead. The run checks the type
+when it reads the input. A conflict is an error of that step, which is
 not taken, and the run goes on with the next value. A row of a file cannot be given again: there a rule that
 is no formula, or conflicts, ends the run with the error (see [Streams](#streams)).
 
@@ -7692,14 +7731,18 @@ the run uses another alternative. If its truth depends on an input the
 run skipped, a later revision can drop that alternative. For an unread
 input in the proposed update itself, see [Steps without a value](#steps-without-a-value).
 
+A goal on other outputs leaves the alternatives open. So does a
+complement on other outputs that predicts an input.
+
 **An update about some steps** is a rule that asks something at these steps only. The running rules give
 way there and hold on: with `always o1[t]:bv[1] = 1` running, the update `o1[0]:bv[1] = 0` plays 0 once,
 and then 1 again. A rule that reads the step before goes on from the value the update sets, and a rule can
 prepare for a step that it knows of: with `always ([t > 0] -> o2[t]:bv[2] = o1[t-1]:bv[2])` running, the update
 `o2[2]:bv[2] = {1}:bv[2]` plays `o1 = 1` at the step before the one it names, and no rule gives way.
 
-The complement of a set that speaks only about particular steps
-can also be a condition on those steps. For example, the update
+If a set says nothing after a last step, its complement needs a
+violation by that step. This holds also when the set reads steps
+already played. For example, the update
 `{ o1[0]:bv[1] = 1 }:tau'` requires a program that can write 0
 on some input at the first step. It asks nothing of later steps.
 
@@ -7796,21 +7839,27 @@ use it too.
   different paths. The update needs one program that works for all those
   values. A running rule can give way at that step. With a new `i2`, `G (i2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 1)`
   requires 1 on `o1` at the first step. `G (o1[t]:bv[1] = i2[t-1]:bv[1])`
-  is refused. No first output can copy both bits. Tau names the input
-  if it can establish that a value of it would help. Otherwise the
-  message can give only the refusal.
+  is refused. No first output can copy both bits. On refusal Tau asks
+  whether some value of the input would help. It names the input if
+  the answer is yes or it cannot decide. If no value would help, the
+  message can give just the refusal.
 * **A discarded sample** also has one unknown value per stream and step.
   Tau refuses an update that depends on which value it had. Two reads of
   that bit still agree. At the start of an update `i2[-2]` and `i2[t-2]`
   name the same step.
 * **A step before the run or before an output existed** has no sample.
-  Each comparison written in the update that needs it can be true or
-  false independently at that step, even `o9[t-1] = o9[t-1]`. Copies of
+  When deciding whether to **take** the update, each comparison
+  written in it that needs the sample can be true or false independently
+  at that step, even `o9[t-1] = o9[t-1]`. Copies of
   one occurrence share its truth, also across the values of a quantified
-  variable. Each entry of a [stream of functions](#streams-of-functions)
-  is an output of its own, and a comparison needs the entries that its
-  arguments select. So `ex a:bv[1] o9[t-1]:bf<bv[1]>[1->1](a) != 0` holds
-  after `o9[s](0) = 1`, also if no step played `o9[s](1)`. Whole functions
+  variable. For a test such as `u[t] = 0`, see [Comparing updates](#comparing-updates).
+  Each entry of an output [stream of functions](#streams-of-functions)
+  is an output of its own. A call needs the entries that its arguments
+  select together. At `(x, x')` it never needs the entries at (0, 0)
+  or (1, 1). Two calls written out, as in `x' & f(0) | x & f(1)`,
+  read both entries. With a single call,
+  `ex a:bv[1] o9[t-1]:bf<bv[1]>[1->1](a) != 0` holds after
+  `o9[s](0) = 1`, also if no step played `o9[s](1)`. Whole functions
   are compared entry by entry in the same way. Tau refuses the update if
   the choice matters. For example,
   after `o1[s] = 0` the new `o9` does not matter in
@@ -7822,9 +7871,11 @@ For an update written at step `s`, a guard can leave step `s+1` free. With
 is missing, and `!=`, its negation, false. In a stream of functions
 that is where the arguments select a missing entry: after
 `o9[s](0) = 0` alone, `o9[-1*](a) = 1` is false at a = 0 and true at
-a = 1. So
-`always o5[t]:bv[1] = i5[t-1*]:bv[1]` does the same when `i5` is new
-or was skipped at step `s`, but copies `i5[s]` at step `s+1` when the run has it. A fixed read
+a = 1. With `o9[s](0) = 1` alone it is true at both arguments.
+
+`always o5[t]:bv[1] = i5[t-1*]:bv[1]` leaves `o5[s+1]` free when
+`i5` is new or was skipped at step `s`. When the run has `i5[s]`,
+the rule copies it at step `s+1`. A fixed read
 can also carry a star, as in `o1[-3*]`. Tau refuses a starred lookback
 in a value that `u` takes at a later step (`u[t] = i1[t-1]`), in a
 complement or in a symmetric difference. In a constant or definition
@@ -7847,11 +7898,23 @@ for unknown and missing samples apply.
 
 ### Comparing updates
 
-A value passed to `u` is compared at the step that writes it. This
-includes a value read from an input, a constant written in the rule,
-and a value passed on by an earlier update. All parts of a union or
-intersection use that same step. In `run always u[t] = i1[t] & i2[t]`
-the update must meet both proposals.
+A value passed to `u` is compared at the step that writes it to `u`.
+This is the rule in `sat` and `valid` as in a run. It holds for a value
+read from an input, a constant in the rule and a value passed on by
+an earlier update. All parts of a union or intersection use that same
+step. In `run always u[t] = i1[t] & i2[t]` the update must meet both
+proposals.
+
+Storing the value earlier does not set its start. For example,
+
+```
+tau> run 3 steps G (o1[t]:bv[1] = 0) && o2[0]:bv[1] = 0 && o2[1] = 1 && o4[0]:tau = { o2[-1]:bv[1] = 1 && o1[0]:bv[1] = 1 }:tau && u[1] = o4[0]
+```
+
+The run writes 0, 0, 1 on `o1`. The value stored at step 0 reaches
+`u` at step 1. Its `o2[-1]` sees `o2[1]` and its `o1[0]` sets `o1[2]`.
+A quoted update can be the only place that asks for an input of the
+run. The run reads that input too.
 
 The inputs of step `s` count as they arrived. Tau chooses the outputs
 together with `u[s]`. A read of `o1[-1]` in the update sees the candidate
@@ -7914,15 +7977,44 @@ A value outside an update starts at step 0. There
 are equal. As updates after `o1[0] = 1` only the second asks for 1
 again.
 
-A comparison that hangs on an output the run never had must hold after
-every past: two updates that differ after some past are not equal. An
-input that nobody read keeps its one unknown value at each step played. If
-one of the values compared also reads a stream of the run or the clock
-`run`, each comparison with such an output can be true or false at each
-step before the update, and it is the same wherever the values write it.
-So `O` of a conjunction stays below `O` of one of its members, and neither
-`O (o2[t]:bv[1] = 0)` nor `O (o2[t]:bv[1] = 1)` need have held before `o2`
-existed.
+**An output before it existed.** To compare two updates, look at
+all the values on both sides. A skipped input has one unknown value
+at each step played. A past operator over an input counts the steps
+played even if the run never read that input.
+
+* If none of the values reads a stream of the run or the clock `run`,
+  both sides use the same past of values. There is one unknown value
+  for each output at each step before the update. This holds also when
+  a past output is compared with a later input. For example, no program
+  can satisfy `o9[-1]:bv[1] = i2[0]:bv[1]`. For either past bit the
+  input can be the other bit.
+* If any value reads a stream of the run or its clock `run`, a
+  comparison about an output at a step before it existed has a truth
+  of its own there. At the same step `o9 = 0` and `o9 = 1` may **both**
+  be true, or both false. The same comparison at the same step has
+  the same truth wherever the values write it, also under a past
+  operator. A comparison that also needs a step of the update keeps
+  the dates of both reads.
+
+In both cases equality and inclusion must hold for every such past.
+Whether to **take** the update is a separate question, as in
+[Steps without a value](#steps-without-a-value).
+
+For example, declare `i1:tau := in console` and start this run anew for
+each offer. The output `o3` is 1 exactly when the offer is empty for every past.
+
+```
+tau> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+```
+
+| Offer on `i1` | `o3[0]` |
+|---|---|
+| `o9[-1]:bv[1] = i2[0]:bv[1]` | 1 |
+| `O ([run = 0] && o9[t]:bv[1] = 0) && O ([run = 0] && o9[t]:bv[1] = 1)` | 0 |
+| `O ([run = 0] && o9[t]:bv[1] = 1) && o9[-1]:bv[1] != 1` | 1 |
+
+The second offer asks for two different tests to hold at step 0 of
+the run. The last asks for one test there and its negation.
 
 Only a value or an update may name a fixed step before its start.
 `sat` and `run` refuse `o1[-1]` with "the stream position o1[-1]:tau
@@ -8637,8 +8729,10 @@ values. Off by default. The same option is `--ltl-falling-quantity` and
 default. `phi-delta-crosscheck` is retired and has no effect.
 
 * `compile-max-table-edges`: the edges of a Mealy view `tau gen` /
-`tau compile` carries as a table. 400 by default. A larger strategy is solved
-as the program runs, and 0 never carries a table.
+`tau compile` carries as a table. 400 by default. A larger strategy is
+usually solved as the program runs. If `run` builds no program, any
+positive limit permits a larger machine from the game that gave the
+verdict. Zero never carries a table.
 
 * `compile-build-timeout`: no effect. The cmake build of `tau compile` has no
 timeout of its own: only the `time-limit` or `memory-limit` of the command
@@ -8745,7 +8839,9 @@ stream's type or its family.
 stream variable. The output variable can write values to the console or into a
 file.
 
-In both cases `<name>` is any stream name and `<type>` is a type of the pack (`tau`, `sbf`, `bv[n]`, `int[n]`, `float[e,p]`, `qint`, `qlt`, `hsb`, `str`, `nlang`) or an abstract data type
+In both cases `<name>` is any stream name and `<type>` is a type of the pack
+(`tau`, `sbf`, `bv[n]`, `int[n]`, `float[e,p]`, `qint`, `qlt`, `hsb`, `str`, `nlang`),
+a [function type](#streams-of-functions) or an abstract data type
 (see [Streams](#streams) and [Type system](#type-system)). If the type is omitted
 the stream is left untyped and its type is inferred on use. For example:
 

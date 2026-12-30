@@ -25,6 +25,10 @@
 
 [Tau specifications]
 
+> type w = bv[2]
+> sat ex w:sbf (F ? T :w = 0)
+= T
+
 > n Go1[t] = 0
 = always o1[t]:tau = 0
 
@@ -819,6 +823,13 @@
 
 [What the functions are]
 
+> sat type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. ex X:K (X.ag(1) = 1 && X.ag(0) = 0 && X.a(1) = 0)
+= T
+
++ b(y:bv[2]) := y'
++ valid type P = {a:bv[2], ab:bv[2]}. all x:P all y:bv[2] (x.ab(y) = x.ab & y && x.a(y) = x.a & y)
+= T
+
 + valid all f:bf<sbf>[2->1] all x,z:sbf (f(x, z) ^ f(x', z)) = (f(0, z) ^ f(1, z))
 = T
 
@@ -1094,6 +1105,14 @@
 ~ <:c>
 
 [Streams of functions]
+
+> o1 : bf<bv[1]>[1->1] := out console
+> run 1 step o1[0](0) = 1
+~ o1[0] := { b0: "1", b1: "0" }
+
+> run 1 step o1[0]:bf<bv[1]>[1->1](0) = 1
+~ o1.b0[0] := 1
+! o1.b1
 
 > iMap : bf<bv[1]>[4->1] := in console
 > sat o1[1]:bf<bv[1]>[4->1] = iMap[1]
@@ -1568,6 +1587,16 @@
 = T
 
 > overflow off
+> f(x:bv[8], y) := min(x, y)
+> sat f({3}, {5}:bv[4]) = {3}:bv[8]
+= T
+
+> p[n](x) := x + x = 0
+> overflow off
+> sat p[0](x) := x = 0. { p[0](0:bv[2]) && p[1]({2}:bv[2]) }:tau != 0
+= T
+
+> overflow off
 > sat f(x, y) := min(x, y). f({3}, {5}) = {3}:bv[8]
 = T
 
@@ -1888,6 +1917,14 @@
 = F
 
 [Functions and predicates]
+
+> c():sbf := 0
+> p(c:sbf) := c() = c(0) && c(1) = 1
+> sat p({x1}:sbf)
+= T
+
+> valid all x:sbf (p(x) <-> p(x))
+= T
 
 + qelim ex x:sbf G (f(x) = o1[t]:sbf)
 ~ f:bf<sbf>[1->1]
@@ -2822,6 +2859,17 @@
 < { "a": "x", "b": "0" }
 ~ o[0] := { a: "1", b: "0" }
 
+> type Stock = {m:bf<bv[1]>[1->1], a:bv[8]}
+> stock : Stock := out console
+> valid G (stock[t].m.b1 = stock[t].m(1))
+= T
+
+> type Stock = {m:bf<bv[1]>[1->1], a:bv[8]}
+> stock : Stock := out console
+> run 2 steps G (stock[t].m(0) = 1 && stock[t].a = 7)
+~ stock[0] := { m: { b0: "1", b1: "0" }, a: "7" }
+~ stock[1] := { m: { b0: "1", b1: "0" }, a: "7" }
+
 > type K = {a:bv[1]}
 > n x:K != 0
 = x.a:bv[1] = 1
@@ -3033,6 +3081,13 @@
 ~ o1[2] := 5/2
 
 [Pointwise revision details]
+
+> i0:tau := in console
+> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+< preview := out console. o1[0]:bv[1] = 1.
+< F
+~ o1[0] := 0
+~ o1[1] := 1
 
 + i0:tau := in console
 + run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = i2[t]:bv[1])
@@ -3594,6 +3649,38 @@
 ~ o1[3] := T
 ~ o1[4] := T
 
+[Steps without a value]
+
+> i1:tau := in console
++ run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 1)
+< G (o1[t]:bv[1] = 1) && (all x:bv[2] o9[-1]:bf<bv[2]>[2->1](x,x') = 1)
+< F
+~ o1[0] := 0
+~ o1[1] := 1
+
+> i1:tau := in console
++ run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 1)
+< G (o1[t]:bv[1] = 1) && G ([t > 0] || (ex a:bv[1] (o9[t-1]:bf<bv[1]>[1->1](a) != 0)))
+< F
+< F
+~ o1[0] := 0
+~ o1[1] := 1
+~ o1[2] := 1
+
+> i1:tau := in console
++ run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 0)
+< G (o1[t]:bv[1] = 1) && (all a:bv[1] o9[-1*]:bf<bv[1]>[1->1](a) = 1)
+< F
+~ o1[0] := 0
+~ o1[1] := 0
+
+> i1:tau := in console
++ run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 1)
+< G (o1[t]:bv[1] = 1) && (all a:bv[1] o9[-1*]:bf<bv[1]>[1->1](a) = 1)
+< F
+~ o1[0] := 0
+~ o1[1] := 1
+
 [Comparing updates]
 
 > sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)
@@ -3601,6 +3688,26 @@
 
 > sat G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)
 = F
+
+> run 3 steps G (o1[t]:bv[1] = 0) && o2[0]:bv[1] = 0 && o2[1] = 1 && o4[0]:tau = { o2[-1]:bv[1] = 1 && o1[0]:bv[1] = 1 }:tau && u[1] = o4[0]
+~ o1[0] := 0
+~ o1[1] := 0
+~ o1[2] := 1
+
+> i1:tau := in console
+> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+< o9[-1]:bv[1] = i2[0]:bv[1]
+~ o3[0] := 1
+
+> i1:tau := in console
+> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+< O ([run = 0] && o9[t]:bv[1] = 0) && O ([run = 0] && o9[t]:bv[1] = 1)
+~ o3[0] := 0
+
+> i1:tau := in console
+> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+< O ([run = 0] && o9[t]:bv[1] = 1) && o9[-1]:bv[1] != 1
+~ o3[0] := 1
 
 > i0:tau := in console
 > run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
