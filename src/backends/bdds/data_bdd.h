@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "global_limits.h"
+#include "union_find.h"
 
 namespace idni::tau_lang {
 
@@ -732,6 +733,47 @@ inline std::vector<uint32_t> close_order(uint32_t n,
 		now = then, order = std::move(next), place = std::move(at);
 	}
 }
+
+/// The places of the bits of several numbers in a table. The numbers that one atom reads
+/// stand side by side, bit i of each beside bit i of the others, as a carry and `x = y`
+/// need it. Other numbers do not: a table that compares many numbers with constants
+/// would carry from one bit to the next what it has read of all of them. These groups
+/// stand one after the other, near those they share a junction with (close_order).
+struct bit_places {
+	/// For each number the place of its bit 0, and the way from one bit to the next.
+	std::vector<size_t> first, step;
+	/// How many places are in use.
+	size_t bits = 0;
+
+	/// @p widths of the numbers, @p joined those that one atom reads, @p junctions a
+	/// range with the numbers that each junction reads, which is not gone through where
+	/// all are joined. The places are counted from @p from.
+	void lay_out(const std::vector<size_t>& widths, index_groups& joined,
+		auto&& junctions, size_t from = 0)
+	{
+		std::vector<size_t> all(widths.size());
+		std::iota(all.begin(), all.end(), size_t{ 0 });
+		const std::vector<size_t> group = joined.numbers();
+		const std::vector<std::vector<size_t>> groups = joined.split(all);
+		std::vector<std::vector<uint32_t>> parts;
+		if (groups.size() > 1) for (const auto& read : junctions) {
+			std::set<uint32_t> part;
+			for (size_t v : read) part.insert(static_cast<uint32_t>(group[v]));
+			if (part.size() > 1) parts.emplace_back(part.begin(), part.end());
+		}
+		first.resize(widths.size());
+		step.resize(widths.size());
+		for (uint32_t g : close_order(static_cast<uint32_t>(groups.size()), parts)) {
+			size_t slices = 0;
+			for (size_t i = 0; size_t v : groups[g]) {
+				first[v] = from + bits + i++;
+				step[v] = groups[g].size();
+				slices = std::max(slices, widths[v]);
+			}
+			bits += slices * groups[g].size();
+		}
+	}
+};
 
 } // namespace idni::tau_lang
 

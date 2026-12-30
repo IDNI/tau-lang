@@ -141,6 +141,22 @@ others decide, so it never reads theirs.
 *Why not any answer for every way?* A question would then be open or decided by what was
 asked before it.
 
+### The order of the bits
+
+The size of a diagram hangs on the order of its variables, the answer does not. The bits of
+the variables that one comparison reads stand side by side, bit i of each beside bit i of
+the others, as a carry and `x = y` need it. Other variables stand one after the other, each
+near those it shares a conjunction or a disjunction with. The elimination of quantifiers
+(`blast.tmpl.h`) and this table take the same order (`bit_places`, `data_bdd.h`).
+
+*Why not bit i of all variables side by side?* A question that compares many variables with
+constants then carries from one bit to the next what it has read of all of them. Five
+choices, each made after a value from outside and each with four states, did not fit in a
+million nodes that way, and take less than 16,384 now.
+
+A question that is asked for its values keeps all variables side by side. The values are
+the first ones in the order of the bits, so another order would give others.
+
 ## Floating point
 
 **One implementation of the operations, used three times.** `float_core.h` computes IEEE

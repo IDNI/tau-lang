@@ -74,6 +74,7 @@
 #include <map>
 #include <numeric>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -174,17 +175,13 @@ struct cap_and_clock_scope {
 inline constexpr size_t pairwise_and_max = 4;
 
 /// The canonical query's bound variables as the sweep reads them: the rank of
-/// each and the width it is read at.
+/// each, the width it is read at, and the library variables of its bits
+/// (bit_places): no id may pass the universe's.
 template <NodeType node>
-struct enumeration {
+struct enumeration : bit_places {
 	subtree_unordered_map<node, size_t> rank;
 	/// Per rank, `w(x)`.
 	std::vector<size_t> width;
-	/// Per rank, the library variable of its bit 0 and the way from one of its
-	/// bits to the next.
-	std::vector<size_t> first, step;
-	/// The library variables in use: no id may pass the universe's.
-	size_t bits = 0;
 };
 
 /// The variable the member @p m of a scope's body bounds, and the width the
@@ -216,25 +213,25 @@ std::optional<std::pair<tref, size_t>> bound_of(tref m, bool universal) {
 }
 
 /// Gives the bits of each rank of @p e, the enumeration of @p k, their places as the
-/// file comment says, with room for the whole types, @p full per rank. One group
-/// alone is slice-major over all ranks.
+/// file comment says, with room for the whole types, @p full per rank.
 template <NodeType node>
 void place_bits(enumeration<node>& e, tref k, const std::vector<size_t>& full) {
 	using tau = tree<node>;
-	const size_t ranks = e.rank.size();
-	index_groups joined(ranks);
+	auto ranks = [&](const trefs& vars) {
+		std::vector<size_t> out;
+		for (tref v : vars)
+			if (const auto it = e.rank.find(v); it != e.rank.end())
+				out.push_back(it->second);
+		return out;
+	};
+	index_groups joined(e.rank.size());
 	// A chain of one connective is one junction, its links are none of their own.
 	trefs junctions;
 	subtree_unordered_set<node> links;
 	auto visit = [&](tref m) {
 		if (is_atomic_fm<node>(m)) {
-			size_t one = ranks;
-			for (tref v : tau::get(m).select_top(is<node, tau::variable>)) {
-				const auto it = e.rank.find(v);
-				if (it == e.rank.end()) continue;
-				if (one == ranks) one = it->second;
-				else joined.join(it->second, one);
-			}
+			const auto read = ranks(tau::get(m).select_top(is<node, tau::variable>));
+			for (size_t r : read) joined.join(r, read[0]);
 			return false;
 		}
 		for (size_t nt : { size_t{ tau::wff_and }, size_t{ tau::wff_or } }) {
@@ -246,30 +243,9 @@ void place_bits(enumeration<node>& e, tref k, const std::vector<size_t>& full) {
 		return true;
 	};
 	pre_order<node>(k).visit_unique(visit);
-	const std::vector<size_t> group = joined.numbers();
-	std::vector<size_t> all(ranks);
-	std::iota(all.begin(), all.end(), size_t{ 0 });
-	const std::vector<std::vector<size_t>> groups = joined.split(all);
-	std::vector<std::vector<uint32_t>> parts;
-	if (groups.size() > 1) for (tref m : junctions) {
-		std::set<uint32_t> part;
-		for (tref v : get_free_vars<node>(m))
-			if (const auto it = e.rank.find(v); it != e.rank.end())
-				part.insert(static_cast<uint32_t>(group[it->second]));
-		if (part.size() > 1) parts.emplace_back(part.begin(), part.end());
-	}
-	e.first.resize(ranks);
-	e.step.resize(ranks);
-	for (uint32_t g : close_order(static_cast<uint32_t>(groups.size()), parts)) {
-		const std::vector<size_t>& together = groups[g];
-		size_t slices = 0;
-		for (size_t i = 0; i < together.size(); ++i) {
-			e.first[together[i]] = e.bits + i + 1;
-			e.step[together[i]] = together.size();
-			slices = std::max(slices, full[together[i]]);
-		}
-		e.bits += slices * together.size();
-	}
+	// The library names no variable 0.
+	e.lay_out(full, joined, junctions | std::views::transform([&](tref m) {
+		return ranks(get_free_vars<node>(m)); }), 1);
 }
 
 /// The enumeration of the canonical @p k, whose first @p open binders are

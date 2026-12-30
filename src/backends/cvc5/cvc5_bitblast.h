@@ -12,6 +12,7 @@
 #include <functional>
 #include <initializer_list>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -255,14 +256,86 @@ struct variables {
 	std::vector<size_t> widths;
 	size_t max_w = 1;
 	bool highest_first = false;
+	bit_places places;
 
 	uint32_t bit(size_t v, size_t b) const {
-		return static_cast<uint32_t>((highest_first ? max_w - 1 - b : b)
-			* widths.size() + v);
+		return static_cast<uint32_t>(places.first[v]
+			+ places.step[v] * (highest_first ? max_w - 1 - b : b));
+	}
+
+	// The order of the bits changes the size of the table and never a verdict. But the
+	// values read off it are the first ones in that order, so a question with a
+	// @p model keeps all variables side by side, as they are met.
+	void place(const word_terms& terms, const std::vector<bool>& seen, bool model) {
+		index_groups joined(widths.size());
+		std::vector<std::vector<size_t>> read;
+		if (model) for (size_t v = 1; v < widths.size(); ++v) joined.join(v, 0);
+		else read = junctions(terms, seen, joined);
+		// Counted from the highest bit, each variable has the room of the widest.
+		places.lay_out(highest_first ? std::vector<size_t>(widths.size(), max_w)
+			: widths, joined, read);
+	}
+
+	// Joins the variables that one atom reads, and gives what each junction reads. For an
+	// atom one variable stands, a free one or else the outermost, the first of the bound
+	// ones. So what a binder leaves is what the formula reads from outside of it.
+	std::vector<std::vector<size_t>> junctions(const word_terms& terms,
+		const std::vector<bool>& seen, index_groups& joined) const
+	{
+		// Of each term: it stands below an atom, it continues a junction of its own
+		// kind, how many terms still ask for what it reads, and that.
+		std::vector<bool> below(terms.size(), false), link(terms.size(), false);
+		std::vector<size_t> askers(terms.size(), 0);
+		std::vector<std::set<size_t>> reads(terms.size());
+		// A term has a higher number than its operands.
+		for (size_t i = terms.size(); i-- > 0; ) {
+			const word_term t{ i };
+			const Kind k = terms.kind(t);
+			if (!seen[i] || k == Kind::VARIABLE_LIST) continue;
+			for (size_t j = cvc5_first_input(k); j < terms.count(t); ++j) {
+				const word_term x = terms.operand(t, j);
+				++askers[place_of(x)];
+				if (below[i] || terms.width(x)) below[place_of(x)] = true;
+				if (terms.kind(x) == k) link[place_of(x)] = true;
+			}
+		}
+		std::vector<std::vector<size_t>> out;
+		for (size_t i = 0; i < terms.size(); ++i) {
+			const word_term t{ i };
+			const Kind k = terms.kind(t);
+			if (!seen[i] || k == Kind::VARIABLE_LIST) continue;
+			std::set<size_t>& all = reads[i];
+			if (const auto it = index.find(t); it != index.end())
+				all.insert(it->second);
+			bool atom = below[i];
+			for (size_t j = cvc5_first_input(k); j < terms.count(t); ++j) {
+				const size_t x = place_of(terms.operand(t, j));
+				atom |= terms.width(word_term{ x }) > 0;
+				// the last one takes the set, so a long junction copies none
+				std::set<size_t> part = --askers[x] ? reads[x]
+					: std::move(reads[x]);
+				if (part.size() > all.size()) part.swap(all);
+				all.merge(part);
+			}
+			if (atom && !all.empty()) {
+				const size_t one = *std::ranges::min_element(all, {}, [&](size_t v) {
+					return std::pair{ terms.kind(met[v]) == Kind::VARIABLE, v }; });
+				for (size_t v : all) joined.join(v, one);
+				all = { one };
+			}
+			if (cvc5_first_input(k)) {
+				const word_term bound = terms.operand(t, 0);
+				for (size_t j = 0; j < terms.count(bound); ++j)
+					all.erase(index.at(terms.operand(bound, j)));
+			}
+			if ((k == Kind::AND || k == Kind::OR) && !atom && !link[i])
+				out.emplace_back(all.begin(), all.end());
+		}
+		return out;
 	}
 
 	bool scan(const word_terms& terms, word_term root, size_t max_width,
-		size_t product, bool& outgrown)
+		size_t product, bool& outgrown, bool model)
 	{
 		std::vector<bool> seen(terms.size(), false);
 		std::vector<word_term> todo{ root };
@@ -313,7 +386,8 @@ struct variables {
 				todo.push_back(terms.operand(t, i));
 		}
 		// A BDD variable is a 32-bit number below the two the table reserves.
-		return widths.size() <= (data_bdd::freed - 1) / max_w;
+		place(terms, seen, model);
+		return places.bits < data_bdd::freed;
 	}
 
 	// Follow the low branch wherever it reaches true. Skipped bits stay
@@ -321,7 +395,7 @@ struct variables {
 	void read(const word_terms& terms, const data_bdd& bdd, id n,
 		bit_model& model) const
 	{
-		std::vector<bool> set(widths.size() * max_w, false);
+		std::vector<bool> set(places.bits, false);
 		while (n != data_bdd::T) {
 			const auto& x = bdd.nodes[n];
 			if (x.lo != data_bdd::F) n = x.lo;
@@ -343,7 +417,7 @@ struct variables {
 	bool read_extreme(const word_terms& terms, data_bdd& bdd, id n,
 		bit_model& model) const
 	{
-		std::vector<int> fixed(widths.size() * max_w, -1);
+		std::vector<int> fixed(places.bits, -1);
 		std::vector<size_t> seen(bdd.nodes.size(), 0);
 		size_t walk = 0;
 		// Most walks reach true at once, where quantify() sees every node.
@@ -505,7 +579,7 @@ inline bits circuit(const word_terms& terms, word_term t, data_bdd& bdd,
 		return bits(from, from + static_cast<std::ptrdiff_t>(terms.width(t)));
 	}
 	case Kind::FORALL: case Kind::EXISTS: {
-		std::vector<bool> qs(vars.widths.size() * vars.max_w, false);
+		std::vector<bool> qs(vars.places.bits, false);
 		const word_term bound = terms.operand(t, 0);
 		for (size_t i = 0; i < terms.count(bound); ++i) {
 			auto it = vars.index.find(terms.operand(bound, i));
@@ -526,7 +600,7 @@ inline bits circuit(const word_terms& terms, word_term t, data_bdd& bdd,
  * by building the BDD of its bits.
  *
  * Every bit of every variable is a BDD variable, the same bit of all
- * variables side by side, so a comparison of two values stays linear in
+ * variables of one atom side by side, so a comparison of two values stays linear in
  * their width. Operators become circuits (bit_circuits) and a quantifier
  * quantifies the bits of its variables, so a formula of any quantifier
  * alternation is decided exactly: the BDD of a closed formula is true or
@@ -583,7 +657,7 @@ inline std::optional<bool> cvc5_bitblast_sat(const word_terms& terms, word_term 
 	bool& exceeded = outgrown ? *outgrown : ignored;
 	exceeded = false;
 	variables vars;
-	if (!vars.scan(terms, f, max_width, max_product_width, exceeded))
+	if (!vars.scan(terms, f, max_width, max_product_width, exceeded, model))
 		return std::nullopt;
 
 	// Node ids are 32-bit.
