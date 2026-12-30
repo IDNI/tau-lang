@@ -36,7 +36,14 @@ give it a different meaning.
   - Over finite traces a rule of a recurrence that no call reaches can still stop the answer.
   - A run can read a line of an input file where a 0 read or played earlier makes that input unnecessary, so it can end for want of a line.
   - A strategy printed as HOA or DOT joins independent parts of a specification that were printed one by one before.
-- Goals inside goals, `until` nested four deep and reads thousands of steps back can take very long.
+  - A call with too few or too many arguments stops a question also where it stands in a rule that the question never reaches. After `foo(x,y) := x`, `p[n,n]() := foo(0) = 0` and `p[n,m]() := T`, `sat p[0,1]()` is refused and should give T. Correct the call.
+  - After `set ltl-semantics`, a definition typed before it that holds a set in braces stops a question even if the question never reaches it. Type the definition again, as the message says.
+  - Two reads of a step that a finite trace does not have count as equal in the head of a definition. After `set ltl-semantics finite`, `h(x,x) := F` and `h(x,y) := T`, `sat G h(o1[t+1]:sbf,o1[t+1]')` gives T and should be refused.
+  - `solve --min` and `solve --max` can take the unknowns in another order when a recurrence stands first. After `p[0](x:bv[1]) := x = x` and `p[n](x:bv[1]) := p[n-1](x)`, `solve --min (p(a:bv[1]) && b:bv[1] != a)` should give a = 0 and b = 1. Write `a:bv[1] = a &&` in front.
+  - A rational constant whose name begins with `_w_ps` is taken for a value of Tau's own. `valid -(G o1[t-1]:qlt != {_w_ps_d_1_o1}:qlt)` gives T and should give F. Choose another name.
+  - An update that reads an input more than 32 steps back is refused although a running rule still holds that input. Set `revision-history-steps` higher before the run.
+- Over finite traces two sets in braces that name no stream count as everything together when each trace is in one of them, although a program whose input decides the length is in neither. After `set ltl-semantics finite`, `sat { !(F [t >= 1]) }:tau | { F [t >= 1] }:tau = 1` gives T and should give F.
+- Goals inside goals, `until` nested four deep and reads thousands of steps back can take very long. So can runs of a thousand steps with a counter or with updates, the least value of a wide output between two bounds, products of twenty sums, and a call that recurs twenty times inside a temporal formula.
 - Under `overflow off`, a formula that `subst`, `select` or `unrealizable_core` returns can lack the condition that kept a divisor from 0. It is then decided and not refused.
 - Questions marked `open` in [the regression files](tests/repl/regressions) give the expected answers for some of these and for other known faults.
 
