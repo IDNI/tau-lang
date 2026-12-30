@@ -1237,3 +1237,46 @@ complement_of_a_test_of_an_unread_input_is_empty
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> { i2[-1]:bv[1] = 1 }:tau'
+
+# Two updates are compared after the steps the run has played. Here step 0
+# plays o2 = 1. From then on one update asks for o2 = 0 and the other for
+# o4 = 1 as well. From step 0 on neither would have a program.
+two_values_of_u_that_differ_only_after_the_steps_played_are_not_equal
+	right o1 0
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 step always (((i1[t] = i3[t]) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t] && o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0)
+	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0)
+	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1)
+
+two_values_of_u_that_differ_only_after_the_steps_played_two_steps
+	right o1 0 1
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 2 steps always (((i1[t] = i3[t]) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t] && o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0)
+	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0)
+	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1)
+	> F
+	> F
+
+value_of_u_and_a_written_value_that_differ_only_after_the_steps_played
+	right o1 0
+	> i1:tau := in console
+	> run 1 step always (((i1[t] = { always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t] && o2[t]:bv[1] = 1 && o4[t]:bv[1] = 0)
+	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0)
+
+two_values_of_u_that_agree_after_the_steps_played_are_equal
+	right o1 1
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 step always (((i1[t] = i3[t]) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t] && o2[t]:bv[1] = 1 && o4[t]:bv[1] = 0)
+	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0)
+	> always (o2[t]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)))
+
+two_values_of_u_in_the_order_when_they_differ_after_the_steps_played
+	right o1 0
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 step always (((i1[t] <= i3[t]) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t] && o2[t]:bv[1] = 1 && o4[t]:bv[1] = 0)
+	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0)
+	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1)

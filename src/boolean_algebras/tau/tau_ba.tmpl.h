@@ -891,7 +891,7 @@ static bool same_as_written(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 static tau_ba<BAs...> combine(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b,
-	tau_parser::nonterminal op)
+	tau_parser::nonterminal op, bool of_updates = false)
 {
 	++ba_fold_effects;
 	using value = tau_ba<BAs...>;
@@ -907,7 +907,7 @@ static tau_ba<BAs...> combine(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b,
 			if (read_with_run(left) && same_as_written(left, right))
 				return value(value(tau::_F()), true);
 		}
-		return value(combine(value(a, false), value(b, false), op), true);
+		return value(combine(value(a, false), value(b, false), op, true), true);
 	}
 
 	const bool written = a.written_relative || b.written_relative;
@@ -919,8 +919,10 @@ static tau_ba<BAs...> combine(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b,
 	};
 	if (auto c = written_constant(a)) return with_constant(a, *c, b);
 	if (auto c = written_constant(b)) return with_constant(b, *c, a);
-	// A step compares a typed value with the normal form it committed.
-	if (op == tau::bf_xor && run_values_depth > 0
+	// A step compares a typed value with the normal form it committed. That
+	// form speaks of step zero: two updates without a program from there on
+	// can still differ after the steps the run has played.
+	if (op == tau::bf_xor && !of_updates && run_values_depth > 0
 		&& a.written_relative == b.written_relative && same_as_written(a, b))
 			return value(tau::_F());
 
