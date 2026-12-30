@@ -123,3 +123,59 @@ the_pipeline_can_decide_the_written_value_beside_a_goal
 	flags --ltl-fixpoint-route off
 	right T
 	> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 0 }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)
+
+# README, The time of an update. At s = 0, s+1-1 is 0. The forced
+# o2[0] = 0 makes the written value empty. At s = 1 it is empty again.
+two_equalities_can_both_require_the_empty_update
+	right o2 0 0
+	right u 0 0
+	> run 2 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)
+
+# README, The time of an update. The two [-1] reads are of the very
+# first move at s = 0. Every choice of its outputs is open. Equal bits
+# give the same set, whether empty or full, again at s = 1.
+two_written_values_can_choose_equal_outputs_on_every_move
+	right ends
+	right text o2\[0\] +:= [01]
+	right text o4\[0\] +:= [01]
+	right text o2\[1\] +:= [01]
+	right text o4\[1\] +:= [01]
+	right no o[24]\[0\] +:= 0.*o[24]\[0\] +:= 1|o[24]\[0\] +:= 1.*o[24]\[0\] +:= 0
+	right no o[24]\[1\] +:= 0.*o[24]\[1\] +:= 1|o[24]\[1\] +:= 1.*o[24]\[1\] +:= 0
+	> run 2 steps G (u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = { o4[-1]:bv[1] = 1 }:tau)
+
+# README, The time of an update. Even at s = 0, [-1] reads the output
+# copied from this input. Input 0 makes u empty, so no program can
+# guarantee a nonempty value for every input. No step may start.
+a_forced_empty_update_refutes_nonemptiness_before_play
+	right refused
+	right text not executable: it is unrealizable|Tau specification is unsat
+	right no o2\[0\] +:=|no outputs in its move|no value of an output
+	input i2 0 0
+	> i2:bv[1] := in file("i2")
+	> run 2 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)
+
+# README, The time of an update. At step 0 the sample is o2[0].
+# Repeating the all-zero move is a witness for both equalities.
+sat_can_write_the_empty_value_and_zero_together
+	right T
+	> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)
+
+# README, The time of an update. The two outputs can both be zero
+# starting at step 0, so u can equal both values forever.
+sat_can_choose_the_outputs_read_only_by_written_values
+	right T
+	> sat G (u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = { o4[-1]:bv[1] = 1 }:tau)
+
+# README, The time of an update. Input 0 on the first move forces the
+# very o2[0] read by [-1] to be 0. Satisfiability needs every input.
+sat_cannot_keep_a_forced_empty_update_nonempty
+	right F
+	> sat G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)
+
+# README, The time of an update. The initial word is 1, hence odd
+# already at step 0. Adding two modulo 16 preserves its low bit. The
+# written value and 1 therefore agree even after wraparound.
+an_odd_word_keeps_the_written_value_full_across_steps
+	right o2 1 3 5
+	> run 3 steps o2[0]:bv[4] = {1} && G ([t > 0] -> o2[t]:bv[4] = o2[t-1]:bv[4] + {2}) && G (u[t] = { (o2[-1]:bv[4] & {1}:bv[4]) = {1}:bv[4] }:tau && u[t] = 1 && u[t] != 0)

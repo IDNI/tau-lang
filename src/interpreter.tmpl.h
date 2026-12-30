@@ -1857,8 +1857,6 @@ static tref fixed_copy_event(tref fm) {
 // Defined below, beside the other helpers of the update stream.
 template <NodeType node>
 static tref with_updates_marked(tref fm, tref beside);
-template <NodeType node>
-static std::set<std::string> update_carrying_streams(tref fm, bool* compares = nullptr);
 
 // The direct fixpoint route plays the original formula, whose normal form
 // can need more events than the route can represent. A constant that is compared
@@ -1995,6 +1993,10 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 		spec = resolve_io_vars<node>(ctx, compiled.formula);
 	}
 	spec = with_updates_marked<node>(spec, nullptr);
+	// Keep the samples and their constraints in the same game, also
+	// when the comparison is the only use of an output of the move.
+	if constexpr (pack_has_tau_ba_v<node>)
+		spec = written_values_at_step<node>(spec);
 	// the hidden 0/1 streams of the run, in the carrier the spec's types
 	// name; kept on the interpreter for the steps
 	bool_carrier_scope<node> carrier(spec);

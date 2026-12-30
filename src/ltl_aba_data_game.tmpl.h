@@ -8164,6 +8164,7 @@ struct data_game_search {
 	result<data_game_verdict>& r;
 	report& drops;
 	bool keep_moves = false;
+	bool copies_may_conflict = false;
 	const decltype(limits_deadline()) deadline = limits_deadline();
 	const bool atoms_read_constants = std::ranges::any_of(atoms,
 		[](const auto& a) { return reads_constant<node>(a.first); });
@@ -8284,8 +8285,7 @@ struct data_game_search {
 		if (!start) return;
 		if (!rigid) {
 			wins = codes.reached(*start);
-			// Different texts can coincide at the step (step_names_its_sets).
-			if (codes.w.copy_type != SIZE_MAX && wins == false) wins.reset();
+			if (copies_may_conflict && wins == false) wins.reset();
 			if (strategy && wins == true && (bits || !view)) code_moves(codes, view);
 			return;
 		}
@@ -8589,43 +8589,58 @@ struct step_relations {
 	}
 };
 
+template <NodeType node>
+static bool is_carried_constant(tref b) {
+	if (!is_set_constant<node>(b)) return false;
+	const auto& c = tree<node>::get(b)[0];
+	return is_spec_type<node>(c.get_ba_type()) && c.get_ba_constant_id()
+		&& with_spec<bool>(c, [](const auto& x) { return x.run_update; });
+}
+
 // The constants of @p atoms that an update carries (tau_ba::run_update), each once.
 template <NodeType node>
 trefs carried_constants(const game_atoms& atoms) {
 	using tau = tree<node>;
 	subtree_set<node> found;
 	for (const auto& [atom, _] : atoms)
-		for (tref b : tau::get(atom).select_top([](tref b) {
-			if (!is_set_constant<node>(b)) return false;
-			const auto& c = tau::get(b)[0];
-			return is_spec_type<node>(c.get_ba_type()) && c.get_ba_constant_id()
-				&& with_spec<bool>(c, [](const auto& x) { return x.run_update; });
-		})) found.insert(tau::trim_right_sibling(b));
+		for (tref b : tau::get(atom).select_top(is_carried_constant<node>))
+			found.insert(tau::trim_right_sibling(b));
 	return { found.begin(), found.end() };
 }
 
 // unplayed_steps.h includes the game through satisfiability.h.
 template <NodeType node> struct unplayed_steps;
 template <NodeType node> static bool is_clock_of_run(tref n);
+// interpreter.tmpl.h
+template <NodeType node>
+static std::set<std::string> update_carrying_streams(tref fm, bool* compares = nullptr);
 
-// A verdict has no interpreter to supply a sample or check the outputs of
-// a proposed move. Write the conditions on those samples into the game,
-// before separating its streams or renaming inputs for a counterexample.
+// Both a program and a verdict need the relation between the written
+// values and the move before separating streams, eliminating outputs
+// or renaming inputs for a counterexample. A program already has the
+// marks. A verdict supplies a marked copy beside the original question.
 // As in choose_update_move_, use a parameter per sample, shared by every
 // literal. A comparison of samples alone takes just two branches, even
 // for an infinite type. A read mixed with a future value can instead be
 // tabulated over a finite type. Keep the original question if that fails.
 template <NodeType node>
-static tref written_values_at_step(tref fm, tref marked) {
+static tref written_values_at_step(tref fm, tref marked = nullptr) {
 	using tau = tree<node>;
 	using steps = unplayed_steps<node>;
-	if (fm == marked) return fm;
+	if (!marked) marked = fm;
+	if (!tau::get(marked).find_top(is_carried_constant<node>)) return fm;
+	// A single assignment passes the text to revision. Only a
+	// comparison can ask the game to choose a sample for it.
+	bool compares;
+	update_carrying_streams<node>(marked, &compares);
+	if (!compares) return fm;
+	const use_hooks_guard<node> keep(false);
 	std::map<std::string, tref> streams;
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
 		streams.emplace(get_var_name<node>(v), v);
 	subtree_map<node, tref> changes;
 	for (tref a : tau::get(marked).select_top(is_atomic_fm<node>)) {
-		const auto written = carried_constants<node>({ { a, "" } });
+		const auto written = tau::get(a).select_top(is_carried_constant<node>);
 		if (written.empty()) continue;
 		tref at = nullptr;
 		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>)) {
@@ -8645,10 +8660,16 @@ static tref written_values_at_step(tref fm, tref marked) {
 				: j - get_io_var_shift<node>(v);
 			if (when >= 0) return {};
 			const auto& name = get_var_name<node>(v);
-			const auto s = streams.find(name);
+			auto s = streams.find(name);
 			const size_t tid = tau::get(v).get_ba_type();
+			// A comparison can itself be the only constraint on an
+			// output of this move. Its value is still the player's to
+			// choose. Never invent a past step or an input to read.
+			if (s == streams.end() && when == -1
+				&& io_var_direction<node>(io_var_node<node>(v)) == 2)
+				s = streams.emplace(name, read_steps_back<node>(v, 0)).first;
 			if (s == streams.end() || tau::get(s->second).get_ba_type() != tid
-				|| base <= std::numeric_limits<int_t>::min() - (when + 1)) {
+				|| (when < -1 && base < -(when + 1))) {
 				complete = false;
 				return {};
 			}
@@ -8747,10 +8768,12 @@ static tref written_values_at_step(tref fm, tref marked) {
 // Whether a step asks of the sets only what each of them is: given what is known
 // before its outputs are chosen, certain equalities such as `u[t] = {...}` have to
 // hold, whatever the other outputs are. A move copying whole texts then
-// stays a move when two different texts denote the same set. The converse
-// need not hold (u = C && u = 1), so only a win on names counts.
+// stays a move when two different texts denote the same set. A single
+// positive copy always has a solution. Only simultaneous equations
+// (u = C && u = 1) can lose on names and still win on values.
 template <NodeType node>
-bool step_names_its_sets(const data_arena<node>& arena, const game_atoms& atoms) {
+bool step_names_its_sets(const data_arena<node>& arena, const game_atoms& atoms,
+	bool& copies_may_conflict) {
 	using tau = tree<node>;
 	using chooser = typename data_arena<node>::chooser;
 	auto current = [](tref v) {
@@ -8810,6 +8833,7 @@ bool step_names_its_sets(const data_arena<node>& arena, const game_atoms& atoms)
 		return !bdd.full;
 	};
 	auto without_sets = [&](data_bdd::id x) { return bdd.quantify(x, sets, true); };
+	bool together = false;
 	for (const auto& v : arena.v) {
 		const bool moves = v.mover == 1 && v.picks == chooser::outputs;
 		data_bdd::id all = data_bdd::F;
@@ -8824,12 +8848,18 @@ bool step_names_its_sets(const data_arena<node>& arena, const game_atoms& atoms)
 		}
 		bool holds = true;
 		if (moves) bdd.each_node(all, [&](const auto& n) {
-			holds = holds && (!sets[n.var] || n.lo == data_bdd::F); });
+			if (!sets[n.var]) return;
+			holds = holds && n.lo == data_bdd::F;
+			// All set variables are consecutive in this order. A
+			// second required equality must follow the first directly.
+			if (n.hi > data_bdd::T && sets[bdd.nodes[n.hi].var]) together = true;
+		});
 		// every move asks for the same equalities, and nothing else asks for one
 		for (data_bdd::id x : each) holds = holds && x == (moves
 			? bdd.conj(all, without_sets(x)) : without_sets(x));
 		if (!holds || bdd.full) return false;
 	}
+	copies_may_conflict = together;
 	return true;
 }
 
@@ -8995,8 +9025,9 @@ result<data_game_verdict> solve_data_game(
 	// A step that only asks for copies can win by copying their texts.
 	// Otherwise play the texts as supplied values in every pass. Only
 	// the original formulas may follow an inconclusive input game.
+	bool copies_may_conflict = false;
 	if (!written.empty()) {
-		if (step_names_its_sets<node>(arena, atoms)) {
+		if (step_names_its_sets<node>(arena, atoms, copies_may_conflict)) {
 			copy_type = find_ba_type<node>(written.front());
 			if (!first_window()) return r.with_value(data_game_verdict::undecided);
 		} else if (won_through_inputs())
@@ -9011,7 +9042,7 @@ result<data_game_verdict> solve_data_game(
 		<< (formulas && has_first_window ? ", then formula regions" : "");
 
 	data_game_search<node> game{ arena, atoms, formulas, codes_only,
-		strategy, constants_condition, r, drops, !written.empty() };
+		strategy, constants_condition, r, drops, !written.empty(), copies_may_conflict };
 	const bool again = !has_first_window
 		|| game.first_table(*window, data_game_bdd_caps(!codes_only));
 	game.formula_passes(question);
