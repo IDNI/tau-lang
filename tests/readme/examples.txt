@@ -1631,7 +1631,9 @@
 
 > overflow off
 + f(x):bv[8] := x + x
-~ has width 9, but its position needs width 8
+~ [1] f(x):bv[8] :=
++ sat f({100}:bv[7]) = {200}:bv[8]
+= T
 
 > overflow off
 > f(a:bv[8]) := a + a
@@ -4495,10 +4497,12 @@
 > n { 3 }:bv[4]*x:bv[4] = (bv[8]) z:bv[4]
 ~ { 3 }:bv[4]*x:bv[4] = (bv[8]) z:bv[4]
 
-# The sum is wider than the declared result.
+# The argument has to leave room for the carry.
 > overflow off
 + f(x):bv[8] := x + {1}
-! [1]
+~ [1]
++ sat f({255}:bv[8]) = 0
+! %1
 
 > overflow off
 > f(x):bv[8] := x'

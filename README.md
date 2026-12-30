@@ -6344,10 +6344,14 @@ type, it takes the result type when known.
 
 In the first row `x` has eight bits and the sum has nine. In the
 second `y` has four bits. In the third both parameters take eight
-bits from the result. A definition entered as a command of its own has no
-call yet and takes these types at once. After `f(x:bv[8], y) := min(x, y)`
-on a line of its own `y` has eight bits. Tau refuses `f(x, y) := min(x, y)`
-on its own in this mode, since nothing gives a width.
+bits from the result.
+
+A definition entered as a command of its own keeps open what its text
+leaves open. The first command that uses it gives these types, also
+through another definition and inside a value of type `tau`. Only then
+does a parameter still without a type take the common type of the
+others. After `f(x:bv[8], y) := min(x, y)` on a line of its own, a call
+whose second argument has four bits gives `y` four bits.
 
 `defs` shows the type that a definition has taken. A definition that is written anew starts
 without one, and a command that is refused gives none. A rule of a recurrence that is

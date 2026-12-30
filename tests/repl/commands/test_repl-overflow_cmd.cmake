@@ -377,12 +377,12 @@ add_repl_test(overflow_cmd-remainder_by_untyped_zero
 	"the divisor can be 0" ${_err} REQUIRES bv)
 
 # ---- first review --------------------------------------------------------
-# The head gives x eight bits. Its sum needs nine. The following
-# command sees an undefined f. A written cast can discard the carry.
+# The call gives x eight bits. Its sum needs nine, and the head has
+# eight. A written cast can discard the carry.
 add_repl_test(overflow_cmd-review1_function_with_arithmetic
 	"overflow off. f(x):bv[8] := x + x. n f({255}:bv[8])"
-	"has width 9, but its position needs width 8.*%1: f\\(1:bv\\[8\\]\\)[\r\n]"
-	FAIL_REGEX "%2:" REQUIRES bv)
+	"has width 9, but its position needs width 8"
+	FAIL_REGEX "%1:" REQUIRES bv)
 add_repl_test(overflow_cmd-review1_body_with_a_cast
 	"overflow off. f(x:bv[8]) := (bv[8]) (x + {1}:bv[4]). n f({255}:bv[8])"
 	"%1: 0:bv\\[8\\][\r\n]" REQUIRES bv)
