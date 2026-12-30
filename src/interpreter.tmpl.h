@@ -5494,16 +5494,10 @@ unplayed_steps<node> interpreter<node>::steps_before_(
 		};
 		auto from_update = [start](tref x) { return x ? fixed_steps_moved<node>(
 			shift_time_constraints<node>(x, -start), -start) : nullptr; };
-		for (const bool most : { false, true }) {
-			auto run = history_reader(0, start, 0,
-				[most](tref, int_t) { return most ? tau::_T() : tau::_F(); },
-				false, true, sample);
-			if (const tref here = from_update(run.value_at(on_run, start - 1, false)))
-				(most ? s.greatest : s.least) = here;
-			if (!s.read) s.read = run.missing_read, s.step = run.missing_step;
-		}
-		// Values are compared after every past: each missing comparison is a parameter.
-		if (compares && s.read && !tau::subtree_equals(s.least, s.greatest)) {
+		// In a comparison a bound name reads a dated value. Even equal
+		// bounds for a single truth shared by every argument cannot
+		// settle that question. Read the actual formula first.
+		if (compares) {
 			auto truth = [start](tref a, int_t j) {
 				if (const tref held = steps::truth_in_comparison(a, [=](tref v) {
 					return (is_io_initial<node>(v) ? get_io_time_point<node>(v)
@@ -5511,11 +5505,25 @@ unplayed_steps<node> interpreter<node>::steps_before_(
 				// One with a step to come or a bound name stays a comparison,
 				// as for a direct read. from_update moves its dates back.
 				const use_hooks_guard<node> hooks_off(false);
-				return with_reads<node>(a, [j](tref v) {
+				return with_reads<node>(constraints_at<node>(a, j), [j](tref v) {
 					return is_io_initial<node>(v) ? nullptr
 						: read_at_step<node>(v, j + steps_ahead<node>(v)); }); };
-			s.exact = from_update(history_reader(0, start, 0, truth, false, true, sample)
-				.value_at(on_run, start - 1, false));
+			auto run = history_reader(0, start, 0, truth, false, true, sample);
+			s.exact = from_update(run.value_at(on_run, start - 1, false));
+			if (s.exact) {
+				s.read = run.missing_read, s.step = run.missing_step;
+				if (!s.read) s.least = s.greatest = s.exact;
+			}
+		}
+		// Revision asks about independent truths. Keep the bounds
+		// also when the fold could give no exact reading.
+		if (!s.exact) for (const bool most : { false, true }) {
+			auto run = history_reader(0, start, 0,
+				[most](tref, int_t) { return most ? tau::_T() : tau::_F(); },
+				false, true, sample);
+			if (const tref here = from_update(run.value_at(on_run, start - 1, false)))
+				(most ? s.greatest : s.least) = here;
+			if (!s.read) s.read = run.missing_read, s.step = run.missing_step;
 		}
 		// as the update names it
 		if (s.read && is_io_initial<node>(s.read))
