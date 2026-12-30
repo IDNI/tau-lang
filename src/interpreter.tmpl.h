@@ -7570,6 +7570,23 @@ struct fold_run_history {
 		}
 	}
 
+	static bool is_temporal(size_t nt) {
+		return nt == tau::wff_once || nt == tau::wff_historically
+			|| is_temporal_op(nt);
+	}
+	static bool has_temporal(tref f) {
+		return tau::get(f).find_top([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::wff) && t.has_child()
+				&& is_temporal(t[0].get_type()); }) != nullptr;
+	}
+	// the same at every step: reads no step relative to it
+	static bool same_at_every_step(tref f) {
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+			if (!is_io_initial<node>(v)) return false;
+		return !tau::get(f).find_top(is<node, tau::constraint>);
+	}
+
 private:
 	const int_t anchor, start, oldest;
 	const bool keeps_unread;
@@ -7623,22 +7640,6 @@ private:
 		return constant(since ? or3(right, inner) : and3(right, inner));
 	}
 	static tref neg3(tref a) { return a ? neg(a) : nullptr; }
-	static bool is_temporal(size_t nt) {
-		return nt == tau::wff_once || nt == tau::wff_historically
-			|| is_temporal_op(nt);
-	}
-	static bool has_temporal(tref f) {
-		return tau::get(f).find_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::wff) && t.has_child()
-				&& is_temporal(t[0].get_type()); }) != nullptr;
-	}
-	// the same at every step: reads no step relative to it
-	static bool same_at_every_step(tref f) {
-		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
-			if (!is_io_initial<node>(v)) return false;
-		return !tau::get(f).find_top(is<node, tau::constraint>);
-	}
 
 	// The value of @p fm at step j < start, as a formula read at start:
 	// T or F when the steps before start settle it, nullptr when unknown.
