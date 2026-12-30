@@ -7790,9 +7790,7 @@ brings are read by its value, not by its words: `o1[t] = 0 && o2[t] = o1[t]` is 
 The run then also says when nothing settles what an output is where its rule gives way.
 
 **The parts an update does not touch** play on as if there had been none: their rules, time constraints and
-goals read the clock and the values of the run as before. An update that asks nothing new, after every past, leaves all as
-it is. A past counts here also when this run has not reached it: with `o1[t]:sbf = 1` running,
-`o1[t]:sbf = o1[t-1]:sbf` is new, since after a step with `o1 = 0` it asks for 0. So with
+goals read the clock and the values of the run as before. With
 `[t > 0] -> u[t] = this[t]`, which writes the running specification back at every step from step 1 on, a
 counter goes on counting. Without the guard, `this[0]` still holds a start such as `o1[0]:bv[4] = 0`. As an update this is a
 demand on its own first step, `o1[1] = 0`, and the counter starts again.
