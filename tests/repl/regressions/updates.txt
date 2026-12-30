@@ -10309,6 +10309,8 @@ update_that_hangs_on_what_the_rule_did_not_read_is_refused
 	> F
 	> G ((o3[t]:bv[1] = 1) <-> O (i3[t]:bv[1] = 1))
 	> F
+	> F
+
 # One program writing one satisfies either branch, which branch
 # depending on the unread word. An impossible branch at a different
 # valuation cannot exclude it. No list of word values is needed.
@@ -10581,3 +10583,47 @@ update_that_binds_a_constant_of_its_own_context_is_taken
 	> <bob:c>:bv[1] = 0 && G (o2[t]:bv[1] = 1)
 	> F
 	> F
+
+# Where the input was 1 a program is in the set, and where it was 0 one is outside. A value and its
+# complement are never both 0: values of type tau are a Boolean algebra.
+neither_once_of_an_unread_input_nor_its_complement_is_empty
+	right o3 0
+	right o4 0
+	> i1:tau := in console
+	> run 1 steps always ((o3[t]:bv[1] = 1 <-> i1[t] = 0) && (o4[t]:bv[1] = 1 <-> i1[t]' = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (o2[t]:bv[1] = 1 && (O (i2[t]:bv[1] = 1)))
+
+neither_a_test_of_an_unread_bit_nor_its_complement_is_empty
+	right o3 0
+	right o4 0
+	> i1:tau := in console
+	> run 1 steps always ((o3[t]:bv[1] = 1 <-> i1[t] = 0) && (o4[t]:bv[1] = 1 <-> i1[t]' = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> i2[-1]:bv[1] = 1
+
+neither_a_lookback_at_an_unread_bit_nor_its_complement_is_empty
+	right o3 0
+	right o4 0
+	> i1:tau := in console
+	> run 1 steps always ((o3[t]:bv[1] = 1 <-> i1[t] = 0) && (o4[t]:bv[1] = 1 <-> i1[t]' = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ([t = 0] -> i2[t-1]:bv[1] = 1)
+
+neither_a_goal_that_an_unread_bit_meets_nor_its_complement_is_empty
+	right o3 0
+	right o4 0
+	> i1:tau := in console
+	> run 1 steps always ((o3[t]:bv[1] = 1 <-> i1[t] = 0) && (o4[t]:bv[1] = 1 <-> i1[t]' = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> sometimes (i2[t-1]:bv[1] = 1)
+
+neither_once_of_an_unread_input_with_a_goal_nor_its_complement_is_empty
+	right o3 0
+	right o4 0
+	> i1:tau := in console
+	> run 1 steps always ((o3[t]:bv[1] = 1 <-> i1[t] = 0) && (o4[t]:bv[1] = 1 <-> i1[t]' = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> O ((i2[t]:bv[1] = 1) && (sometimes (o2[t]:bv[1] = 1)))
+
+a_set_that_asks_for_an_input_is_empty_and_its_complement_is_not
+	right o3 1
+	right o4 0
+	> i1:tau := in console
+	> run 1 steps always ((o3[t]:bv[1] = 1 <-> i1[t] = 0) && (o4[t]:bv[1] = 1 <-> i1[t]' = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (o2[t]:bv[1] = 1 && i2[t]:bv[1] = 1)
