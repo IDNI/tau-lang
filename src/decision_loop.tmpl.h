@@ -659,6 +659,8 @@ result<tref> normalize(tref fm) {
 
 	phi = ap::canonicalise_binder_ids<node>(ap::fold_degenerate_binders<node>(
 		fuse_constants<node>(term_handle<node>::convert_to_tau_terms(phi))));
+	// The join of a sum over all x has no expansion: `fex x (x + y)` goes to its owner.
+	phi = decide_closed_functional_parts<node>(phi);
 	return r.with_value(to_nnf<node>(ap::resorted<node>(phi)));
 }
 
