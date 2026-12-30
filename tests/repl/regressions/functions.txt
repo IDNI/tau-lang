@@ -2928,3 +2928,19 @@ normalize_forgets_the_shared_bit_in_two_complemented_positions
 	right text %1: [^\n]*\(1(:sbf)?, 0(:sbf)?, z
 	right no %1: [^\n]*x
 	> n (f:bf<sbf>[3->1](x:sbf, x', z:sbf) ^ f(x', x, z)) != w:sbf
+
+# f(x,y,z) = x fits every u: take a = x ^ u(x,y,z), b = y and c = z.
+sum_of_two_calls_with_the_second_place_chosen_inside
+	right T
+	> valid all u:bf<sbf>[3->1] ex f:bf<sbf>[3->1] all x, y, z ex a, b, c (f(x, y, z) ^ f(a, b, c)) = u(x, y, z)
+
+# The rules for functions hold for functions of functions: q(g) = p(g') & c is such a function for
+# every p and c.
+function_of_functions_that_follows_another_one
+	right T
+	> valid all p:bf<bf<sbf>[3->1]>[1->1] all c:bf<sbf>[3->1] ex q:bf<bf<sbf>[3->1]>[1->1] all g:bf<sbf>[3->1] q(g') = p(g) & c
+
+# No single q serves every p: q(g') would be 0 for p = 0 and 1 for p = 1.
+one_function_of_functions_cannot_follow_all_others
+	right F
+	> valid ex q:bf<bf<sbf>[3->1]>[1->1] all p:bf<bf<sbf>[3->1]>[1->1] all g:bf<sbf>[3->1] q(g') = p(g)

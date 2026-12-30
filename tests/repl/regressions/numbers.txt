@@ -2520,3 +2520,38 @@ masked_word_shifted_right_with_half_a_word_mask
 	> G (o1[t]:bv[48] = ((o1[t-1]:bv[48] >> {24}) | (i1[t]:bv[48] & o1[t-1]:bv[48])))
 	> F
 	> F
+
+# Who is content with sums that wrap says so in the text: 300 - 256 = 44.
+sum_that_wraps_after_the_directive
+	right T
+	> overflow on
+	> sat {200}:bv[8] + {100}:bv[8] = {44}:bv[8]
+
+# y = b - a and x = a - y solve both equations, also where the sums wrap. Sums and products with a
+# written number should cost little more at 64 bits than at 8.
+two_linear_equations_in_64_bits_have_a_solution
+	flags --time-limit 10
+	right T
+	> overflow on
+	> valid all a:bv[64] all b:bv[64] ex x:bv[64] ex y:bv[64] (x + y = a && x + {2}:bv[64] * y = b)
+
+# Here the difference of the equations is 2 y = b - a, which has no solution for odd b - a.
+two_linear_equations_in_64_bits_that_need_an_even_number
+	flags --time-limit 10
+	right F
+	> overflow on
+	> valid all a:bv[64] all b:bv[64] ex x:bv[64] ex y:bv[64] (x + y = a && x + {3}:bv[64] * y = b)
+
+# o1 is a function of its last value, (7 - o1) / 3 modulo 2^16, so a step costs one evaluation and
+# no search. Step 399 comes to 26743.
+output_that_is_a_function_of_the_step_before
+	flags --time-limit 20
+	right text \no1\[399\] *:= *(\{ )?26743[^0-9]
+	> overflow on
+	> run 400 steps (G ([t = 0] -> o1[t]:bv[16] = 0)) && (G ([t > 0] -> {3}:bv[16] * o1[t]:bv[16] + o1[t-1]:bv[16] = {7}:bv[16]))
+
+# 255 numbers cannot fall for ever. The answer has to come in eight bits as it does in three.
+number_that_falls_for_ever_in_eight_bits
+	flags --time-limit 50
+	right F
+	> realizable G (o1[t]:bv[8] != 0 && ([t > 0] -> o1[t]:bv[8] < o1[t-1]:bv[8]))

@@ -6426,3 +6426,8 @@ function_applied_to_the_time_inside_a_definition_bound_by_a_constant
 comparison_of_a_missing_read_with_itself_through_a_definition
 	right refused
 	> p(x:bv[1]) := x = x. sat G p(o1[t-1]:bv[1])
+
+# A term in the place of a formula is for the body of a function alone. A command refuses it.
+term_in_the_place_of_a_formula_outside_a_function_body
+	right refused
+	> sat ex x:sbf (x = 0 ? {a}:sbf : x')

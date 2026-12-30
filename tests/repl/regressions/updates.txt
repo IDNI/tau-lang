@@ -10513,3 +10513,71 @@ three_past_tests_of_inputs_that_ten_steps_did_not_read
 	> F
 	> { O (i2[t]:bv[1] = 1) && G (o1[t]:bv[1] = 1) }:tau ^ { O (i3[t]:bv[1] = 1) && G (o1[t]:bv[1] = 1) }:tau ^ { O (i4[t]:bv[1] = 1) && G (o1[t]:bv[1] = 1) }:tau
 	> F
+
+# The update forbids every answer, so the goal goes. What the same statement says of o2 does not
+# contradict it and stays: o2 = i2 at every step.
+rule_in_one_statement_with_a_goal_that_is_given_up_stays
+	right o1 x 0 0 0 0
+	right o2 0 1 0 1 1
+	input i2 0 1 0 1 1
+	> i0:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 5 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = i2[t]:bv[1] && (i2[t]:bv[1] = 1 -> F (o1[t]:bv[1] = 1)))
+	> G (o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+
+# Exactly one step with o1 = 1, in whichever order the two sides of the update stand.
+update_goes_by_its_meaning_with_its_sides_exchanged
+	right text \no1\[[1-5]\] *:= *(\{ )?1
+	right no \no1\[[1-5]\] *:= *(\{ )?1.*\no1\[[1-5]\] *:= *(\{ )?1
+	> i0:tau := in console
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 0)
+	> (F (o1[t]:bv[1] = 1)) || (G (o1[t]:bv[1] = 1))
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# A choice of two rules is revised like a rule: both outputs are 0 where the update asks it, at steps
+# 1 and 4, and at all other steps the same one of them is 1.
+choice_of_two_rules_is_revised_as_a_rule_is
+	right o1 x 0 x x 0
+	right o2 x 0 x x 0
+	right text \no1\[2\] *:= *(\{ )?1.*\no1\[3\] *:= *(\{ )?1.*\no1\[5\] *:= *(\{ )?1|\no2\[2\] *:= *(\{ )?1.*\no2\[3\] *:= *(\{ )?1.*\no2\[5\] *:= *(\{ )?1
+	input i2 0 1 0 0 1 0
+	> i0:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && ((G (o1[t]:bv[1] = 1)) || (G (o2[t]:bv[1] = 1)))
+	> G (i2[t]:bv[1] = 1 -> o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# Two rules without memory give a text that says the update and, elsewhere, the old rule. That needs
+# no quantifier and little more than the two texts: 299 characters are more than enough.
+revised_rule_without_memory_is_a_short_text
+	right text Updated specification \([12]?[0-9]?[0-9] chars\)
+	right no Updated specification[^\n]*[ (]ex [a-z]
+	input i2 5 6
+	input i3 0 1
+	> i0:tau := in console
+	> i2:bv[8] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 2 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[8] = i2[t]:bv[8])
+	> G (i3[t]:bv[1] = 1 -> o1[t]:bv[8] = 0)
+	> F
+
+# An update may say what a constant of its own context is: o2 = 1 from step 1 on.
+update_that_binds_a_constant_of_its_own_context_is_taken
+	right o2 0 1 1
+	> bob:tau := in console
+	> run 3 steps G (u[t]:tau = bob[t]:tau) && G (o1[t]:bv[1] = <alice:c>:bv[1]) && G (o2[t]:bv[1] = 0)
+	> <bob:c>:bv[1] = 0 && G (o2[t]:bv[1] = 1)
+	> F
+	> F
