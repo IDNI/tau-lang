@@ -805,7 +805,7 @@ rigid_hemi_crisp_input_cannot_have_a_partial_row
 # scalar value alongside the rows of the table.
 rigid_crisp_table_and_scalar_cannot_share_a_stream
 	right refused
-	right text write the table type
+	right text write the function type
 	> sat always (i1[t]:sbf[1](0) = 0 && i1[t] = 1)
 
 # The image of every nonzero element is 1 and that of zero is zero.

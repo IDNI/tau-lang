@@ -2663,7 +2663,7 @@ function_input_needs_rows_in_its_declaration
 # A scalar o1 would add an independent stream beside the two rows.
 scalar_read_of_a_table_is_ambiguous
 	right refused
-	right text write the table type .* at every read
+	right text write the function type .* at every read
 	> sat o1[0]:bf<sbf>[1->1](0) != o1[0]:sbf
 
 # A rule and its caller constrain a single stream. Neither the names of
@@ -2715,7 +2715,7 @@ stream_type_two_arities
 # A table needs its annotation at every read, including a different step.
 stream_type_missing_table_annotation
 	right refused
-	right text write the table type .* at every read of o1
+	right text write the function type .* at every read of o1
 	> p(x:sbf) := o1[t]:bf<sbf>[1->1](x) = 0
 	> sat always (p(0) && o1[0] = 1)
 

@@ -192,7 +192,7 @@ std::string stream_type_conflict(const std::string& name,
 	const std::string use = first.written == next.written
 		? "the type declaration changed. write " + name + "[t] without the new annotation"
 		: first.table()
-		? "write the table type " + spelling(first.written).substr(1)
+		? "write the function type " + spelling(first.written).substr(1)
 			+ " at every read of " + name
 		: "write " + name + "[t]" + spelling(first.written) + " at every read";
 	return "conflicting type annotations for a variable " + name + ", "
@@ -1778,7 +1778,7 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 				return r;
 		for (auto& [root, use] : uses) if (auto& l = use.layout) {
 			if (l->table() && !use.wire && use.bare)
-				return r.with_error(code::type_error, "write the table type "
+				return r.with_error(code::type_error, "write the function type "
 					+ ba_types<node>::name_or_invalid(l->written).substr(1)
 					+ " at every read of " + dict(root));
 			if (l->table() && use.wire && l->fields.members.empty()) {
