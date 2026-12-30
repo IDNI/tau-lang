@@ -33,3 +33,39 @@ a_written_value_is_compared_anew_at_each_step
 	> 0
 	> 1
 	> 0
+
+# The two written sets are each empty or full. They agree on 00 and 11,
+# and disagree on 01 and 10. Neither text has a fixed relation to the other.
+two_written_values_coincide_only_on_some_steps
+	right o1 1 0 1 0
+	input i2 0 0 1 1
+	input i4 0 1 1 0
+	> i2:bv[1] := in file("i2")
+	> i4:bv[1] := in file("i4")
+	> run 4 steps G (o2[t]:bv[1] = i2[t]:bv[1] && o4[t]:bv[1] = i4[t]:bv[1] && u[t] = { i2[-1]:bv[1] = 1 }:tau && ((u[t] = { i4[-1]:bv[1] = 1 }:tau) <-> o1[t]:bv[1] = 1))
+
+# The empty set is included in either set. The full set is included in
+# the second one only on a step with i4 = 1.
+written_inclusion_depends_on_both_values_at_the_step
+	right o1 1 0 1
+	input i2 0 1 1
+	input i4 1 0 1
+	> i2:bv[1] := in file("i2")
+	> i4:bv[1] := in file("i4")
+	> run 3 steps G (o2[t]:bv[1] = i2[t]:bv[1] && o4[t]:bv[1] = i4[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 1 }:tau && ((u[t] <= { i4[-1]:bv[1] = 1 }:tau) <-> o1[t]:bv[1] = 1))
+
+# With the direct route off the first pass of the pipeline can already
+# give the run its moves. The update is empty exactly on the second step.
+the_pipeline_compares_a_written_value_at_each_move
+	needs ltlsynt
+	flags --ltl-fixpoint-route off
+	right o1 0 1
+	input i2 1 0
+	> i2:bv[1] := in file("i2")
+	> run 2 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { i2[-1]:bv[1] = 1 }:tau && ((u[t] = 0) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)
+
+# An arbitrary replacement for the written value could be empty, but
+# o2 = 1 makes the actual update full. The original move still tests it.
+a_written_value_required_nonempty_is_still_compared_at_the_move
+	right o1 1
+	> run 1 steps G (o2[t]:bv[1] = 1 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0 && ((u[t] = 1) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)
