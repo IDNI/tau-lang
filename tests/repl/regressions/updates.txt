@@ -10462,6 +10462,16 @@ two_unread_bits_in_once_share_the_remaining_dates
 	> { G (o1[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && O ([run < 20] && i2[t]:bv[1] = 1 && i3[t]:bv[1] = 1) }:tau | { G (o1[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !O ([run < 20] && i2[t]:bv[1] = 1 && i3[t]:bv[1] = 1) }:tau
 	> F
 
+# One side of the union always fits, and the set it is met with needs a one that i2 may not have
+# had. That set has no program by itself, whatever is known of the union.
+a_set_without_a_program_settles_the_meet_with_a_union_over_a_word
+	right o1 0 0
+	right o3 1 1
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> ({ G (o1[t]:bv[1] = 1 && o4[t]:bv[8] >= i1[t-1]:bv[8]) }:tau | { G (o1[t]:bv[1] = 1 && o5[t]:bv[8] >= i1[t-1]:bv[8]) }:tau) & { i2[-1]:bv[1] = 1 && G (o1[t]:bv[1] = 1) }:tau
+	> F
+
 # o5 is i5, so its value at the step is 1, and with o9 = 1 at a step before the second set has
 # a program: u is not 0. No step says so, and the update is refused. That i2 was not read is
 # no reason to ask the second set for i5 = 0.

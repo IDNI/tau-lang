@@ -5581,12 +5581,37 @@ static result<typename move_tests<node>::projection> for_every_unread_set(
 	using set = program_set_expr<node>;
 	using kind = typename set::kind;
 	using projection = typename move_tests<node>::projection;
-	bool sufficient_only = false;
 	const use_hooks_guard<node> hooks_on(true);
 	auto reads = [&](tref f) {
 		trefs vs = tau::get(f).select_top(is<node, tau::variable>);
 		std::erase_if(vs, std::not_fn(unread));
 		return vs;
+	};
+	auto is_value = [](const set& e, bool all) {
+		if (e.op != kind::literal) return false;
+		const auto& t = tau::get(e.spec);
+		return all ? t.equals_T() : t.equals_F();
+	};
+	auto exactly = [](set e) { return projection{ std::move(e), {} }; };
+	// No program is in the set, however little is known of the sets it is met with.
+	auto lost = [&](const result<projection>& x) {
+		return x.has_value() && !x.value().proof.sufficient_only
+			&& is_value(x.value().programs, false);
+	};
+	auto meet = [&](result<projection> a, result<projection> b) -> result<projection> {
+		if (lost(b)) std::swap(a, b);
+		if (lost(a)) {
+			append_as_warnings(a, std::move(b).report());
+			return a;
+		}
+		result<projection> r;
+		auto x = r.merge_take(std::move(a)), y = r.merge_take(std::move(b));
+		if (!x || !y) return r;
+		if (is_value(x->programs, true)) return r.with_value(std::move(*y));
+		if (is_value(y->programs, true)) return r.with_value(std::move(*x));
+		return r.with_value(projection{
+			set::intersection(std::move(x->programs), std::move(y->programs)),
+			{ x->proof.sufficient_only || y->proof.sufficient_only } });
 	};
 	size_t witnesses = 0;
 	// Each chain of predicate splits intersects readings of the same
@@ -5594,15 +5619,16 @@ static result<typename move_tests<node>::projection> for_every_unread_set(
 	// A recursive call on a different operation starts a fresh table.
 	using readings = std::set<std::pair<trefs, tref>>;
 	auto project = [&](const auto& self, const set& e, tref facts,
-		readings* asked = nullptr) -> result<set> {
-		result<set> r;
+		readings* asked = nullptr) -> result<projection> {
+		result<projection> r;
 		poll_limits();
 		// Substitution can settle a whole Boolean operation. In
 		// particular a dead side need not admit a projection at all.
 		if (e.op == kind::complement && e.args[0].op == kind::literal) {
 			const auto& t = tau::get(e.args[0].spec);
 			if (t.equals_F() || t.equals_T())
-				return r.with_value(set::literal(t.equals_F() ? tau::_T() : tau::_F()));
+				return r.with_value(exactly(set::literal(
+					t.equals_F() ? tau::_T() : tau::_F())));
 		}
 		if (e.args.size() == 2) for (size_t j : { 0u, 1u }) {
 			const auto& a = e.args[j];
@@ -5610,18 +5636,17 @@ static result<typename move_tests<node>::projection> for_every_unread_set(
 			const auto& t = tau::get(a.spec);
 			if (!t.equals_F() && !t.equals_T()) continue;
 			if ((e.op == kind::intersection && t.equals_F())
-				|| (e.op == kind::set_union && t.equals_T())) return r.with_value(a);
+				|| (e.op == kind::set_union && t.equals_T()))
+					return r.with_value(exactly(a));
 			if (e.op == kind::symmetric_difference && t.equals_T())
 				return self(self, program_set_detail::push_complement(e.args[1 - j], true), facts);
 			return self(self, e.args[1 - j], facts);
 		}
 		// Universal closure commutes with intersection alone.
 		if (e.op == kind::intersection) {
-			TAU_TRY(auto a, self(self, e.args[0], facts));
-			if (a.op == kind::literal && tau::get(a.spec).equals_F())
-				return r.with_value(std::move(a));
-			TAU_TRY(auto b, self(self, e.args[1], facts));
-			return r.with_value(set::intersection(std::move(a), std::move(b)));
+			auto a = self(self, e.args[0], facts);
+			if (lost(a)) return a;
+			return meet(std::move(a), self(self, e.args[1], facts));
 		}
 		tref test = nullptr, bit = nullptr, sample = nullptr;
 		program_set_detail::visit_literals(e, [&](tref f, bool) {
@@ -5642,7 +5667,7 @@ static result<typename move_tests<node>::projection> for_every_unread_set(
 			}
 			return true;
 		});
-		if (!sample) return r.with_value(e);
+		if (!sample) return r.with_value(exactly(e));
 		// If only one side of a union depends on the prefix, its
 		// intersection over all readings can be taken on that side.
 		if (e.op == kind::set_union) {
@@ -5651,8 +5676,9 @@ static result<typename move_tests<node>::projection> for_every_unread_set(
 					return !tau::get(f).find_top(unread);
 				})) continue;
 				TAU_TRY(auto side, self(self, e.args[1 - j], facts));
-				return r.with_value(j ? set::set_union(std::move(side), e.args[j])
-					: set::set_union(e.args[j], std::move(side)));
+				side.programs = j ? set::set_union(std::move(side.programs), e.args[j])
+					: set::set_union(e.args[j], std::move(side.programs));
+				return r.with_value(std::move(side));
 			}
 		}
 		if (e.op == kind::literal) {
@@ -5661,7 +5687,8 @@ static result<typename move_tests<node>::projection> for_every_unread_set(
 			if (!any_read<node>(f, [=](tref v) {
 					return is_unread_input<node>(v, 0) && !unread(v); }))
 				if (const tref all = for_every_unread_value<node>(f, 0, 0,
-					[](tref a) { return a; }, unused)) return r.with_value(set::literal(all));
+					[](tref a) { return a; }, unused))
+						return r.with_value(exactly(set::literal(all)));
 			// A comparison can also read a future output under a goal.
 			const fresh_name_scope<node> names({ f });
 			subtree_map<node, tref> fixed;
@@ -5671,8 +5698,8 @@ static result<typename move_tests<node>::projection> for_every_unread_set(
 				fixed.emplace(v, x);
 				vars.push_back(x);
 			}
-			return r.with_value(set::literal(tau::build_wff_all_many(vars,
-				rewriter::replace<node>(f, fixed))));
+			return r.with_value(exactly(set::literal(tau::build_wff_all_many(vars,
+				rewriter::replace<node>(f, fixed)))));
 		}
 		// A bit in a mixed comparison has two Boolean cofactors.
 		// The zero predicate decides the bit throughout this set.
@@ -5685,19 +5712,20 @@ static result<typename move_tests<node>::projection> for_every_unread_set(
 			// the union. Other programs may change sides with the
 			// reading. Failure to find a uniform side proves no loss.
 			if (e.op == kind::set_union) {
-				sufficient_only = true;
 				auto a = self(self, e.args[0], facts);
 				auto b = self(self, e.args[1], facts);
 				if (a.has_value() != b.has_value()) {
-					auto& lost = a.has_value() ? b : a;
+					auto& unknown = a.has_value() ? b : a;
 					auto& kept = a.has_value() ? a : b;
 					append_rejected_candidate(kept, "a side of the union could not "
-						"be projected", TAU_TO_STR(sample), std::move(lost).report());
+						"be projected", TAU_TO_STR(sample), std::move(unknown).report());
+					kept.value().proof.sufficient_only = true;
 					return std::move(kept);
 				}
 				TAU_TRY(auto left, std::move(a));
 				TAU_TRY(auto right, std::move(b));
-				return r.with_value(set::set_union(std::move(left), std::move(right)));
+				return r.with_value(projection{ set::set_union(
+					std::move(left.programs), std::move(right.programs)), { true } });
 			}
 			// A complement needs a counterexample path for each
 			// valuation, possibly different paths of the same program.
@@ -5738,9 +5766,10 @@ static result<typename move_tests<node>::projection> for_every_unread_set(
 						const tref picked = rewriter::replace<node>(f, other);
 						auto both = set::intersection(set::complement(set::literal(picked)),
 							set::complement(set::literal(tau::build_wff_neg(picked))));
-						if (tau::get(some).equals_T()) return r.with_value(std::move(both));
-						return r.with_value(set::set_union(set::complement(set::literal(some)),
-							std::move(both)));
+						if (tau::get(some).equals_T())
+							return r.with_value(exactly(std::move(both)));
+						return r.with_value(exactly(set::set_union(
+							set::complement(set::literal(some)), std::move(both))));
 					}
 				}
 			}
@@ -5750,7 +5779,7 @@ static result<typename move_tests<node>::projection> for_every_unread_set(
 		}
 		readings local;
 		if (!asked) asked = &local;
-		std::optional<set> all;
+		std::optional<result<projection>> all;
 		for (bool yes : { false, true }) {
 			const tref given = tau::build_wff_and(facts, yes ? test : tau::build_wff_neg(test));
 			tref some = given;
@@ -5788,19 +5817,21 @@ static result<typename move_tests<node>::projection> for_every_unread_set(
 				rest = fewer ? fewer : given;
 			}
 			if (!asked->emplace(std::move(key), rest).second) continue;
-			TAU_TRY(auto answer, self(self, side, rest, asked));
-			if (answer.op == kind::literal && tau::get(answer.spec).equals_T()) continue;
-			if (!tau::get(possible).equals_T())
-				answer = set::set_union(set::literal(tau::build_wff_neg(possible)),
-					std::move(answer));
-			if (all) answer = set::intersection(std::move(*all), std::move(answer));
-			all.emplace(std::move(answer));
+			auto answer = self(self, side, rest, asked);
+			if (answer.has_value() && !tau::get(possible).equals_T()
+				&& !is_value(answer.value().programs, true)) {
+				auto& programs = answer.value().programs;
+				programs = set::set_union(set::literal(tau::build_wff_neg(possible)),
+					std::move(programs));
+			}
+			all.emplace(all ? meet(std::move(*all), std::move(answer)) : std::move(answer));
+			if (lost(*all)) break;
 		}
-		return r.with_value(all ? std::move(*all) : set::literal(tau::_T()));
+		if (!all) return r.with_value(exactly(set::literal(tau::_T())));
+		append_as_warnings(*all, std::move(r).report());
+		return std::move(*all);
 	};
-	result<projection> r;
-	TAU_TRY(auto programs, project(project, nnf_program_set(whole), tau::_T()));
-	return r.with_value(projection{ std::move(programs), { sufficient_only } });
+	return project(project, nnf_program_set(whole), tau::_T());
 }
 
 template <NodeType node>

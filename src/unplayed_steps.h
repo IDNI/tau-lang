@@ -81,7 +81,8 @@ struct move_tests {
 	static inline thread_local const move_tests* active = nullptr;
 
 	// A subset can supply a program. Only the exact set can prove
-	// that there are none.
+	// that there are none. The mark belongs to one part of an
+	// expression, so an exact part can still prove it for a meet.
 	struct coverage {
 		bool sufficient_only = false;
 		// The zero test returns false on a witness. The revision

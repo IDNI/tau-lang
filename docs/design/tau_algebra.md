@@ -243,6 +243,8 @@ or Boolean reduction applies to the union, the union of the two
 separate intersections is a subset of the required intersection.
 A win there proves nonemptiness and supplies an installable program.
 Its losing region cannot justify a move that requires emptiness.
+Emptiness is still known where a set that the union is met with, or
+one answer to a test, leaves no program by itself.
 Projection can still be undecided.
 A separate program for each assignment would change the answer.
 
