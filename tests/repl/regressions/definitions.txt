@@ -2751,7 +2751,7 @@ two_free_words_can_meet_before_the_even_cycle
 	flags --time-limit 8 --memory-limit 512
 	> f[0](x:bv[32], y:bv[32]) := T. f[n](x:bv[32], x:bv[32]) := F
 	> f[n](x:bv[32], y:bv[32]) := f[n-1](x, (y | {1}) + {1})
-	> valid f(a:bv[32], b:bv[32]) <-> (a != b && (a & {1}) != 0)
+	> valid all a:bv[32] all b:bv[32] (f(a, b) <-> (a != b && (a & {1}) != 0))
 
 # From 1 the second word visits 2, 4, ... and finally 0 after 2^127 moves.
 # It meets 1 immediately and never visits 3.
@@ -2778,7 +2778,7 @@ the_step_is_a_free_parameter_of_the_relation
 	flags --time-limit 8 --memory-limit 512
 	> p[0](x:bv[16], y:bv[16], z:bv[16]) := F. p[n](x:bv[16], x:bv[16], z:bv[16]) := T
 	> p[n](x:bv[16], y:bv[16], z:bv[16]) := p[n-1](x, y + z, z)
-	> valid p({1}:bv[16], {0}:bv[16], a:bv[16]) <-> ((a & {1}) != 0)
+	> valid all a:bv[16] (p({1}, {0}, a) <-> ((a & {1}) != 0))
 
 # Either read can make the conjunction false. Adding four preserves
 # parity and adding six alone visits every word of the starting parity.
@@ -2787,7 +2787,7 @@ two_moves_of_one_relation_reach_every_pair_of_matching_parity
 	flags --time-limit 8 --memory-limit 512
 	> f[0](x:bv[32], y:bv[32]) := T. f[n](x:bv[32], x:bv[32]) := F
 	> f[n](x:bv[32], y:bv[32]) := f[n-1](x, y + {4}) && f[n-1](x, y + {6})
-	> valid f(a:bv[32], b:bv[32]) <-> ((a & {1}) != (b & {1}))
+	> valid all a:bv[32] all b:bv[32] (f(a, b) <-> ((a & {1}) != (b & {1})))
 
 # On the outer diagonal the inner relation starts at (5,0).
 an_equal_head_asks_another_relation_at_its_own_pair

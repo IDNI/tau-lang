@@ -326,7 +326,7 @@ wide_input_only_the_set_names_beside_a_step_of_the_new_program
 # i2 can be 0, and then the set is empty. No step starts.
 input_only_the_set_names_can_empty_it_run
 	right refused
-	right text not executable: it is unrealizable
+	right text Tau specification is unsat
 	right no o1\[0\] :=
 	input i2 1 1
 	> i2:bv[1] := in file("i2")

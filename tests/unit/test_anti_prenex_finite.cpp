@@ -203,12 +203,12 @@ tref fall(const char* y, tref body) {
 	return chain;
 }
 
-/// The term reference `r(w)` over bv[2]: `w` stays free in it, so a chain
-/// over a piece holding it stays open and is never folded.
-tref ref_w() {
+/// The term reference `r(@p arg)` over bv[2]. A chain over `arg` stays open
+/// and is never folded; for any other chain the reference is a coefficient.
+tref ref_of(const char* arg) {
 	const size_t bv2 = bv_type_id<node_t>(2);
 	return tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
-		tau::build_ref("r", trefs{ tau::build_bf_variable("w", bv2) }),
+		tau::build_ref("r", trefs{ tau::build_bf_variable(arg, bv2) }),
 		bv2), bv2);
 }
 
@@ -697,7 +697,7 @@ TEST_CASE("V1: what neither engine reads freezes its component") {
 		const tref x = tau::build_bf_variable("x", bv2);
 		const tref xyz = tau::build_bf_and(tau::build_bf_and(
 			tau::build_bf_and(x, tau::build_bf_variable("y", bv2)),
-			tau::build_bf_variable("z", bv2)), ref_w());
+			tau::build_bf_variable("z", bv2)), ref_of("w"));
 		const tref unit = tau::build_wff_all(
 			tau::build_variable("y", bv2),
 			build_bf_eq_0<node_t>(fall("z", xyz)), false);
@@ -964,8 +964,8 @@ TEST_CASE("V8: keep mode folds the pure side's chain") {
 
 TEST_CASE("V9: a chain's conjunct freezes the arithmetic atom sharing its "
 	"variable") {
-	// `∃x (x + a = 0 ∧ ∀_y (x·y·r(w)) = 0)`: the chain's piece holds `w` free
-	// in a reference, so it stays a chain and its conjunct freezes, taking
+	// `∃x (x + a = 0 ∧ ∀_y (x·y·r(y)) = 0)`: the chain's piece holds `y` in
+	// a reference, so it stays a chain and its conjunct freezes, taking
 	// the arithmetic atom that shares `x`: both re-wrap as one unit over `x`.
 	const size_t bv2 = bv_type_id<node_t>(2);
 	const tref x = tau::build_bf_variable("x", bv2);
@@ -973,7 +973,7 @@ TEST_CASE("V9: a chain's conjunct freezes the arithmetic atom sharing its "
 	const tref xa = build_bf_eq_0<node_t>(tau::build_bf_add(x,
 		tau::build_bf_variable("a", bv2)));
 	const tref xy = build_bf_eq_0<node_t>(fall("y", tau::build_bf_and(
-		tau::build_bf_and(x, tau::build_bf_variable("y", bv2)), ref_w())));
+		tau::build_bf_and(x, tau::build_bf_variable("y", bv2)), ref_of("y"))));
 	fixture f = make(tau::build_wff_ex(vx, tau::build_wff_and(xa, xy),
 		false), true);
 	const auto sp = arithmetic_split(f);
