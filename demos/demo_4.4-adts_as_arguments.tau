@@ -93,9 +93,9 @@ n (p:Point = p) && wq(p) fallback last
 
 # The one rule that makes or breaks this combination is ARITY. A definition
 # matches the FLATTENED argument list, so a two-parameter definition applied
-# to two whole Points sees four arguments and matches nothing -- this is
-# the diag example in demo_4.2. eqp above has four parameters for four members (or two
-# parameters typed Point, which flatten into the same four).
+# to two whole Points sees four arguments, and the call is refused with both
+# numbers, as diag in demo_4.2. eqp above has four parameters for four members
+# (or two parameters typed Point, which flatten into the same four).
 
 twop(u,v) := (u:sbf = v)
 n (p:Point = p) && (q:Point = q) && twop(p, q)

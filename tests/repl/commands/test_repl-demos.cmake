@@ -7,8 +7,8 @@ include(add_repl_test)
 # A demo stops at its first error (--error-quits), except one that shows an
 # error on purpose: a refusal it explains (a relative offset no head binds,
 # lgrs of arithmetic, min of sbf, a bv width past its cap, a definition typed
-# unlike the member it reads, a run of an
-# empty program set, a formula and a set of programs in one term, a read
+# unlike the member it reads, a call with more members than its definition
+# takes, a run of an empty program set, a formula and a set of programs in one term, a read
 # before step 0 that a statement can depend on), a min or max that does not
 # exist, a limit reached
 # (a time limit, a memory limit), or an nlang
@@ -20,6 +20,7 @@ set(TAU_DEMOS_SHOWING_ERRORS
 	demo_2.3-solver-bitvectors
 	demo_2.4-exact_bitvector_arithmetic
 	demo_4.2-adt_functions_and_predicates
+	demo_4.4-adts_as_arguments
 	demo_5.1-options_and_budgets
 	demo_5.2-limits_and_refusals
 	demo_6.1-ltl_operators_and_normalization
