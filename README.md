@@ -1126,8 +1126,8 @@ exchange, since the value would then depend on the step. In the same way
 and `ex` to the other side, when the operand it does not move to has no `x`:
 `all x (φ U ψ)` is `(all x φ) U ψ`, and `ex x (φ U ψ)` is `φ U (ex x ψ)`.
 
-Tau can eliminate a quantifier when the formula fixes the value at
-the step that chooses it. `ex x (x = {3}:bv[8] && G φ)` is `G φ` with 3 for
+No quantifier is left, for any type, when the formula says what the
+value is at the step that chooses it. `ex x (x = {3}:bv[8] && G φ)` is `G φ` with 3 for
 `x`, and so for every term that does not change in time, such as `o1[0]`. A
 stream changes, so it cannot be put under the `G`; but where the `G` asks `x`
 of a stream at every step, that stream keeps the value:
@@ -1142,8 +1142,7 @@ value as a `G` does, for the steps so far.
 
 Several Boolean equations at the same step can fix a value together.
 For example, `o1[t]:sbf <= x` and `x <= o1[t]:sbf` together fix `x`.
-This also works entry by entry for a function. A guard over an input can
-leave the value open.
+This also works entry by entry for a function.
 
 Tau looks under each connective. `!`, `->`, `<-`, `<->`, `^^` and `? :` say it
 as `&&` and `||` do, and `!F(o1[t]:sbf != x)` says that `o1` keeps `x`. Where the
@@ -1633,12 +1632,11 @@ memory limit, the game continues alone. There is no child on Windows
 or in WebAssembly. Without `ltlsynt` the game decides alone. Both ways
 give the same verdict. On finite traces `ltlsynt` can run beside the game.
 
-For a program the order is fixed. If a first round of the direct
+A program that `run` or `gen` makes does not depend on which of the
+two ends first. If a first round of the direct
 game is unfinished, Tau can try the pipeline with a bound on the size
 of the question and on the work of its data game. If that gives no
 answer, Tau tries the direct game again without the first bound.
-If `ltlsynt` is missing or stopped from outside, Tau warns that the
-program can differ.
 
 For a verdict and for a program alike, Tau does not ask the pipeline
 on infinite traces for an update, a
@@ -2467,10 +2465,11 @@ valid { always o1[t] = 1 }:tau <= { always o1[t] = o1[t-1] }:tau                
 
 Tau can compare unions of statements side by side within a work
 limit. Otherwise it uses the general procedure, which can take longer
-or end without a verdict.
-A lookback beside a quantifier over time can still prevent a
-constant from being evaluated. Tau can eliminate the quantifier
-when its type is finite or a step determines its value. A formula that
+or end without a verdict, and is never answered wrongly for that reason.
+A constant that reads back beside a quantifier around a temporal
+operator is refused, unless its normal form is without that quantifier,
+as it is for a type of finitely many values, or one value of its
+variable serves every step. A formula that
 calls a definition with a read back is refused where 10 above says so, and the first steps of an
 update are described in [Pointwise revision](#pointwise-revision).
 `run` follows infinite traces only: under
@@ -3496,7 +3495,8 @@ to be written, as in `ex f:bf<sbf>[2->1]` or after an application, as in
 number of arguments of a function or its algebra. A function variable has
 no default algebra. Untyped elements default to `tau`. They can supply
 that type when [normalizing an unresolved call](#functions-and-predicates). Refused
-as well is a function that is applied to different numbers of arguments or written with a type other than the one it is bound with. A
+as well is a function that is applied to different numbers of arguments, compared
+with an element, or written with a type other than the one it is bound with. A
 declared type stands for its definition here as well: with `type A = sbf`,
 `ex f:bf<A>[1->1]` is `ex f:bf<sbf>[1->1]`. A function takes elements of one algebra, and
 a [tuple](#tuples) as an argument counts as its members, in their order.
@@ -3980,10 +3980,10 @@ For example, after `J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0`,
 A run can play with one map. The value `this[t]` must describe all
 maps that meet the rule. For a changing argument, give a finite domain
 or a guard at the same step that limits the argument to fixed values,
-such as `o1[t] = {p}:sbf`. If Tau needs a single map for play and
-cannot express the choices in `this`, it refuses a rule that reads
-`this` or passes such a reader to `u`. The message names the operator.
-An update introducing such a reader later can also be refused. The
+such as `o1[t] = {p}:sbf`. Without one, a rule that reads `this` or
+passes such a reader to `u` is refused before the first step, and the
+message names the operator. An update that brings such a reader is
+refused for the same reason. The
 same rule applies when the argument and result have different element
 types. A quoted image keeps both types.
 
@@ -4059,11 +4059,10 @@ These are refused with a message:
 with a condition on all arguments, as in `ex h:hemi<sbf,sbf> all x h(h(x)) = x'`: a
 variable in its argument is bound by `all` within the scope of `ex h`, or by `ex`
 within that of `all h`. Such formulas are undecidable in general.
-A `hom` from an atomless algebra into a finite one can take a universally
-bound argument. For example,
+A `hom` into a finite algebra is accepted with any condition:
 `sat ex h:hom<sbf,bv[1]> all x (h(x) = 0 -> x = 0)` is `F`.
-Tau also accepts some conditions that bound the operator on one side,
-as in `all x h(x) <= a`, and two conditions on the hemimorphisms of a
+Accepted of the others are those where some operators only have to be
+small, or only to be large, as in `all x h(x) <= a`, and two conditions on the hemimorphisms of a
 quantifier, `all x x <= r(x)` and `all x g(x) <= h(x)`,
 * a constant operator from an infinite algebra applied to a bound variable,
 or to a stream argument outside the following cases. Tau can use a guard
@@ -4106,7 +4105,8 @@ larger formula containing it, including a conjunction or disjunction.
 
 ### How it is decided
 
-Tau has several ways to eliminate an operator.
+An operator is always replaced by a condition on elements, so nothing is
+approximated:
 
 * an operator from `bv[n]` is given by its n values at the elements with one bit,
 * otherwise the values at the arguments that occur are named, and one condition says
@@ -4114,8 +4114,8 @@ that some operator has these values: what is true of the arguments in the operat
 that the kind keeps is true of the values. For a `hemi` and the arguments `a`, `b` with
 the values `u`, `v`: `a = 0 -> u = 0`, `b = 0 -> v = 0`, `a <= b -> u <= v`,
 `b <= a -> v <= u`,
-* some closed formulas over atomless algebras can be decided by the sets
-of points that a model can have,
+* a closed formula over infinite algebras is decided without writing this
+condition out, by the sets of points that a model can have,
 * `gh` and `lh` are functions, and are treated as in the last section.
 
 What takes time is the number of different arguments of one operator.
@@ -7459,6 +7459,7 @@ u[4]  := F
 ...
 ```
 In this output `T` stands for every program and `F` for no program.
+Tau specifications are always displayed normalized during execution.
 The REPL informs the user whenever an update was done successfully by printing the new, updated specification.
 When rules of the running specification give way to the update, the lines after it say at which steps, and
 which outputs no rule speaks of there; when none does, nothing more is printed. The lines go by what the rules
@@ -7486,10 +7487,10 @@ What became of an update has four answers. A program that uses Tau as a library 
 | `unchanged` | the running specification already implied the update, after every past; the revision number stays |
 | `refused` | the update is not in force, and nothing changed; the reason says why |
 
-Repeating an invariant already in force can give `unchanged`. Tau
-returns this answer only when it can establish that the rule stays
-the same after every past. An equivalent specification can still
-give `applied`. The reasons of a refusal are:
+An update given twice is `applied` the first time and `unchanged` the
+second. `unchanged` is answered only where it was proved, so an update
+that adds nothing and is no rule about a step and the values before it
+can still be `applied`. The reasons of a refusal are:
 
 | reason | the update | example |
 |---|---|---|
@@ -7727,8 +7728,12 @@ With `o1[t] = 0` running, `{ G (o1[t] = i1[t]) } | { G (o1[t] != i1[t]) }`
 plays `o1 = i1`.
 
 A past operator on an alternative still follows the steps played while
-the run uses another alternative. If its truth depends on an input the
-run skipped, a later revision can drop that alternative. For an unread
+the run uses another alternative. Where its truth depends on an input
+that no step has read, since the alternative played did not need it, the
+next update that meets the union drops that alternative. So does an
+alternative that no program can keep, whatever the value of a step was
+that the run does not have. Where such an alternative has programs that
+depend on that value, the update is refused. For an unread
 input in the proposed update itself, see [Steps without a value](#steps-without-a-value).
 
 A goal on other outputs leaves the alternatives open. So does a
@@ -7758,7 +7763,7 @@ it beside the revised rules. Pending requests count too. With
 `always (i1[t]:bv[8] = 2 -> F o1[t]:bv[8] = 2)`, a request made before
 an update still requires a response if it can be met under the revised rules.
 When not all can stay, they are asked one after the other in the order written.
-A choice between goals, `(F a) || (F b)`, is kept or given up as one, and it is met when one of its goals is. A goal of the update is
+A choice between goals, `(F a) || (F b)`, is one statement: it is kept or given up as one, and it is met when one of its goals is. A goal of the update is
 asked first beside all that its rules leave. Where that has no program, each goal `sometimes A` is met
 at the first step at which it can be whatever the inputs, one after the other in the order written, and
 the older rules give way for that step only: with `always o1[t] = 0` running, the update
@@ -7829,9 +7834,8 @@ and `always o1[t-1]:bv[1] = 1` are refused. Both require `o1[s] = 1`.
 
 By default the run keeps the last 32 steps for updates. Set
 `revision-history-steps` before playing them, for example to 40 for a
-longer history or to 0 for all steps. A running rule can still need
-a sample outside this window. While the run has it, an update can
-use it too.
+longer history or to 0 for all steps. An update that needs a step no
+longer kept is refused.
 
 * **An input the run skipped** has one unknown value at that step.
   This includes an input introduced by the update. Every read of that
@@ -7888,9 +7892,9 @@ the run before it. After `i2[0] = 1` the update
 on. To count only steps of the update, write `O([t >= 0] && i2[t-1] = 1)`.
 The lookback at its first step still reads the step that wrote the update.
 
-The run remembers the truth of past operators in its rules that need no
-future steps. It can do the same for statements quoted in those rules,
-including uses of the clock `run`. An update can reuse a known truth
+The run carries the value of each past operator of its specification,
+and of each in a statement that the specification quotes, from step to
+step, uses of the clock `run` included. An update can reuse a known truth
 even after the samples have gone. A fixed index or a local clock `t`
 in a quotation moves with the start of the update. For these and for
 new past operators Tau reads the available history. The same rules
@@ -7924,8 +7928,7 @@ comparisons they give.
 Tau can also check a written value before a run. When the values in a
 comparison refer to one step, Tau can test the current samples there.
 If the test also reads future steps of the update, Tau may need to
-try each value of a small finite type. The question can stay open,
-for example when the value needs an earlier step or a past operator.
+try each value of a small finite type.
 
 | Command | Answer |
 |---|---|
@@ -7952,8 +7955,7 @@ of the unknown samples. `!=` negates the whole equality. One reading
 that leaves a program makes `u[t] != 0` true. To **take** the update,
 one program must work for every reading of the skipped inputs.
 Different sides of a union can supply that same program for different
-readings. Tau can leave this question undecided, in particular when
-both sides compare an unread word with future outputs.
+readings.
 
 For example, with the same input declaration give `i2[-1]:bv[1] = 1`
 at the first prompt and `F` at the second.
