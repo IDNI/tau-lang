@@ -1285,37 +1285,55 @@ struct fixed_point_transformer {
 	missing_in_rounds missing;
 	tref only = nullptr; // the one call to value, or nullptr for each
 	tref question = nullptr; // only the outer search can use its comparisons
+	tref asked = nullptr;    // the call of the question that is valued now
+	// Whether one of `changes` answers only the comparisons of the question.
+	mutable bool observed = false;
 
 	// A fixed list of arguments, or the columns of a word, gives
 	// parameters of the ordinary loop search. A map over an infinite
 	// algebra applied to earlier rows can supply new parameters forever.
 	// In that case prove the observed comparisons invariant by induction.
-	result<tref> operator_rounds(const rr<node>& reached, tref form,
+	// T where the first successor answers for the call, F for the search.
+	result<bool> operator_rounds(const rr<node>& reached, tref form,
 		const rr_sig& sig) const
 	{
-		result<tref> r;
+		result<bool> r;
 		auto fixed = [](tref a) {
 			return second_order::detail::rigid_map<node>::fixed_argument(
 				a, std::set<std::string>{}, [](const std::string&) { return false; }, false);
 		};
-		auto changing = [fixed](tref x) {
+		// Fixed arguments have finitely many images, and a recurrence
+		// without an operator has finitely many rows on them.
+		auto recurs = [&](auto& self, tref a) -> bool {
+			subtree_map<node, tref> values;
+			for (tref c : tau::get(a).select_top(is_child<node, tau::bf_ref>)) {
+				const tref ref = tau::get(c)[0].first();
+				if (!second_order::is_constant_operator<node>(ref) && std::ranges::any_of(
+					rules_reached<node>({ get_rr_sig<node>(ref) }, reached.rec_relations),
+					[](const auto& rule) { return cached_find_top<node>(rule.second->get(),
+						[](tref n) { return second_order::is_constant_operator<node>(n); }); }))
+					return false;
+				if (!std::ranges::all_of(second_order::call_arguments<node>(ref),
+					[&](tref arg) { return self(self, arg); })) return false;
+				values.emplace(c, tau::build_bf_uconst("", "@value", tau::get(c).get_ba_type()));
+			}
+			return fixed(values.empty() ? a : rewriter::replace<node>(a, values));
+		};
+		auto changing = [&](tref x) {
 			using maps = second_order::detail::constant_operator_pass<node>;
 			if (!second_order::is_constant_operator<node>(x)) return false;
 			const auto args = second_order::call_arguments<node>(x);
 			const auto& zero = tau::get(args[1]);
 			const tref domain = maps::annotation(zero.first(), zero.get_ba_type());
-			return !maps::atom_count({ .base = domain }) && !fixed(args.front());
+			return !maps::atom_count({ .base = domain }) && !recurs(recurs, args.front());
 		};
 		auto changing_image = [&](const rewriter::rules& rs) -> tref {
-			for (const auto& rule : rs) {
-				const tref body = rule.second->get();
-				if (cached_find_top<node>(body, changing))
-					return tau::get(body).find_top(changing);
-			}
+			for (const auto& rule : rs)
+				if (tref x = tau::get(rule.second->get()).find_top(changing)) return x;
 			return nullptr;
 		};
 		tref image = changing_image(reached.rec_relations);
-		if (!image) return r.with_value(nullptr);
+		if (!image) return r.with_value(false);
 		// A helper can apply its operator to the previous row, or
 		// always to the same constant. Inspect its actual use.
 		rewriter::rules steps = reached.rec_relations;
@@ -1325,13 +1343,13 @@ struct fixed_point_transformer {
 				rr<node>(steps, tau::geth(form)), *rules));
 			steps = rules_reached<node>({ sig }, expanded.rec_relations);
 			image = changing_image(steps);
-			if (!image) return r.with_value(nullptr);
+			if (!image) return r.with_value(false);
 		}
 		auto refuse = [&] {
 			const auto& name = tau::get(image)[0].get_string();
-			return r.with_error(code::unsupported_operation, "the constant operator "
-				+ name.substr(name.find('<')) + " can have a new argument at every round. "
-				"Tau cannot prove that the rounds or their comparisons settle. "
+			return r.with_error(code::unsupported_operation, "Tau cannot prove that the "
+				"rounds or their comparisons settle, nor that the constant operator "
+				+ name.substr(name.find('<')) + " has only finitely many arguments in them. "
 				"Give the call an index", {{label::value, truncate_for_message(TAU_TO_STR(form))}});
 		};
 		// One autonomous step on each tuple. Compare the heads and
@@ -1399,15 +1417,15 @@ struct fixed_point_transformer {
 		tref proof = tau::build_wff_and(tau::build_wff_imply(tau::build_bf_eq(x, seed), ordered),
 			tau::build_wff_and(tau::build_wff_imply(up, below(y, fy)),
 				tau::build_wff_imply(down, below(fy, y))));
-		auto here = [&](tref n) { return tau::subtree_equals(n, form); };
+		auto here = [&](tref n) { return tau::subtree_equals(n, asked); };
 		if (!question || !tau::get(question).find_top(here)
 			|| tau::get(question).find_top_until(here, is_atomic_fm<node>)) {
 			// A bare term or a nested search needs the actual value.
 			proof = tau::build_wff_imply(tau::build_bf_eq(x, seed), tau::build_bf_eq(y, fy));
 		} else for (tref atom : tau::get(question).select_top(is_atomic_fm<node>)) {
 			if (!tau::get(atom).find_top(here)) continue;
-			const tref a = rewriter::replace<node>(atom, form, y);
-			const tref b = rewriter::replace<node>(atom, form, fy);
+			const tref a = rewriter::replace<node>(atom, asked, y);
+			const tref b = rewriter::replace<node>(atom, asked, fy);
 			if (tau::get(a).find_top(opaque)
 				|| second_order::detail::operator_syntax<node>::can_lack_value(a, true))
 				return refuse();
@@ -1422,9 +1440,8 @@ struct fixed_point_transformer {
 		TAU_TRY(proof, second_order::operator_domain<node>(proof, true));
 		TAU_TRY(bool holds, are_rounds_equal<node>(tau::reget(proof), tau::_T()));
 		if (!holds) return refuse();
-		// Only the observations are interchangeable. Keep the actual
-		// indexed call so its images join the caller's graph as usual.
-		return r.with_value(build_enumerated_main_step<node>(form, 1, 1));
+		observed |= question != nullptr;
+		return r.with_value(true);
 	}
 
 	// @p original is the call to write out if a round is selected.
@@ -1448,6 +1465,7 @@ struct fixed_point_transformer {
 		if (!call) return nullptr;
 		// In finite mode expand_arguments may have folded a read in an argument.
 		const tref original = ltl_finite_routing() ? n : call;
+		const scoped_value now(asked, n);
 		auto fp = outcome.merge_take(calculate(call, kind, sig->offset_arity,
 			get_fallback(kind, ref), *sig, writing.rules ? original : nullptr));
 		if (!fp) return nullptr;
@@ -1470,8 +1488,14 @@ struct fixed_point_transformer {
 		if (!args || !tau::get(args).find_top(is<node, tau::ref>)
 			|| reaches_circular_value(args)) return n;
 		const scoped_value each(only, nullptr);
-		return with_arguments<node>(n,
+		// The comparisons of the question say nothing of a call in an argument.
+		const bool apart = question && observed;
+		const scoped_value inside(question, nullptr);
+		if (apart) std::swap(changes, in_arguments);
+		const tref call = with_arguments<node>(n,
 			[this](tref arg, size_t) { return expand_term(arg); });
+		if (apart) std::swap(changes, in_arguments);
+		return call;
 	}
 
 	// @p term with its calls expanded, the fixpoint calls first, as
@@ -1537,6 +1561,7 @@ struct fixed_point_transformer {
 
 	// Calculated fixpoint per call node, for the caller to substitute.
 	subtree_map<node, tref> changes;
+	subtree_map<node, tref> in_arguments; // the same, once `observed`
 	// The reports of the fixpoint calculations, and the cause of a failure.
 	result<tref> outcome;
 	// The recurrence relation the calls are calculated against.

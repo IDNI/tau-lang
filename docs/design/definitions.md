@@ -500,8 +500,9 @@ enclosing formula on both branches of the condition. A bare term whose
 values differ keeps its call.
 
 **Constant operators.** Fixed arguments give a fixed list of image
-names. A word domain gives a fixed list of columns even when arguments
-change. These are parameters of the same search and of the same
+names. The image of a fixed argument is fixed too, and so are the rows
+of a recurrence that uses no operator, which are finitely many. A word
+domain gives a fixed list of columns even when arguments change. These are parameters of the same search and of the same
 agreement condition as other constants. A choice of the columns may
 give a fixed point while another choice needs the fallback.
 
@@ -530,8 +531,12 @@ with a hemi h, every row contains s. Once a row strictly contains s it
 cannot return to s. If the first successor is s then s is fixed.
 The proof uses `operator_domain` as a premise for all choices of the
 maps. The indexed successor used in the question shares its images
-with the caller. A bare term needs the stronger proof F(F(s)) = F(s)
-at every tuple. Failure to establish the required property calls for
+with the caller. The comparisons are those in which this very call
+stands as it is written: `k(A())` and `k(1)` are two calls, also where
+`A()` is 1. A bare term, and a call in an argument of another call,
+needs the stronger proof F(F(s)) = F(s) at every tuple. The successor
+keeps the arguments as written, since one that folds away can still
+read a step that a finite trace does not have. Failure to establish the required property calls for
 an explicit index. There is no cutoff on the number of rounds.
 
 **Values by need.** `recurrence_values` calculates the call of a step by its rule. A call that

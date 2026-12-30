@@ -173,7 +173,7 @@ give it a different meaning.
 
 ### Fixed
 
-- A constant has one signature at its depth, including when it names a function or operator. Blocks of one value share its choices. Separate tests for nonemptiness can use different choices. A guard fixing a moving argument can also fix an operator image for later updates. Tau refuses to quote a rule through `this` when it cannot express the allowed maps. An operator between two different element algebras is not refused yet, and `this` then shows the rule without it.
+- A constant has one signature at its depth, including when it names a function or operator. Blocks of one value share its choices. Separate tests for nonemptiness can use different choices. A guard fixing a moving argument can also fix an operator image for later updates. Tau refuses to quote a rule through `this` when it cannot express the allowed maps.
 - A written update can depend on samples needed only for a comparison. The run takes account of those inputs and outputs too. A verdict on a rule that writes an update can take its current move into account.
 - A past operator in a quoted rule can remember the run even after samples have been discarded. A fixed date or local clock in the quotation still moves with the start of the offer.
 - The complement of a condition on single steps in an update need impose nothing on later steps. The clock `run` keeps its origin inside the complement.

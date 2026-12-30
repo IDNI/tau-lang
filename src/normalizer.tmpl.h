@@ -5253,8 +5253,14 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 	TAU_TRY_VOID(check_fixed_point_call<node>(nso_rr, form, nt, offset_arity, fallback,
 		call_sig));
 	if (call_sig) {
-		TAU_TRY(tref observed, operator_rounds(nso_rr, form, *call_sig));
-		if (observed) return r.with_value(observed);
+		TAU_TRY(bool settled, operator_rounds(nso_rr, form, *call_sig));
+		// Only the comparisons are interchangeable. Keep the indexed call, so its
+		// images join the caller's graph, with every read of it as value_at does.
+		if (settled) {
+			use_hooks_guard<node> hooks(!written);
+			return r.with_value(build_enumerated_main_step<node>(
+				written ? written : form, 1, 1));
+		}
 	}
 	const auto ft = tau::get(fallback).get_type();
 	const bool first = ft == tau::first_sym, last = ft == tau::last_sym;
