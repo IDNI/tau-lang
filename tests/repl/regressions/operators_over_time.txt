@@ -302,15 +302,13 @@ trace_operator_one_hom_into_a_bit
 # A changing report of the image of the same input is no counterexample
 # to the universal claim. Its two occurrences must always agree.
 trace_operator_observations_cannot_disprove_a_universal
-	right refused
-	right text bounds differ
+	right T
 	> valid all h:hom<sbf,bv[1]> ((G (i1[t]:sbf = {p}:sbf)) -> ((G (h(i1[t]) = 0)) || (G (h(i1[t]) = 1))))
 
 # On the constant word p the first output cannot equal both possible
 # images. Each step separately admits a map matching the output.
 trace_operator_a_program_cannot_observe_a_universal_choice
-	right refused
-	right text bounds differ
+	right F
 	> sat all h:hom<sbf,bv[1]> ((G (i1[t]:sbf = {p}:sbf)) -> (G (h(i1[t]) = o1[t]:bv[1])))
 
 # At the input zero every linear map gives zero, never its complement.
