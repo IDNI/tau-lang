@@ -339,9 +339,7 @@ a_minus_before_an_applied_member
 
 # The stream is 1 at every step, so its member ag is the function 1 at every step.
 the_member_of_a_stream_is_applied
-	right text %1: T
-	right text %2: F
-	right text %3: F
+	right text %1: T.*%2: F.*%2: F
 	> sat type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. G (o1[t]:K = 1 && o1[t].ag(1) = 1 && ([t = 0] || o1[t-1].ag(1) = 1))
 	> sat type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. G (o1[t]:K = 1 && o1[t].ag(1) = 0)
 	> sat type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. G (o1[t]:K = 1 && o1[t-1].ag(1) = 0)

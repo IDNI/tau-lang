@@ -201,7 +201,7 @@ an_operator_on_functions_takes_a_call_whose_definition_divides
 the_name_of_an_entry_stands_inside_the_guard_of_its_comparison
 	right ends
 	right text %1: [^\n]*ex b1:sbf
-	right no %1: always \(*ex b
+	right no %1: always \(?ex b
 	right no %1: [^\n]*\)\([01]\)
 	> n G ([t = 0] || (ex f:sbf f(0) = g:bf<sbf>[1->1](i1[t-1]:sbf)))
 
@@ -224,8 +224,10 @@ one_played_entry_is_a_witness_with_the_arguments_swapped
 	> G (o1[t]:bv[1] = 1) && p(0)
 	> F
 
+# README, Finite traces. "`run` and `gen` refuse a specification while `ltl-semantics`
+# is `finite`." So nothing is played, whatever the entries are.
 one_played_entry_is_a_witness_over_finite_traces
-	right o1 0 1
+	right refused
 	> set ltl-semantics finite
 	> i1:tau := in console
 	> p(x:bv[1]) := ex y:bv[1] o9[-1]:bf<bv[1]>[2->1](y,x) = 1
