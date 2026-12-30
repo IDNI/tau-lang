@@ -10338,7 +10338,6 @@ htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) con
 			if (relevant(c)) old.push_back(tau::trim2(c));
 		if (old.empty()) return;
 		const tref original = build_wff_and<node>(old);
-		if (original == read_chosen_constants<node>(original, chosen)) return;
 		for (tref c : cut_clauses<node>(on_run_clock<node>(update, time_point),
 			clause_view::visible))
 			if (relevant(c)) added.push_back(tau::trim2(c));
@@ -10350,6 +10349,8 @@ htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) con
 		// Asked of the rules as written, the condition names their constants, too. With the
 		// chosen values in it the text would be wrong for any other value.
 		const tref by = build_wff_and<node>(added);
+		if (original == read_chosen_constants<node>(original, chosen)
+			&& by == read_chosen_constants<node>(by, chosen)) return;
 		auto found = rules_given_way_to<node>(original, by, (int_t)time_point);
 		if (!found.has_value()) return;
 		tref where = found.value().where;

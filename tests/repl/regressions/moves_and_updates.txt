@@ -760,3 +760,51 @@ an_offer_on_each_side_of_a_choice_of_outputs_needs_one_program
 	> i0:tau := in console
 	> run 1 steps G (((o1[t]:bv[1] = 1 && u[t] = i0[t]) || (o2[t]:bv[1] = 1 && u[t] = i0[t])) && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> i2[-1]:bv[1] = 1 && G (o4[t]:bv[1] = 1)
+
+# docs/design/revision.md, this speaks of each value of c. The first
+# o2 fixes c = 0 for play. At c = 1 in the quotation the update wins
+# on i1 = 1, the old zero on i1 = 0. Copying i1 therefore works.
+this_keeps_a_constant_used_only_in_the_new_guard
+	needs ltlsynt
+	input i1 0 0 1
+	right o1 0 1 0
+	right o5 x 1 1
+	> i0:tau := in console
+	> i1:bv[1] := in file("i1")
+	> run 3 steps o2[0]:bv[1] = 0 && G (o2[t]:bv[1] = <:c>:bv[1] && o1[t]:bv[1] = 0 && u[t] = i0[t]) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { <:c>:bv[1] = 1 && G (o1[t]:bv[1] = i1[t]:bv[1]) }:tau != 0))
+	> { G (i1[t]:bv[1] = <:c>:bv[1] -> o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# README, Past operators and The time of an update. Step 1 is the
+# only witness. The quoted O has been in the rules from the start.
+# Once true it stays true even after the two-step window drops step 1.
+a_quoted_once_keeps_a_witness_on_the_run_clock
+	input i2 0 1 0 0 0 0
+	right o2 0 1 0 0 0 0
+	right o1 0 0 0 0 0 1
+	> set revision-history-steps 2
+	> i2:bv[1] := in file("i2")
+	> run 6 steps G (o2[t]:bv[1] = i2[t]:bv[1] && o1[t]:bv[1] = 0 && ([t = 4] ? u[t] = { G (o1[t]:bv[1] = 1 <-> O ([run < 2] && o2[t]:bv[1] = 1)) }:tau : u[t] = 0))
+	> q
+
+# README, Pointwise revision details. The complement asks for a
+# first input different from zero at which o2 is different from zero.
+# One can copy the test on that input. o1 is a separate group.
+a_first_step_spelled_with_a_clock_leaves_the_other_output_alone
+	needs ltlsynt
+	right text Updated specification
+	right o1 1 1 1
+	> run 3 steps G (u[t] = i1[t]) && G (o2[t]:bv[1] = 0) && G (o1[t]:bv[1] = 1)
+	> { G ([t = 0] -> (i1[t] = 0 || o2[t]:bv[1] = 0)) }:tau'
+	> F
+	> F
+	> q
+
+# README, The time of an update. The o2 of the move is zero, so the
+# written set is empty on every move. Both equalities ask for u = 0.
+# A program can write these zeros and both ones forever.
+two_forced_equalities_can_name_the_same_update_after_a_move
+	right o1 1
+	right o2 0
+	> run 1 steps G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0) && F (o3[t]:bv[1] = 1)
