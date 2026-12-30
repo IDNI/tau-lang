@@ -62,6 +62,7 @@ give it a different meaning.
 ### Changed
 
 - Breaking: Parentheses touching a typed name or a named constant apply it. `a:sbf(0)` replaces `x1` in `a` by 0. `x:bv[8](y)` gives `x`. For a product write `x:bv[8] & (y)` or `x:bv[8] (y)`. A term touching `(0)` is always applied. For elements write `(x | y) & 0`.
+- Breaking: The name of a tuple member before a parenthesis is read whole. `s.price(1)` is the member `price` of `s` at 1, and `x.ab(y)` is never `x.a` times `b(y)`. For that product write `x.a & b(y)`.
 - `ltl` explains the formula that `realizable` decides and gives `realizable`'s verdict, so its trace agrees with the verdict.
 - With independent propositions too, `run` plays a machine of `ltlsynt` only after Tau has won the data game on its edges. A machine that loses is set aside, and the game of the formula is played.
 - With `benchmarks` on, the report of a run names the game that gave its program, where its moves come from, and each choice of the direct route that had two ways.

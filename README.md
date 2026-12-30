@@ -3555,8 +3555,9 @@ bound by `ex`, `all`, `fex` or `fall`. In
 `p(a:sbf) := a(0) = 0`, all three spellings `a(0)`, `a:sbf(0)` and `(a:sbf)(0)`
 give the value at 0. For a name that has a definition,
 `a(0)` is its call, and the other two are refused. Without the type, `(a)(0)` is
-refused. Write the type at each application of a stream and of a member of a tuple, as in
-`o1[t]:sbf(0, 1) = 0` and `x.a:sbf(0) = x.a:sbf(1)`.
+refused. Where a stream or a member of a tuple is an element, write the type at each
+application, as in `o1[t]:sbf(0, 1) = 0` and `x.a:sbf(0) = x.a:sbf(1)`. A member that is a
+function needs no type for one argument, as in `s.price(1)`.
 
 | Command | Condition or answer |
 |---|---|

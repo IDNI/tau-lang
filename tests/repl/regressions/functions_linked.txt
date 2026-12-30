@@ -277,3 +277,84 @@ a_member_that_is_no_function_is_refused_before_zero
 	right refused
 	right text no function to 0
 	> sat type K = {a:bf<sbf>[1->1], b:bv[8]}. ex X:K X.b(0) = 0
+
+# With any other argument too the name of the member is read whole: s.price(1) is no
+# product of s.p and a call rice(1). The identity f(x) = x and the function 0 are such.
+a_member_is_applied_to_any_argument
+	right T
+	> sat type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. ex X:K (X.ag(1) = 1 && X.ag(0) = 0 && X.a(1) = 0)
+
+a_member_has_one_value_at_one_argument
+	right F
+	> sat type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. ex X:K (X.ag(1) = 1 && X.ag(1) = 0)
+
+# f(x) = f(1)x | f(0)x' for every Boolean function.
+a_member_is_applied_to_a_variable
+	right T
+	> valid type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. all X:K all x:sbf X.ag(x) = (X.ag(1) & x) | (X.ag(0) & x')
+
+# With f(1) = 5 and f(0) = 0 it is 5 & x: 1 at x = 1, and 0 at x = 2.
+a_member_is_applied_to_a_constant
+	right text %1: T
+	right text %2: F
+	> valid type Stock = {name:bf<sbf>[1->1], price:bf<bv[8]>[1->1]}. all s:Stock (s.price(1) = {5}:bv[8] && s.price(0) = 0 -> s.price({1}:bv[8]) = {1}:bv[8])
+	> valid type Stock = {name:bf<sbf>[1->1], price:bf<bv[8]>[1->1]}. all s:Stock (s.price(1) = {5}:bv[8] && s.price(0) = 0 -> s.price({2}:bv[8]) = {2}:bv[8])
+
+a_member_applied_with_its_type_and_without
+	right T
+	> valid type Stock = {name:bf<sbf>[1->1], price:bf<bv[8]>[1->1]}. all s:Stock (s.price(1) = s.price:bf<bv[8]>[1->1](1) && s.price(0) = s.price:bf<bv[8]>[1->1](0))
+
+equal_tuples_have_members_with_equal_values
+	right text %1: T
+	right text %2: F
+	> valid type Stock = {name:bf<sbf>[1->1], price:bf<bv[8]>[1->1]}. all s:Stock all r:Stock (s = r -> s.price(1) = r.price(1))
+	> valid type Stock = {name:bf<sbf>[1->1], price:bf<bv[8]>[1->1]}. all s:Stock all r:Stock (s.price(1) = r.price(1) -> s = r)
+
+# A prime behind the parenthesis is one of the value, and the value is a factor.
+an_applied_member_in_a_larger_term
+	right T
+	> valid type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. all X:K all y:sbf ((X.ag(1)' = 1 <-> X.ag(1) = 0) && X.ag(y)'' = X.ag(y) && X.ag(1)y = y & X.ag(1) && y X.ag(1) = X.ag(1) & y && (X.a(0) | X.ag(1))' = X.a(0)' & X.ag(1)')
+
+# On type tau the minus is the complement, of the function as of its value.
+a_minus_before_an_applied_member
+	right T
+	> valid type K = {a:bf<tau>[1->1], ag:bf<tau>[1->1]}. all X:K (-X.ag(1) = X.ag(1)' && -X.a(1) = X.a(1)')
+
+# The stream is 1 at every step, so its member ag is the function 1 at every step.
+the_member_of_a_stream_is_applied
+	right text %1: T
+	right text %2: F
+	right text %3: F
+	> sat type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. G (o1[t]:K = 1 && o1[t].ag(1) = 1 && ([t = 0] || o1[t-1].ag(1) = 1))
+	> sat type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. G (o1[t]:K = 1 && o1[t].ag(1) = 0)
+	> sat type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. G (o1[t]:K = 1 && o1[t-1].ag(1) = 0)
+
+the_member_of_a_constant_is_applied
+	right text %1: T
+	right text %2: F
+	> sat type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. <:c>:K = 1 && <:c>.ag(1) = 1
+	> sat type K = {a:bf<sbf>[1->1], ag:bf<sbf>[1->1]}. <:c>:K = 1 && <:c>.ag(1) = 0
+
+# So it is where names have several letters.
+the_member_of_a_long_name_is_applied
+	right T
+	> set charvar off
+	> sat type Stock = {name:bf<sbf>[1->1], price:bf<bv[8]>[1->1]}. ex stock:Stock (stock.price(1) = {5}:bv[8] && stock.price(0) = {7}:bv[8])
+
+# A member that is no function stays a factor of the product. The definition b is called
+# where a sign or a space stands before it, and not by the end of the name ab.
+the_end_of_a_member_calls_no_definition
+	right T
+	> b(y:bv[2]) := y'
+	> valid type P = {a:bv[2], ab:bv[2]}. all x:P all y:bv[2] (x.ab(y) = x.ab & y && x.a(y) = x.a & y)
+
+a_definition_is_called_beside_a_member
+	right T
+	> b(y:bv[2]) := y'
+	> valid type P = {a:bv[2], ab:bv[2]}. all x:P all y:bv[2] (x.a & b(y) = x.a & y' && x.a b(y) = x.a & y')
+
+a_member_and_a_definition_that_touch_are_one_name
+	right refused
+	right text unknown member
+	> b(y:bv[2]) := y'
+	> sat type P = {a:bv[2], c:bv[2]}. ex x:P x.ab(1) = 0

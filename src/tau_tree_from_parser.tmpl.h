@@ -127,7 +127,8 @@ inline constexpr auto tree_symbol = [] {
 		bf_and_first, bf_factor, or_item, bf_and_nosep_1st_oprnd,
 		bf_and_nosep_2nd_oprnd, nosep_2nd_oprnd, bf_neg_oprnd, bf_cast_oprnd,
 		bare_factor, bare_level, minus_factor, minus_operand, applied_factor,
-		applied_product, applied_zero, primed_operand }) of[nt] = bf;
+		applied_product, applied_zero, primed_operand, member_operand,
+		primed_argument }) of[nt] = bf;
 	of[wff_scoped_or] = of[wff_or_list] = wff_or;
 	of[wff_joined_until] = wff_until;
 	of[wff_joined_release] = wff_release;
@@ -136,9 +137,11 @@ inline constexpr auto tree_symbol = [] {
 	of[wff_joined_trigger] = wff_trigger;
 	of[bare_constant] = ba_constant;
 	of[bare_number] = source;
-	of[bare_neg] = of[primed_product] = bf_neg;
+	of[bare_neg] = of[primed_product] = of[negated_argument] = bf_neg;
+	of[minus_of_member] = bf_minus;
 	for (auto nt : { bare_and, bf_and_nosep, minus_nosep, closed_product, minus_product,
-		bf_at_zero, member_at_zero, product_at_zero, minus_at_zero }) of[nt] = bf_and;
+		bf_at_zero, member_at_zero, product_at_zero, minus_at_zero, member_applied,
+		minus_member_applied }) of[nt] = bf_and;
 	of[tuple_and] = wff_and;
 	of[tuple_xor] = wff_xor;
 	of[tuple_eq] = bf_eq;
@@ -664,7 +667,8 @@ inline size_t product_spelling(tref id, const tau_parser::tree& p,
 	if (p.is(tau_parser::bf_at_zero) || p.is(tau_parser::member_at_zero)
 		|| p.is(tau_parser::product_at_zero) || p.is(tau_parser::minus_at_zero))
 			return adjacent_product;
-	if ((!p.is(tau_parser::bf_and_nosep) && !p.is(tau_parser::closed_product))
+	if ((!p.is(tau_parser::bf_and_nosep) && !p.is(tau_parser::closed_product)
+		&& !p.is(tau_parser::member_applied) && !p.is(tau_parser::minus_member_applied))
 		|| p.children_size() != 2) return 0;
 	// In (f)(0) the closing parenthesis ends the product.
 	const auto* s = &p.second_tree();
@@ -672,7 +676,7 @@ inline size_t product_spelling(tref id, const tau_parser::tree& p,
 	// In (f)(0)' the opening parenthesis precedes the complemented term.
 	size_t complements = 0;
 	for (; s->has_child() && !s->first_tree().is_t(); s = &s->first_tree()) {
-		if (s->is(tau_parser::bf_neg)) ++complements;
+		if (s->is(tau_parser::bf_neg) || s->is(tau_parser::negated_argument)) ++complements;
 		else if (s->children_size() != 1) break;
 		if (s->first_tree().get_location()[0] > s->get_location()[0])
 			return complements ? adjacent_product

@@ -659,6 +659,56 @@ TEST_SUITE("parsing outputs") {
 	}
 }
 
+TEST_SUITE("a member before a parenthesis") {
+	static tref term(const std::string& text) {
+		CAPTURE(text);
+		auto read = tau::get(text, tau::get_options{ .parse = { .start = tau::bf },
+			.infer_ba_types = false, .flatten_adts = false,
+			.reget_with_hooks = false });
+		REQUIRE(read.has_value());
+		return read.value();
+	}
+	static void same(const std::string& text, const std::string& written_out) {
+		CAPTURE(text);
+		CAPTURE(written_out);
+		CHECK(tau::subtree_equals(term(text), term(written_out)));
+	}
+
+	// With parentheses around the member there is one reading. Letters and whole
+	// words for names, and a file, where a '.' can end a definition, all agree.
+	TEST_CASE("its name is read whole") {
+		const auto before = tau_guards::configured();
+		for (bool letters : { true, false }) {
+			CAPTURE(letters);
+			auto guards = before;
+			guards.erase(letters ? "var" : "charvar");
+			guards.insert(letters ? "charvar" : "var");
+			tau_guards::configure(guards);
+			for (std::string member : { "s.p", "s.price", "s.a.price", "s.price.a",
+				"o1[t].price", "o1[t-1].price", "<:c>.price" })
+			{
+				const std::string apart = "(" + member + ")";
+				for (std::string argument : { "(1)", "(x)", "(0 | x)", "( x )",
+					"(y.a)", "(rice(1))", "(1)'", "(x)''", "(1)(x)" })
+						same(member + argument, apart + argument);
+				same(member + "(1)x", "(" + apart + "(1))x");
+				same("-" + member + "(1)", "(-" + member + ")(1)");
+				same("y & " + member + "(1) | x", "(y & (" + apart + "(1))) | x");
+			}
+		}
+		tau_guards::configure(before);
+	}
+
+	// The name ends where a sign, a space or a type does.
+	TEST_CASE("a call after it stands apart") {
+		same("x.a b(y)", "x.a & b(y)");
+		same("x.a & b(y)", "(x.a) & b(y)");
+		CHECK_FALSE(tau::subtree_equals(term("x.ab(y)"), term("x.a & b(y)")));
+		CHECK(tau::get(term("x.ab:bf<sbf>[1->1](y)"))[0].is(tau::bf_ref));
+		CHECK(tau::get(term("b(y)"))[0].is(tau::bf_ref));
+	}
+}
+
 TEST_SUITE("parsing wwf formulas ") {
 
 	TEST_CASE("!") {

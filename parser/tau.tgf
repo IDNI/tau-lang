@@ -932,8 +932,8 @@ wff_neg                => '!' _ tuple_wff.
 # A type after the arguments belongs to the value, as in `a:sbf(0):sbf`.
 bf_ref[has_call]       => applied_name (ref_args & ~('(' _ ')')) [typed].
 applied_name           => (io_var | var_name) [ member_path ] typed.
-# A member without its type is applied on a REPL line only: elsewhere the '.' ends a
-# definition, as in `f(x) := x.g(y, z) = 0`.
+# A member without its type is applied to several arguments on a REPL line only: elsewhere
+# the '.' ends a definition, as in `f(x) := x.g(y, z) = 0`. For one see member_applied.
 bf_ref[strictdot]      => var_name member_path bf_tuple.
 # The name of a type ends where its letters end: what ends with such a name is no
 # first factor of a product without a separator, so that `f(x):sbf(0)` is not
@@ -942,7 +942,7 @@ bf_and_nosep[nosep]    => (nosep_factor
                            ((bf_parenthesis | variable | bf_min | bf_max
                            | bf_abs | bf_ref | bf_neg | capture)
                            & ~zero_argument | member_at_zero)       :nosep_2nd_oprnd)
-                           & ~member_at_zero & ~primed_product.
+                           & ~member_at_zero & ~primed_product & ~member_applied.
 bf_open_first          => nosep_factor bf_open_call.
 nosep_factor           => bf_and_nosep_1st_oprnd & ~typed_operand.
 typed_operand          => bf_and_nosep_1st_oprnd _ (':' | '\x1d') _ type_ref_name.
@@ -988,7 +988,8 @@ minus_factor           => bf_minus | minus_nosep.
 minus_first            => minus_factor & ~minus_word.
 minus_word             => '-' _ (temporal_word | bare_constant | bare_neg).
 minus_quantifier       => '-' _ ("ex" | "all" | "fex" | "fall").
-minus_nosep[nosep]     => minus_first (nosep_2nd_oprnd | bf_and_nosep_2nd_oprnd).
+minus_nosep[nosep]     => (minus_first (nosep_2nd_oprnd | bf_and_nosep_2nd_oprnd))
+                           & ~minus_member_applied.
 bare_and               => minus_factor _ '&' _ (bf_and_level | bare_level)
                         | (minus_first & ~minus_quantifier) __ bf_and_level.
 bare_term              => bf_minus | minus_nosep.
@@ -1025,8 +1026,24 @@ minus_nosep[nosep]     => minus_at_zero.
 primed_product[nosep]  => primed_operand _ "'".
 primed_operand         => product_at_zero | primed_product.
 bf_minus[nosep]        => '-' _ (primed_operand & ~product_at_zero).
+# A member that touches any other argument, `x.a(y)`, is applied where its type is a
+# function and a factor beside (y) where it is none, which is for the linker to say. Its
+# name is read whole either way: `x.price(1)` is no product of x.p and the call rice(1).
+# A `-` belongs to the member, and the primes behind the parenthesis to the argument. This
+# is asked for only where a term begins, and not after each letter of a long name. So in
+# `(y)x.price(1)`, with a factor that touches the member, the name is still cut.
+member_applied[nosep]  => member_operand (member_argument | primed_argument).
+member_operand         => applied_member.
+member_argument        => '(' _ (bf & ~type & ~applied_zero) _ ')'.
+primed_argument        => negated_argument.
+negated_argument       => (member_argument | primed_argument) _ "'".
+minus_member_applied[nosep] => minus_of_member (member_argument | primed_argument).
+minus_of_member        => '-' _ member_operand.
+bf_nosep_or_capture[nosep] => member_applied.
+bf_and_nosep_1st_oprnd[nosep] => member_applied.
+minus_nosep[nosep]     => minus_member_applied.
 @inline applied_factor > bf_parenthesis > bf, applied_product > bf_parenthesis > bf,
-        bf_at_zero > member_at_zero.
+        bf_at_zero > member_at_zero, member_argument > bf.
 bf_text_operand        => minus_factor.
 bf_open                => '-' _ bf_open.
 bf_open_first          => minus_factor (_ ('|' | '^' | '&') _ | __) bf_open_first.
