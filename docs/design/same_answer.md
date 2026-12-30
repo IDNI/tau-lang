@@ -249,9 +249,6 @@ and otherwise prints a factored form by splitting on names in order.
 
 ## Remaining sources of variation
 
-- The data game still sizes tables from the memory left
-  (`data_game_bdd_caps`). That can affect which pass supplies a strategy
-  or whether a machine is available.
 - Timed elimination can return partial work with a warning. A live run can
   continue after a timed-out update, and the reason given for refusing
   an update can depend on the work that fits. Replicas that continue
