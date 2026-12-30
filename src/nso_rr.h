@@ -94,7 +94,8 @@ result<tref> nso_rr_apply_to_run(const rr<node>& nso_rr, bool start_at_zero = tr
  * @param nso_rr Recurrence relation to unfold.
  * @param finite Whether the comparisons of the rules are read over finite traces.
  * @param place Where the operator laws belong, if this is a whole question.
- * @param for_rule Keep the selected text for substitution in an enclosing rule.
+ * @param for_rule Keep the selected text, including operator bindings, for
+ * substitution in an enclosing finite rule before guarding its comparisons.
  * @return As nso_rr_apply().
  */
 template <NodeType node>

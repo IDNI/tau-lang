@@ -1400,9 +1400,15 @@ again after changing the setting.
 variable there, and `solve o1[t-1] = 1` answers `o1[t-1] := 1` under both
 semantics.
 
-A call of a recurrence without an index, `r(o1[t-1])`, asks for its fixed point. Over
-finite traces that is refused for a value of another step: write it
-to a stream, `[t > 0] -> o2[t] = o1[t-1]`, and call `r(o2[t])`.
+A call of a recurrence without an index, `r(o1[t-1])`, asks for its fixed
+point. On finite traces Tau chooses to compare rounds for the whole
+relation across all steps and arguments, so a difference at step zero
+alone can keep two rounds apart. Tau then puts the caller's arguments
+into the selected text. A comparison that uses the argument reads
+`o1[t-1]` even through a function or an operator. An unused argument
+contributes no read. A head such as `h[0](u, u, w)` needs the first two
+arguments to choose a rule. If either can be missing, put the equality
+test in the body instead. The third argument can read another step.
 
 #### Strategy verification
 
@@ -5677,8 +5683,9 @@ The values need no order.
   Ends that merely differ decide nothing, and the message then begins
   "calls bring a comparison with this value of an earlier step".
   On finite traces a comparison decides by itself where a sample is missing,
-  also in the rounds. A call that gives such a value to a definition with a head
-  that repeats a parameter, as `h(x, x)`, is refused.
+  also in the rounds. Tau refuses a call if a possibly missing value
+  would have to be tested by a repeated parameter in a head, as in
+  `h(x, x)`. See [Finite traces (LTLf)](#finite-traces-ltlf).
 - **An uninterpreted constant as an index**: with `g[0](x:sbf) := F` and
   `g[n](x:sbf) := T` the call `g[<:c>](0:sbf)` is refused. The proposed reading
   gives `<:c>` one index for the whole query. Then `sat` would ask whether

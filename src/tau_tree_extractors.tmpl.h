@@ -1596,7 +1596,8 @@ specification_variables<node> variables_as_written(tref spec,
 		if (out.function && (!in_body || out.function_in_body)) return;
 		if (scope) {
 			const tref f = second_order::applied_variable<node>(call);
-			if (!f || !subtree_vec_contains<node>(get_free_vars<node>(scope), f))
+			if (!f || !tau::get(f).child_is(tau::var_name)
+				|| !subtree_vec_contains<node>(get_free_vars<node>(scope), f))
 				return;
 		}
 		out.function = call;

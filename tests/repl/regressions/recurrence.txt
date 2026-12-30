@@ -2271,3 +2271,99 @@ finite_repeated_head_needs_the_read_of_the_operator_argument
 	> set ltl-semantics finite
 	> h[0](u:sbf, u:sbf) := T. h[0](u:sbf, v:sbf) := F. h[n](u:sbf, v:sbf) := h[n-1](u, v)
 	> sat always h(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf), o2[t]:sbf)
+
+# The odd round binds h inside p. Its equality fails at zero, even
+# though both rounds hold at every later step. The whole relation
+# alternates and defaults to F. With a star both rounds are always T.
+finite_inner_rule_binds_an_operator_before_receiving_the_previous_read
+	right text %1: F
+	right text %2: F
+	right text %3: T
+	> set ltl-semantics finite
+	> p[0](x:sbf) := (ex h:hemi<sbf,sbf> h(x) = h(x)). p[n](x:sbf) := p[n-1](x)
+	> r[0]() := T. r[1]() := (p(hemi(1:sbf -> 1:sbf)(o1[t-1]:sbf))). r[n]() := r[n-2]()
+	> s[0]() := T. s[1]() := (ex h:hemi<sbf,sbf> h(hemi(1:sbf -> 1:sbf)(o1[t-1]:sbf)) = h(hemi(1:sbf -> 1:sbf)(o1[t-1]:sbf))). s[n]() := s[n-2]()
+	> u[0]() := T. u[1]() := (p(hemi(1:sbf -> 1:sbf)(o1[t-1*]:sbf))). u[n]() := u[n-2]()
+	> sat sometimes r()
+	> sat sometimes s()
+	> sat sometimes u()
+
+# The previous read reaches h through the parameter of q. The missing
+# sample decides q[0] at zero and separates the two rounds of r.
+finite_inner_operator_receives_the_read_through_a_rule_parameter
+	right text %1: F
+	right text %2: T
+	right text %3: F
+	right text %4: T
+	> set ltl-semantics finite
+	> p[0](x:sbf) := (ex h:hemi<sbf,sbf> h(x) = h(x)). p[n](x:sbf) := p[n-1](x)
+	> q[0](x:sbf) := (p(x))
+	> r[0]() := T. r[1]() := (q[0](o1[t-1]:sbf)). r[n]() := r[n-2]()
+	> s[0]() := T. s[1]() := (q[0](o1[t]:sbf)). s[n]() := s[n-2]()
+	> sat sometimes ([t = 0] && q[0](o1[t-1]:sbf))
+	> sat sometimes ([t = 0] && q[0](o1[t-1*]:sbf))
+	> sat sometimes r()
+	> sat sometimes s()
+
+# Only u and v choose the rule. They are the same current sample. On
+# a two-step trace choose zero at the second step, so w = 0 holds at
+# the first. On every trace the last step lacks w and the equality fails.
+finite_repeated_head_does_not_test_the_third_argument
+	right text %1: T
+	right text %2: F
+	right text %3: T
+	right text %4: F
+	> set ltl-semantics finite
+	> h[0](u:sbf, u:sbf, w:sbf) := w = 0. h[0](u:sbf, v:sbf, w:sbf) := w = 1. h[n](u:sbf, v:sbf, w:sbf) := h[n-1](u, v, w)
+	> sat sometimes h(o2[t]:sbf, o2[t]:sbf, hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf))
+	> sat always h(o2[t]:sbf, o2[t]:sbf, hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf))
+	> sat sometimes h(o2[t]:sbf, o2[t]:sbf, o1[t+1]:sbf)
+	> sat always h(o2[t]:sbf, o2[t]:sbf, o1[t+1]:sbf)
+
+# A function at the index of the round tests the first two arguments.
+# At equal arguments its value needs the next sample. At distinct
+# arguments it returns zero without reading the third argument. In
+# g that argument comes first and the test moves to the last two.
+finite_function_head_distinguishes_a_test_from_a_read_in_the_body
+	right text %1: F
+	right text %2: T
+	right text %3: T
+	> set ltl-semantics finite
+	> h[0](u:sbf, u:sbf, w:sbf):sbf := w. h[0](u:sbf, v:sbf, w:sbf):sbf := 0. h[n](u:sbf, v:sbf, w:sbf):sbf := h[n-1](u, v, w)
+	> g[n](w:sbf, u:sbf, v:sbf):sbf := h[n](u, v, w)
+	> p[n]() := h[n](0:sbf, 0:sbf, o1[t+1]:sbf) = 0
+	> q[n]() := h[n](0:sbf, 1:sbf, o1[t+1]:sbf) = 0
+	> r[n]() := g[n](o1[t+1]:sbf, 0:sbf, 1:sbf) = 0
+	> sat always p()
+	> sat always q()
+	> sat always r()
+
+# Folding y | z to zero changes the subtree in which x occurs. The
+# equality still needs x. At the last step the other disjunct matters:
+# l(1) is false by its first conjunct. A star makes the equality true.
+finite_folding_a_child_keeps_the_operator_read_that_makes_a_call_matter
+	right text %1: F
+	right text %2: T
+	> set ltl-semantics finite
+	> l(x:sbf) := x = 0 && l(x)
+	> p(x:sbf, y:sbf, z:sbf) := (x & (y | z)) = 0 || l(1:sbf)
+	> sat always p(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf), 0:sbf, 0:sbf)
+	> sat always p(hemi(1:sbf -> 1:sbf)(o1[t+1*]:sbf), 0:sbf, 0:sbf)
+
+# The constant is applied, x is the free element on the other side.
+# Binding just x suffices, as it can be the value of the application.
+an_applied_constant_does_not_make_a_free_element_a_function
+	right refused
+	right text x is a free variable
+	right no has a type of functions
+	> sat <:c>:sbf(0) = x:sbf
+
+an_applied_constant_can_be_compared_with_a_bound_element
+	right T
+	> sat ex x:sbf <:c>:sbf(0) = x
+
+# An actual free function still gets advice about its function type.
+an_applied_free_function_keeps_its_own_type_in_the_advice
+	right refused
+	right text f:bf<sbf>\[1->1\] has a type of functions
+	> sat f:bf<sbf>[1->1](0) = 0

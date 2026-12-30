@@ -622,6 +622,12 @@ only step at which two predicates differ. An independent fixed point
 in a rule contributes its selected text through `with_fixed_points`.
 The inner call is expanded apart from the rule. Its parameters and the
 names bound around it can acquire reads when the text goes back in.
+In particular, when the inner rule binds `h`, eliminating the operator
+in `ex h:hemi<sbf,sbf> h(x) = h(x)` could leave just T. The expansion
+for a rule stops before guarding and eliminating operators. The enclosing
+rule then sees the comparison with the reads of `x` in scope. If it
+reads the previous step, the round differs from T at zero. That one
+difference separates the rounds for the whole relation.
 
 For a selected round, including `first` and `last`, `value_at` gives
 `call_writer` the indexed call with the original arguments. The writer
@@ -641,9 +647,15 @@ the subtree `r(v)`, the writer can give both the text `v = v`. Each
 comparison then gets the reads of its own binding. At the last step
 the equality for `o1[t+1]` is false. With `o1[t+1*]` it is true.
 
-A head such as `r[0](x, x)` must test its arguments before it can
-choose a body. The same check for a missing read applies to a named
-value there as to the stream itself.
+A head such as `r[0](x, x, y)` tests positions one and two to choose a
+body. A comparison in the body can read the third argument even where
+that argument had no part in choosing the rule. `observed_arguments`
+follows the same parameter substitutions back from the positions tested
+by heads first, then from other uses. The first set determines which
+arguments must exist for rule selection, including through a permutation
+of arguments. The second pass completes the set of observed arguments.
+Both predicates and functions use these sets. The same check for a
+missing read applies to a named value as to the stream itself.
 
 An infinite comparison that needs a sample before zero stays open.
 The writer expands the returning indexed step for the start check. Its
@@ -694,7 +706,9 @@ An explicitly indexed call needs no such check.
 - Every list of definitions is made by `definition_places`. One that joins those of the
   session to those of a text is made by `add_given_definitions`, `with_called_definitions`
   or `add_called_definitions`.
-- `call_writer` folds a copy to tell which calls have a say. It folds the
+- `call_writer` folds a copy to tell which calls have a say. It looks up
+  reads in the original subtree, which still occurs in its binding even
+  when a child in the copy has folded. It folds the
   arguments compared for a repeated parameter the same way, leaving calls
   that still matter to be written out. Only the original arguments go into
   the body.

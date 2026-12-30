@@ -462,12 +462,13 @@ struct expansion_rules {
 			return is<node, tau::ref>(n) && fixed_point(n); });
 	}
 
+	using slot = std::pair<rr_sig, size_t>;
 	// A parameter passed only to other unread positions brings no
 	// comparison. Head tests, indexes and unresolved calls count as uses.
-	std::set<std::pair<rr_sig, size_t>> observed_arguments() const {
-		using slot = std::pair<rr_sig, size_t>;
+	// Of those uses, keep apart the ones that can select a rule.
+	std::set<slot> observed_arguments(std::set<slot>* tested = nullptr) const {
 		std::map<slot, std::vector<slot>> sources;
-		std::vector<slot> todo;
+		std::vector<slot> heads, todo;
 		for (const auto& [head, body] : ordered) {
 			poll_limits();
 			const tref h = unwrap_to_ref<node>(head->get());
@@ -476,17 +477,22 @@ struct expansion_rules {
 			if (!sig.arg_arity) continue;
 			const auto params = second_order::call_arguments<node>(h);
 			std::map<uint64_t, size_t> positions;
+			bool pattern = false;
 			for (size_t j = 0; j < params.size(); ++j) {
 				const auto& a = tau::get(params[j]);
 				if (!a.child_is(tau::capture)) {
-					for (size_t k = 0; k < sig.arg_arity; ++k) todo.emplace_back(sig, k);
-					break;
+					pattern = true;
+					heads.emplace_back(sig, j);
+					continue;
 				}
 				if (auto [at, fresh] = positions.emplace(a[0].data(), j); !fresh) {
-					todo.emplace_back(sig, at->second);
-					todo.emplace_back(sig, j);
+					heads.emplace_back(sig, at->second);
+					heads.emplace_back(sig, j);
 				}
 			}
+			// A pattern can use any parameter. Only its own position
+			// and repeated parameters are tested by the head.
+			if (pattern) for (size_t j = 0; j < sig.arg_arity; ++j) todo.emplace_back(sig, j);
 			auto note = [&](tref n, std::vector<slot>& out) {
 				if (n) for (tref x : tau::get(n).select_top(is<node, tau::capture>))
 					if (auto i = positions.find(tau::get(x).data()); i != positions.end())
@@ -496,7 +502,13 @@ struct expansion_rules {
 			for (tref n : tau::get(body->get()).select_top([](tref x) {
 				return is<node, tau::capture>(x) || is_definition_call<node>(x); })) {
 				const auto to = definition_call_signature<node>(n);
-				if (!to || !to->offset_arity || !by_call.contains(*to)) { note(n, todo); continue; }
+				if (!to || !by_call.contains(*to)) { note(n, todo); continue; }
+				// Plain calls count as uses already. A head can still
+				// test an argument forwarded through one.
+				if (!to->offset_arity) {
+					note(n, todo);
+					if (!tested) continue;
+				}
 				const tref ref = unwrap_to_ref<node>(n);
 				note(tau::get(ref).find_top(is<node, tau::offsets>), todo);
 				const auto args = second_order::call_arguments<node>(ref);
@@ -504,13 +516,20 @@ struct expansion_rules {
 			}
 		}
 		std::set<slot> used;
-		while (!todo.empty()) {
-			poll_limits();
-			const slot at = todo.back();
-			todo.pop_back();
-			if (used.insert(at).second)
-				for (const auto& from : sources[at]) todo.push_back(from);
-		}
+		// Follow the same forwarding edges from head tests first, then
+		// from the remaining uses. A rule can permute its arguments.
+		auto follow = [&](std::vector<slot>& pending) {
+			while (!pending.empty()) {
+				poll_limits();
+				const slot at = pending.back();
+				pending.pop_back();
+				if (used.insert(at).second)
+					for (const auto& from : sources[at]) pending.push_back(from);
+			}
+		};
+		follow(heads);
+		if (tested) *tested = used;
+		follow(todo);
 		return used;
 	}
 
@@ -2223,13 +2242,27 @@ private:
 	// @p n folded, @p inside its calls as well
 	tref folded(tref n, bool inside) const {
 		auto enter = [&](tref m) { return inside || !is_call(m); };
-		auto fold = [this, n](tref m) {
+		auto fold = [this, n](tref m, tref original) {
 			const auto& t = tau::get(m);
 			use_hooks_guard<node> hooks(!compares_a_call(t) && (!finite
-				|| beside_constant(t) || !reads_other_steps<node>(m, { n })));
+				|| beside_constant(t) || !reads_other_steps<node>(original, { n })));
 			return tau::get(t.value, t.get_children());
 		};
-		return post_order<node>(n).apply_unique(fold, enter);
+		if (!finite) {
+			auto value = [&](tref m) { return fold(m, m); };
+			return post_order<node>(n).apply_unique(value, enter);
+		}
+		// Only the original occurs in its binding. The folded children
+		// tell whether a constant already decides the connective.
+		subtree_map<node, tref> changes;
+		auto visit = [&](tref m) {
+			const tref rebuilt = rewrite_children<node>(m,
+				[&](tref c, size_t) { return get_cached<node>(c, changes); });
+			changes.emplace(m, fold(rebuilt, m));
+			return true;
+		};
+		post_order<node>(n).search_unique(visit, enter);
+		return get_cached<node>(n, changes);
 	}
 
 	static subtree_set<node> set_of(const trefs& ns) {
@@ -3661,11 +3694,11 @@ result<tref> calls_and_fixed_points_written_out(rr<node> defs, bool mark) {
 template <NodeType node>
 struct rules_over_finite {
 	using tau = tree<node>;
-	using slot = std::pair<rr_sig, size_t>; // an argument of the calls of a definition
+	using slot = typename expansion_rules<node>::slot;
 	using reader = std::function<samples_read(tref)>;
 
 	explicit rules_over_finite(const rewriter::rules& typed)
-		: rules(rules_of<node>(typed)), used(rules->observed_arguments()), always(used)
+		: rules(rules_of<node>(typed)), used(rules->observed_arguments(&tested)), always(used)
 	{
 		for (const auto& [head, body] : rules->ordered) // a value has no constraints
 			if (tau::get(body->get()).is(tau::bf)) add(head->get(), body->get());
@@ -3730,6 +3763,7 @@ struct rules_over_finite {
 
 private:
 	const std::shared_ptr<const expansion_rules<node>> rules;
+	std::set<slot> tested; // arguments that can select a rule
 	const std::set<slot> used;
 	std::set<slot> always; // read by every rule
 	subtree_map<node, samples_read> passed{}; // to the rule that is written now
@@ -3749,16 +3783,14 @@ private:
 	std::map<std::pair<rr_sig, steps_passed>, tref> variants{};
 	std::set<std::pair<std::string, rr_sig>> beside{};
 
-	// what the rules do that a definition reaches: read another step by a plain read or by a
-	// starred one, or look at the arguments, with a head that repeats a parameter
-	struct doings { bool plain = false, starred = false, look = false; };
+	// Reads of another step in the rules that a definition reaches.
+	struct doings { bool plain = false, starred = false; };
 	std::map<rr_sig, doings> known{};
 
 	const doings& doings_of(const rr_sig& sig) {
 		const auto [it, fresh] = known.try_emplace(sig);
-		if (fresh) for (const auto& [head, body] : rules_reached<node>({ sig }, rules->ordered)) {
+		if (fresh) for (const auto& [_, body] : rules_reached<node>({ sig }, rules->ordered)) {
 			doings& all = it->second;
-			all.look |= !takes_any_arguments<node>(unwrap_to_ref<node>(head->get()));
 			for (tref v : reads_of<node>(body->get())) if (can_leave_trace<node>(v))
 				(is_weak_read<node>(v) ? all.starred : all.plain) = true;
 		}
@@ -3786,13 +3818,11 @@ private:
 	tref named(tref n, const reader& reads, tref within = nullptr) {
 		const auto sig = called(n);
 		if (!sig || (!reads && !rules->fixed_point(unwrap_to_ref<node>(n)))) return n;
-		const bool tests = std::ranges::any_of(rules->by_call.at(*sig), [this](size_t i) {
-			return !takes_any_arguments<node>(rules->head_of(i)); });
 		std::vector<samples_read> of;
 		for (tref a : second_order::call_arguments<node>(unwrap_to_ref<node>(n))) {
-			const bool observed = used.contains({ *sig, of.size() });
-			of.push_back(observed && reads ? reads(a) : samples_read{});
-			if (tests && observed && (reads ? !of.back().none()
+			const slot at{ *sig, of.size() };
+			of.push_back(reads && used.contains(at) ? reads(a) : samples_read{});
+			if (tested.contains(at) && (reads ? !of.back().none()
 				: reads_other_steps<node>(a, { within, n })))
 				chosen_by = n;
 		}
@@ -3843,8 +3873,9 @@ private:
 		const tref symbol = tau::get(tau::sym, what + " " + dict(sig.name));
 		if (beside.emplace(what, sig).second)
 			todo.push_back({ sig, symbol, {}, std::move(says) });
-		if (!doings_of(sig).look) n = with_arguments<node>(n, [](tref, size_t type) {
-			return tau::_0(type); });
+		size_t j = 0;
+		n = with_arguments<node>(n, [&](tref a, size_t type) {
+			return tested.contains({ sig, j++ }) ? a : tau::_0(type); });
 		return as_relation(with_call_part<node>(n, symbol));
 	}
 
@@ -3927,7 +3958,7 @@ private:
 			for (size_t j = 0; j != args.size(); ++j) if (used.contains({ *sig, j })) {
 				const samples_read of = reads_in(args[j]);
 				if (of.none()) continue;
-				if (doings_of(*sig).look) chosen_by = x;
+				if (tested.contains({ *sig, j })) chosen_by = x;
 				const tref read = argument_read(x, *sig, j);
 				out.also(tau::get(read).equals_T() ? of : only_where(read, of));
 			}
@@ -4026,8 +4057,10 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite,
 				if (text.has_value() && text.value())
 					selected.emplace(call, text.value());
 			}
-			if (!selected.empty()) body = tau::geth(
-				rewriter::replace<node>(body->get(), selected));
+			// Number the inserted binders together with the ones
+			// around the call, once they are back in the same scope.
+			if (!selected.empty()) body = tau::geth(canonize_quantifier_ids<node>(
+				rewriter::replace<node>(body->get(), selected)));
 		}
 		finite_rules.emplace(typed);
 	};
@@ -4101,6 +4134,10 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite,
 			seen.insert(expansion_state<node>(new_main));
 		}
 	}
+	// The enclosing rule still has to supply its parameters and the
+	// bindings around the call. Guard and eliminate operators there,
+	// while their arguments can still be traced to those reads.
+	if (for_rule) return r.with_value(new_main);
 	// An operator takes the reads in its argument out of the comparison that it
 	// stands in. Over finite traces they decide the comparison where a step does
 	// not exist, so its constraint is written first.
