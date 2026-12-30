@@ -827,9 +827,8 @@ The time variable `t` of a specification must stand under a temporal
 operator. A specification, or a conjunct of one, that reads a stream at a
 relative step (`o1[t]`, `o1[t-1]`, `[t > 2]`) outside every temporal operator
 is refused as too open. This also applies inside a constant such as
-`{ o1[t] = 0 }:tau`. Write `G(o1[t] = 0)`. With no temporal operator
-at all, `normalize` and a value typed for a stream of type `tau` can still
-supply an implicit `always`. An update needs the operator written out.
+`{ o1[t] = 0 }:tau` and to a value typed for a stream of type `tau`. Write
+`G(o1[t] = 0)`: no command adds an `always`.
 A `G` over one conjunct does not
 bind another, so `o2[t] = 1 && (sometimes o1[t] = 1)` is refused and
 `(always o2[t] = 1) && (sometimes o1[t] = 1)` is accepted. Fixed steps such as
