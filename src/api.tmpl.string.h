@@ -667,9 +667,12 @@ bool constrains_inputs_alone(tref rule) {
 // its own; or, for @p value, a value of type tau whose rule the update stream
 // did not carry, why it did not. The answer takes a share of the limits of
 // the command, so that naming a refusal never stops a step that was taken: a
-// question that outgrows its share leaves the general reason.
+// question that outgrows its share leaves the general reason. @p i is the run
+// that did not carry @p value.
 template <NodeType node>
-update_refusal refusal_of(tref rule, tref value = nullptr) {
+update_refusal refusal_of(tref rule, tref value = nullptr,
+	interpreter<node>* i = nullptr)
+{
 	using tau = tree<node>;
 	update_refusal why = update_refusal::unrealizable;
 	limits_share share(10);
@@ -677,9 +680,16 @@ update_refusal refusal_of(tref rule, tref value = nullptr) {
 	time_budget_handled budgets;
 	auto reason = [&] {
 		if (value) {
-			if (!is_update_value_zero<node>(value))
-				return update_refusal::not_taken;
 			rule = unpack_tau_constant<node>(value);
+			if (!is_update_value_zero<node>(value)) {
+				// The rule can read a sample that no step has. Then u
+				// is 0 for the reason the same update() would give.
+				bool missing = false;
+				if (i && rule) i->update_literal_at_step(rule, {}, &missing);
+				if (!missing || i->can_extend(rule).value_or(true))
+					return update_refusal::not_taken;
+				if (i->last_update.reason) return *i->last_update.reason;
+			}
 		}
 		if (!rule || tau::get(rule).equals_F())
 			return update_refusal::unsat;
@@ -805,7 +815,7 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 				TAU_LOG_DEBUG << "The update was refused as it was read";
 			} else if (tref offered = i.rule_not_carried())
 				i.last_update = update_result::refused(i.spec_revision(),
-					refusal_of<node>(nullptr, offered));
+					refusal_of<node>(nullptr, offered, &i));
 		});
 	if (r.has_error()) return r;
 	return r.with_assert_check_value(std::move(outputs));
