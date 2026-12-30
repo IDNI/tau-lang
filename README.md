@@ -3941,7 +3941,9 @@ or a guard at the same step that limits the argument to fixed values,
 such as `o1[t] = {p}:sbf`. If Tau needs a single map for play and
 cannot express the choices in `this`, it refuses a rule that reads
 `this` or passes such a reader to `u`. The message names the operator.
-An update introducing such a reader later can also be refused.
+An update introducing such a reader later can also be refused. An
+operator between two different element algebras is not refused there
+yet, and `this[t]` then shows the rule without it.
 
 Two statements can share such a constant though neither says what it is, also under
 temporal operators. Each of these two is realizable, their conjunction is not:
