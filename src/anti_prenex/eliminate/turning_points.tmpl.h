@@ -374,23 +374,24 @@ tref bit_projection(tref body, tref x) {
 		for (size_t i = 0; i < width; ++i) bits[s.id(v, i)] = { v, i };
 	trefs written{ tau::_T(), tau::_F() };
 	std::vector<uint64_t> size{ 0, 0 };
+	auto at = [](long id) { return static_cast<size_t>(id + 2); };
 	bool costly = false;
 	const long root = projected->number_nodes([&](uint_t var, long high, long low) {
 		poll_limits();
 		if (costly) return;
 		const auto [v, i] = bits[var];
-		const uint64_t cost = size[high + 2] + size[low + 2] + 1;
+		const uint64_t cost = size[at(high)] + size[at(low)] + 1;
 		if (!v || cost > price) { costly = true; return; }
 		const tref mask = pack_modular_constant<node>(type,
 			modular_word(width, 1).shl(i).to_bits());
 		const tref zero = build_bf_eq_0<node>(tau::build_bf_and(
 			tau::get_typed(tau::bf, v, type), mask));
 		written.push_back(tau::build_wff_or(
-			tau::build_wff_and(tau::build_wff_neg(zero), written[high + 2]),
-			tau::build_wff_and(zero, written[low + 2])));
+			tau::build_wff_and(tau::build_wff_neg(zero), written[at(high)]),
+			tau::build_wff_and(zero, written[at(low)])));
 		size.push_back(cost);
 	});
-	return costly ? nullptr : written[root + 2];
+	return costly ? nullptr : written[at(root)];
 }
 
 /// The power of two generating the same multiples as a, or zero for zero.
