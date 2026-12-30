@@ -1982,8 +1982,14 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 				}
 				return known.empty() ? here : rewriter::replace<node>(here, known);
 			};
+			typename move_tests<node>::set_test set_test{
+				tau_ba_detail::is_expression(*this)
+					? tau_ba_detail::element_term_tree(*this) : nullptr };
+			const scoped_value reading{ move_tests<node>::expression,
+				set_test.term ? &set_test : nullptr };
 			TAU_TRY(const auto after, tau_ba_detail::with_formulas(*this, at_step));
 			if (r.has_error()) return r;
+			if (set_test.changes == true) return r.with_value(!one);
 			if (complete && tests && !tests->outputs.empty())
 			{
 				// Exactly the same question as below. Keep the outputs

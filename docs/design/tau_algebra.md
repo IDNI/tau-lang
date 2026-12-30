@@ -189,6 +189,15 @@ for it. Each truth stays fixed across a quantifier at that step. Thus
 missing comparison, since x can match it. Requiring `x = 0` as well
 makes membership depend on the comparison.
 
+When the run discarded a sample, all the quotations in the expression
+share one value for its stream and date, including occurrences under a
+complement. Compare membership of the same program for two independent
+assignments to the discarded samples. For instance, two sides of a
+union can demand the same program, one if an old bit was zero and
+the other if it was one. The union then has the same members either
+way. If the two sides demand different programs, the value matters and
+the update is refused.
+
 **A `-` before a term is that of the term.** `-x = 0` is `(-x) = 0`, and `-(x = 0)` is
 the complement of a specification. The grammar says so (`bf_minus` and `wff_semantic_neg`
 in `parser/tau.tgf`): the `-` is that of a specification only where the text cannot be

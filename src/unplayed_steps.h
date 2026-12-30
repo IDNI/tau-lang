@@ -10,7 +10,9 @@
 // comparison, as it was written, is T or F on its own, and the update is refused exactly
 // where two such choices differ on some trace (docs/design/revision.md). The start of a
 // specification asks the same of the steps before its step 0 (open_read_bounds), where
-// nothing was played.
+// nothing was played. A discarded sample has one unknown value shared by
+// all its reads. A second assignment to these values tests dependence
+// after the missing comparisons have been checked.
 //
 // The whole text is asked once. It is written twice: with the choices that make it true
 // most often, and with those that make it true least often. The two have the same truth on
@@ -50,6 +52,12 @@ struct move_tests {
 	// relation, keyed by asked_output, at step zero of its query.
 	const subtree_map<node, tref>* required = nullptr;
 	static inline thread_local const move_tests* active = nullptr;
+
+	// If a literal needs a discarded sample, ask about membership
+	// once for the expression being read, including all its siblings.
+	// This question also arises when no trial is active.
+	struct set_test { tref term; std::optional<bool> changes = {}; };
+	static inline thread_local set_test* expression = nullptr;
 };
 
 // @p update, taken at step @p at of the run, with the clock of the run as its own:
@@ -93,17 +101,18 @@ struct unplayed_steps {
 	// What a read of a step before the update finds: a value that the run played, one that
 	// nobody knows now (its step in `value`), as the run dropped the step or did not read the
 	// input there, or nothing, as nobody played the step. `own` is a step of the update.
-	enum class found { own, played, lost, nothing };
+	enum class found { own, played, lost, dropped, nothing };
 	struct sample { found kind = found::own; tref value = nullptr; };
 	// What a past operator said at the last step of the run, least often true and most often:
 	// one formula where it is `played`. Where it is `nothing`, a read of a step that nobody
 	// played makes the difference. Over a future operator it is a formula of the steps to come,
 	// read at the first step of the update, and its own past operators count from there.
 	struct said { found kind = found::own; tref least = nullptr, greatest = nullptr;
-		tref read = nullptr; int_t step = 0; };
+		tref read = nullptr; int_t step = 0; tref discarded = nullptr; };
 	// A read that finds nothing: at its step of the update, or, in a past operator, at a step
 	// of the run.
-	struct open_read { tref read = nullptr; int_t step = 0; bool in_past = false; };
+	struct open_read { tref read = nullptr; int_t step = 0; bool in_past = false;
+		bool discarded = false; };
 
 	// How many steps the run played before the update.
 	int_t start = 0;
@@ -112,14 +121,31 @@ struct unplayed_steps {
 	std::function<said(tref)> past;
 
 	// The reads of @p fm that find nothing, at the first step of each stretch where they do.
-	std::vector<open_read> missing(tref fm) {
-		written(fm, true);
+	std::vector<open_read> missing(tref fm, tref* reading = nullptr) {
+		const tref text = written(fm, true);
+		if (reading) *reading = text;
 		return std::exchange(open, {});
 	}
 
 	// @p fm, which hangs on nothing that nobody played, from its first step on. The outputs
 	// choose there what nobody knows. So without a program it has none for any such values.
-	tref with_some_values(tref fm) { return written(fm, true); }
+	// Once independence has been established, write a representative
+	// for execution. Keep unread inputs on the update clock so that
+	// revision can still ask for one output for every value.
+	tref with_some_values(tref fm, bool for_revision = false) {
+		const scoped_value fixing{ settled, for_revision };
+		const tref here = written(fm, true);
+		// Revision will put the text back onto the run clock. Its
+		// past operators already have the prefix folded into them.
+		return for_revision ? keep_past_ranges<node>(here, start, "t", true) : here;
+	}
+
+	// A dropped value, unlike a missing comparison, can occur with
+	// either sign any number of times. Compare two independent
+	// assignments on the very same continuation.
+	std::optional<open_read> dropped;
+	bool unread_input = false, unresolved = false, bound_truth = false;
+	subtree_map<node, tref> other_values;
 
 	// One written occurrence of a literal. Its two readings share the
 	// unknown samples of the run with every other literal. A comparison
@@ -129,12 +155,22 @@ struct unplayed_steps {
 		return { written(fm, false), written(fm, true) };
 	}
 
-	// The read of a step nobody played on which the truth of @p fm hangs on some trace, or
-	// nothing. No definition is called in @p fm and no read of it has a star.
-	result<std::optional<open_read>> hangs_on(tref fm) {
+	// First vary the missing comparisons with all samples held fixed.
+	// Once that leaves the answer unchanged, any one such reading
+	// suffices to ask whether changing the discarded samples matters.
+	result<std::optional<open_read>> hangs_on(tref fm, tref reading, bool covered) {
 		result<std::optional<open_read>> r;
-		TAU_TRY(bool same, no_choice_matters(fm));
-		if (same) return r.with_value(std::optional<open_read>{});
+		if (!covered) { TAU_TRY(covered, no_choice_matters(fm)); }
+		if (covered) {
+			if (!other_values.empty()) {
+				const tref other = rewriter::replace<node>(reading, other_values);
+				if (!tau::subtree_equals(reading, other)) {
+					TAU_TRY(const bool same, read_orders_agree<node>(reading, other));
+					if (!same) return r.with_value(dropped);
+				}
+			}
+			return r.with_value(std::optional<open_read>{});
+		}
 		// Vary one read at a time to name one that matters. The others keep one truth. The
 		// question of all traces can be long, so one that the clocks tell is named first.
 		std::vector<std::pair<std::string, open_read>> reads;
@@ -166,6 +202,7 @@ private:
 	size_t next = 0;                   // counts the free truths, alike in both texts
 	size_t truths = 0;                 // the uses of them so far
 	bool from_start = false;           // in what a past operator said (said)
+	bool settled = false;              // write the update after checking all choices
 	bool timed = false;                // below a temporal operator, where `[t]` is a step
 	// the text of each part, by its way and by from_start
 	std::map<std::tuple<tref, int, bool>, tref> walked;
@@ -207,19 +244,34 @@ private:
 		return read_orders_agree<node>(least, greatest);
 	}
 
-	// What @p text asks at its step 0, where `a S b` and `a T b` say what b says.
-	static tref at_first_step(tref text) {
-		const use_hooks_guard<node> hooks_on(true);
-		auto first = [](tref n) {
-			while (is_child_past_quantifier<node>(n)) n = tau::get(n)[0].second();
+public:
+	// With the previous truth folded into the right operand, S and T
+	// ask just that operand at step zero. Before folding, only a true
+	// right operand of S or a false one of T settles it outright.
+	static tref at_first_step(tref text, std::optional<int_t> after = {}) {
+		using namespace early_time_detail;
+		const use_hooks_guard<node> hooks(!after);
+		auto first = [after](tref n) {
+			while (is_child_past_quantifier<node>(n)) {
+				const auto& op = tau::get(n)[0];
+				if (after) {
+					const auto [yes, no] = truth_steps<node>(
+						run_clock_as_own<node>(op.second(), *after));
+					const bool since = op.is(tau::wff_since);
+					if (has_step(since ? no : yes, 0)) return n;
+					return since ? tau::_T() : tau::_F();
+				}
+				n = op.second();
+			}
 			return n;
 		};
-		// a future operator asks at later steps, too
+		// An unsettled operator can ask its children at other steps.
 		auto at_it = [](tref n) { return visit_wff<node>(n)
-			&& (!is_child_temporal_quantifier<node>(n) || is_child_past_quantifier<node>(n)); };
+			&& !is_temporal_quantifier<node>(n); };
 		return pre_order<node>(text).apply_unique(first, at_it);
 	}
 
+private:
 	// The first step at which the clocks of @p text alone make it F, where they make it F on
 	// every trace: an always statement is, where they make its body F at some step.
 	static std::optional<size_t> refused_by_clocks(tref text) {
@@ -278,7 +330,8 @@ private:
 		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
 			used.insert(get_var_name<node>(v));
 		use_hooks_guard<node> hooks_on(true);
-		return run_clock_as_own<node>(walk(fm, most ? 1 : -1), start, true);
+		const tref text = walk(fm, most ? 1 : -1);
+		return settled ? text : run_clock_as_own<node>(text, start, true);
 	}
 
 	// @p way is 1 where the text that is written has to have @p n true as often as it can be,
@@ -330,6 +383,7 @@ private:
 	tref truth(size_t mine, bool varies, int way, tref least = tau::_F(),
 		tref greatest = tau::_T())
 	{
+		if (settled) return least;
 		if (varies && way) return way > 0 ? greatest : least;
 		++truths;
 		return tau::build_wff_or(least, tau::build_wff_and(greatest,
@@ -339,10 +393,19 @@ private:
 
 	// What the read @p v of a step with a value that nobody knows is there: one value for
 	// all comparisons of both texts.
-	tref any_value(tref v) {
+	tref any_value(tref v, bool discarded) {
+		const size_t type = tau::get(v).get_ba_type();
+		if (settled) return discarded ? build_bf_f_type<node>(type)
+			: tau::get(tau::bf, read_at_step<node>(v, get_io_time_point<node>(v) - start));
 		const auto [at, first] = unknown.try_emplace(v, nullptr);
-		if (first) at->second = tau::build_out_var_at_n(unused_name(), 0,
-			tau::get(v).get_ba_type());
+		if (!first) return at->second;
+		// The sample predates every input path of a program. Use a
+		// constant in each assignment, including under complement.
+		if (discarded) {
+			at->second = tau::build_bf_uconst("", unused_name() + "[past]", type);
+			other_values.emplace(at->second,
+				tau::build_bf_uconst("", unused_name() + "[past]", type));
+		} else at->second = tau::build_out_var_at_n(unused_name(), 0, type);
 		return at->second;
 	}
 
@@ -375,12 +438,22 @@ private:
 			for (tref v : vs) {
 				const sample s = read(v, j);
 				if (s.kind == found::played) values.emplace(tau::get(tau::bf, v), s.value);
-				if (s.kind == found::lost)
-					values.emplace(tau::get(tau::bf, v), any_value(s.value));
+				if (s.kind == found::lost || s.kind == found::dropped) {
+					const bool discarded = s.kind == found::dropped;
+					if (discarded && !dropped) dropped = open_read{ v, j, from_start, true };
+					if (!discarded) {
+						if (tau::get(v).is_input_variable()) unread_input = true;
+						else unresolved = true;
+					}
+					values.emplace(tau::get(tau::bf, v), any_value(s.value, discarded));
+				}
 				if (s.kind > worst) worst = s.kind, by = v;
 			}
 			unread = worst == found::nothing;
-			if (unread) open.push_back({ by, j });
+			if (unread) {
+				open.push_back({ by, j });
+				if (speaks_of_variable<node>(a)) bound_truth = true;
+			}
 			open_here = unread && varies(by);
 			// (a comparison that can stay is read again, which folds `x = x`)
 			return unread ? truth(mine, open_here, way)
@@ -445,10 +518,17 @@ private:
 		if (s.kind == found::own) return since ? tau::build_wff_since(a, b)
 			: tau::build_wff_trigger(a, b);
 		if (s.kind == found::nothing) open.push_back({ s.read, s.step, true });
+		if (s.kind == found::lost) unresolved = true;
+		if (s.read && tau::get(op).find_top(is_quantifier<node>)) bound_truth = true;
+		if (s.discarded && !dropped) dropped = open_read{ s.discarded, 0, true, true };
 		const scoped_value here{ from_start, true };
 		const tref least = walk(s.least, way), greatest = walk(s.greatest, way),
 			held = s.kind == found::played ? least : truth(mine,
 				s.kind == found::nothing && varies(s.read), way, least, greatest);
+		// Once true with an always-true left side stays true. The
+		// dual trigger stays false. Neither needs a clock or a bit.
+		if (since && tau::get(a).equals_T() && tau::get(held).equals_T()) return tau::_T();
+		if (!since && tau::get(a).equals_F() && tau::get(held).equals_F()) return tau::_F();
 		// The hooks write `[t = 0]` as two constraints, so it is not one for clock to look at.
 		const tref when = step_clock<node>(since ? tau::ctn_eq : tau::ctn_gt,
 			relative_time_variable<node>(op), 0);

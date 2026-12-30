@@ -9880,3 +9880,186 @@ proposal_is_not_below_a_guard_on_the_past_after_the_guard_is_met
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? (u[t] = i1[t] && o3[t]:bv[1] = 1) : (u[t] = 0 && o3[t]:bv[1] = 0)))
 	> G (o2[t]:bv[1] = 0)
+
+# Our history-window rule. Step 0 was read and then dropped. At run
+# step 2 the moving and fixed reads name that same bit, so one test holds.
+dropped_input_has_one_value_at_a_moving_and_a_fixed_read
+	input i2 0 1 1 1
+	right no no update was performed
+	right o1 0 0 1 1
+	right o3 x x 1 x
+	> set revision-history-steps 1
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && (([t >= 2] || [t = 0]) -> o2[t]:bv[1] = i2[t]:bv[1]))
+	> F
+	> G (o1[t]:bv[1] = 1) && G ([run = 2] -> (o3[t]:bv[1] = 1 <-> (i2[t-2]:bv[1] = 0 || i2[-2]:bv[1] = 1)))
+	> F
+	> F
+
+# The three tests partition a word into zero, one and the rest.
+dropped_output_read_three_times_has_one_value
+	right no no update was performed
+	right o1 0 0 1 1
+	right o3 x x 1 x
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[32] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && G ([t = 0] -> (o3[t]:bv[1] = 1 <-> (o2[t-2]:bv[32] = 0 || o2[-2]:bv[32] = {1}:bv[32] || o2[t-2]:bv[32] >= {2}:bv[32])))
+	> F
+	> F
+
+# Step 1 is gone at step 3. What the once saw at step 1 and what
+# the first rule sees two steps back exhaust the same bit.
+dropped_output_in_once_and_a_lookback_is_one_sample
+	right no no update was performed
+	right o1 0 0 0 1 1
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1) && G ([t = 0] -> (O ([run = 1] && o1[t]:bv[1] = 1) || o1[t-2]:bv[1] = 0))
+	> F
+	> F
+
+# There was one bit at step 0. Exactly one of the two once statements holds.
+two_past_operators_share_the_dropped_output
+	right no no update was performed
+	right o1 0 0 1 1
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && (O ([run = 0] && o1[t]:bv[1] = 0) || O ([run = 0] && o1[t]:bv[1] = 1))
+	> F
+	> F
+
+# At step 3 the dates are 0 and 1. Bits 1,0 falsify the disjunction
+# and bits 1,1 satisfy it.
+two_distinct_dropped_steps_still_refuse_an_update
+	right text no update was performed
+	right o1 0 0 0 0 0
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1) && G ([t = 0] -> (o1[t-3]:bv[1] = 0 || o1[-2]:bv[1] = 1))
+	> F
+	> F
+
+# The right operand of S holds at the first step of the update.
+# It places no requirement on the new o1 through the left operand.
+since_uses_the_updates_own_step_zero
+	right no no update was performed
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && ((o1[t]:bv[1] = 0) S [t = 0])
+	> F
+
+# The right operand of T is false. Neither occurrence on the left matters.
+trigger_is_false_at_the_updates_own_step_zero
+	right no no update was performed
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && !(((o9[t-1]:bv[1] = 0 && o1[t]:bv[1] = 1) || (!(o9[t-1]:bv[1] = 0) && o1[t]:bv[1] = 1)) T [t > 0])
+	> F
+
+# The offer at step 1 starts at run step 2.
+since_uses_the_run_clock_at_the_start_of_the_update
+	right no no update was performed
+	right o1 0 0 1 1
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && ((o1[t]:bv[1] = 0 || o9[t-2]:bv[1] = 1) S [run = 2])
+	> F
+	> F
+
+# Only step 1 of the update asks. It is run step 2, where the right
+# operand settles the since even though o9 had no value two steps back.
+since_settled_one_step_after_the_update_starts
+	right no no update was performed
+	right o1 0 1 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t = 1] -> ((o9[t-2]:bv[1] = 1) S [run = 2]))
+	> F
+	> F
+
+# At run step 1 the right side is now false but held at step 0.
+# Hence the missing comparison on the left determines the answer.
+since_still_refuses_when_its_left_side_matters
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && ((o9[t-1]:bv[1] = 1) S [run = 0])
+	> F
+
+# One missing comparison has one truth at step 1, for every x.
+# A witness is x = 1 if it holds and x = 0 otherwise.
+once_with_one_truth_for_a_bound_name_at_a_later_step
+	right T
+	> realizable O ([run = 1] && (ex x:bv[1] ((o9[t-1]:bv[1] = x) <-> x = 1))) after o1[0]:bv[1] = 0 && o1[1]:bv[1] = 0
+
+# At x = 1 the only way to meet the universal statement is for
+# the missing comparison to hold. Both choices are possible.
+once_still_refuses_a_bound_statement_that_needs_one_truth
+	right refused
+	right text whose value was not given
+	> realizable O ([run = 0] && (all x:bv[1] (o9[t]:bv[1] = x || x = 0))) after o1[0]:bv[1] = 0
+
+# The old output is a bit. The two sides of the union cover its two
+# possible values and ask for exactly the same new program.
+a_union_shares_a_dropped_value_across_quotations
+	right no no update was performed
+	right o1 0 0 1 1
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> { o1[-2]:bv[1] = 0 && G (o1[t]:bv[1] = 1) }:tau | { o1[-2]:bv[1] = 1 && G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# Both values admit a program but lead to different sets. The run
+# cannot choose between them from the sample it discarded.
+a_union_still_refuses_different_programs_for_a_dropped_value
+	right text no update was performed
+	right o1 0 0 0 0
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> { o1[-2]:bv[1] = 0 && G (o1[t]:bv[1] = 1) }:tau | { o1[-2]:bv[1] = 1 && G (o1[t]:bv[1] = 0) }:tau
+	> F
+	> F
+
+# The empty first offer and the second offer, which works for
+# either value of the dropped bit, give opposite answers to u != 0.
+the_move_counts_the_dropped_sample_once
+	right o3 0 1
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] != 0))
+	> F
+	> G ([t = 0] -> (o1[t-2]:bv[1] = 0 || o1[-2]:bv[1] = 1)) && G (o1[t]:bv[1] = 1)
+
+# The move asks about the entire union. For either old bit the union
+# contains exactly the programs that write one, so o3 reports nonempty
+# at step 1 and revision changes o1 at step 2.
+the_move_and_revision_share_one_dropped_bit_across_a_union
+	right no no update was performed
+	right o1 0 0 1
+	right o3 0 1 x
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t]) && G (o1[t]:bv[1] = 0) && G (o3[t]:bv[1] = 1 <-> u[t] != 0)
+	> F
+	> { o1[-2]:bv[1] = 0 && G (o1[t]:bv[1] = 1) }:tau | { o1[-2]:bv[1] = 1 && G (o1[t]:bv[1] = 1) }:tau
+	> F

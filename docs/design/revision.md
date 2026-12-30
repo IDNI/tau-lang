@@ -567,16 +567,25 @@ An update written at step s holds from step s+1, which is its own step 0.
   of the first step of the update: `ex x ((x = 0 && o1[0] = 1) || (x = 1 && (a <-> x = 1)))` is
   true with some a, and with each a where `o1[0] = 1`. It is one truth for all x, also in
   `o9[t] = x`: what is written once is one comparison, as at the start of a specification. A
-  value that the run dropped makes `o1[t] = x` another thing for each x, and there its two
-  signs count on their own. Over a future operator it is a formula of the steps to come: with
+  dropped value of o1, on the other hand, makes `o1[t] = x` true exactly for the x equal
+  to that value. Over a future operator it is a formula of the steps to come: with
   `i2 = 1` at the first step of a run where i3 is 0, `O ((i2[t] = 1 || o9[t] = 1) && G (i3[t] =
   0))` says `G (i3[t] = 0)` both times, and nothing hangs on o9. The clock says at which steps
   a comparison misses its read, so the steps before `[t < 1000000000]` ends are one clause.
-- A step that the run played and dropped had a value that nobody knows now, and so had an
-  input at each step from step 0 on that did not read it, also one that the update brings.
-  In the two texts such a read is a stream of its own at one step, the same for each
-  comparison, and what hangs on it is decided afterwards. For a dropped step the update is
-  refused. For an input it is asked for every value, with one output for all of them
+- **A dropped sample has one unknown value.** This is a choice of this
+  implementation. A fixed date, a lookback and a past operator all read
+  the same value of the same stream at the same run step. Different dates
+  or streams can have different values. At run step 2, for example,
+  `i2[t-2] = 0 || i2[-2] = 1` holds at the start of the update for either
+  value of the old bit. Refuse on account of a dropped sample exactly
+  when changing its value changes the truth of the whole text on some
+  trace. First vary the comparisons at steps nobody played with all
+  samples fixed. Then compare two independent assignments to the
+  dropped samples on the same continuation (`unplayed_steps::hangs_on`).
+  Agreement in both questions permits any representative in the plan.
+- An input also has one value at each step from step 0 on that did not
+  read it, including an input the update brings. The update is asked
+  for every such value, with one output for all of them
   (`for_every_unread_value`), and refused where no output fits. A statement over one step
   gets a quantifier over the value. The comparison of `u` asks the
   same universal question as revision. Fixed and moving reads are
@@ -613,8 +622,12 @@ An update written at step s holds from step s+1, which is its own step 0.
   `G (o1[t-1000000000] = 1 && o1[t] = 1)`, the update is refused at once and no step is counted.
   Whether it is refused for the read or as F is asked of that step alone: with
   `G (o9[t-1] = 1 && o2[t] != o2[0])` no output fits there, whatever o9 was.
-  At the first step of the update `a S b` and `a T b` say what b says there, which holds what
-  they said before. So `H b` with a step in the run at which nobody played what b reads is
+  At the first step of an update starting at run step k, t is 0 and run is k.
+  With h the previous truth, `a S b` says `b || (a && h)` and `a T b` says
+  `b && (a || h)`. A true b settles S and a false b settles T at that
+  step, whatever a and h say. This also holds at any later step.
+  After folding h into the right operand, that operand alone gives the
+  first answer (`at_first_step`). So `H b` with a step in the run at which nobody played what b reads is
   refused there, and the untils in b are asked of no trace. Of several open reads the refusal
   names one that the clocks tell, if there is one.
 - Nothing is asked of all traces where no comparison misses a read, or where a clock or a
@@ -625,10 +638,13 @@ An update written at step s holds from step s+1, which is its own step 0.
   comparison reads a value that was played as well, that one stays: `o9[t-1] = o1[t-1]` is
   `0 = o1[t-1]` there. A normal form takes a bound variable out as for a
   value of the read, and for one bit `ex x ((o9[t-1] = x) <-> x = 0)` becomes `o9[t-1] = 0`,
-  another comparison. So a comparison with a bound variable has one truth there, false for `=`
-  (`edge_value`), and it is decided in the text as typed, before there is a normal form
-  (`decide_missing_reads_`): a clock says at which steps it misses its read, and below a past
-  operator this is the clock of the run, `[run > 1] && o9[t] = x`.
+  another comparison. Keep the missing comparison's truth fixed while
+  deciding the written quantifier, including in a verdict after a given
+  history (`fold_run_history::between`). For example, after a step without
+  o9, `ex x:bv[1] ((o9[t] = x) <-> x = 0)` has a witness for either
+  truth. Only after checking independence does `with_some_values` put a
+  representative in the typed text. Past operators that have already
+  read the prefix start afresh at the update (`keep_past_ranges`).
 - Two other ways were not taken. A statement of its own, `[t = 0] -> o9[t-1] = 0`, beside the
   folded text can speak only for what the text states outright: in a goal, on the left of a
   since or below a negation it refuses updates that hold, or says nothing. To keep the
@@ -658,9 +674,11 @@ An update written at step s holds from step s+1, which is its own step 0.
   break it on just one input path.
 - The run keeps 32 past steps by default (`revision-history-steps`). The
   boundary comes from `oldest_kept_step` at the step the update takes effect.
-  An update that needs an older step such as `o1[-40]` is refused. Past operators of the
-  running specification are carried along as values and need no old steps, except
-  those over a future operator.
+  A lookback of the running specification can keep a sample available
+  beyond that window. Once it is gone, an update that depends on its
+  value is refused. Past operators of the running specification are
+  carried along as values and need no old steps, except those over a
+  future operator.
 
 ## Other choices
 

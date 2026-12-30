@@ -1564,13 +1564,9 @@ private:
 
 	std::set<std::string> stream_names_() const;
 
-	/// Decide the reads of steps nobody played, on which the update does not hang
-	/// (hangs_on_unplayed_), and refuse a dependence on a step the run dropped.
-	/// Without @p to just test coverage, of both. With @p original test again after
-	/// folding the past, reporting a refusal against the original text.
-	/// Both tests return the input unchanged on success, null on refusal.
-	tref decide_missing_reads_(tref update, report* to = nullptr,
-		tref original = nullptr);
+	/// Give independent missing comparisons a representative truth.
+	/// With @p test_only just test coverage for a game or a set literal.
+	tref decide_missing_reads_(tref update, bool test_only = true);
 
 	/// @brief The first read of the update @p own, on its own clock, that leaves a part of
 	/// it open at a step, where @p missing says which steps have no value.
@@ -1581,11 +1577,11 @@ private:
 	unplayed_steps<node> steps_before_(
 		const std::function<tref(tref)>& current = {}) const;
 
-	/// @brief The read of a step nobody played on which the truth of the update @p text
-	/// hangs on some trace after the steps played (unplayed_steps). Why each comparison
-	/// has a truth of its own there: docs/design/revision.md.
+	/// The missing comparison or discarded value on which the whole
+	/// update hangs. Return its checked reading in @p decided when it
+	/// needs to be put into the text before normalization.
 	std::optional<typename unplayed_steps<node>::open_read> hangs_on_unplayed_(
-		tref text) const;
+		tref text, tref* decided = nullptr) const;
 
 	/// @brief The update @p update as it was typed (keep_update_text), with its calls
 	/// written out and its stars decided; nullptr where there is no such text. The
@@ -1657,7 +1653,7 @@ private:
 	fold_run_history<node> history_reader(int_t anchor, int_t start,
 		int_t oldest, std::function<std::optional<bool>(tref, int_t)> guess,
 		bool open_way, bool of_update = false,
-		const std::function<tref(tref)>& current = {}) const;
+		const std::function<tref(tref, int_t)>& sample = {}) const;
 
 	/// Carry S and T while all reads are available and no other temporal
 	/// operators occur inside. Only then can a later revision reuse the
