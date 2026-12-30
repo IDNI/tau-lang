@@ -1,10 +1,11 @@
-# Questions about reads of past samples, update streams and input lines,
-# and about the printed results of the commands that decide a specification.
 
-# README: "A line can name its stream and step instead, as the run prints them".
-# The typed form `i2[0] : bv[3] := {3}` does not apply to this line: its
-# `:` is followed by `=`, and the `:=` sits in a trailing comment. The line is
-# one value, an identity, so the update gives o1[1] = 1: output 0, then 1.
+# Does the first reply give a rule now or supply F for the next step?
+# "Streams" says "A `:=` in a comment or inside the value names no input."
+# The comment starts at #. Before it, i1[0] equals itself, leaving
+# just o1[0] = 1 for u[0] to pass on. "Pointwise revision details"
+# says "An update written at step `s` holds from step `s+1` on, which
+# is its step 0". The old rule gives 0 at step 0 and the new one
+# gives 1 at step 1.
 an_assignment_in_a_comment_does_not_cancel_a_console_update
 	right o1 0 1
 	> i1:tau := in console
@@ -12,10 +13,13 @@ an_assignment_in_a_comment_does_not_cancel_a_console_update
 	> i1[0]:tau = i1[0] && o1[0]:bv[1] = 1 # next input i1[1] := F
 	> F
 
-# README: "A constant applies the definitions it holds first".
-# Inside the constant p() is false, so its set of programs is empty and the
-# comparison with 0 holds. The value then accepts every program, so the
-# answer bit is 1. The `:=` belongs to p, not to a named read.
+# The output bit reports whether the first reply describes every program.
+# "Streams" says "The `:=` must follow the step or its type." Here the
+# type is followed by = and the := defines p inside the braces.
+# In "Values of type tau", "A constant applies the definitions it holds
+# first". Thus p() is F and its set of programs is empty. The test
+# against 0 and the equality of i1[0] with itself both hold for every
+# program, so i1[0] is 1 and o1[0] must be 1.
 a_definition_inside_a_console_value_is_not_a_named_input_line
 	right o1 1
 	> i1:tau := in console
@@ -23,52 +27,70 @@ a_definition_inside_a_console_value_is_not_a_named_input_line
 	> i1[0]:tau = i1[0] && { p() := F. p() }:tau = 0
 	> F
 
-# README: "A value outside an update starts at step 0", and "Both operands of
-# a comparison use the same past". Only o4[0] goes to u. The samples at
-# steps 1 and 2 are the same constant, so their sets are equal whatever o2
-# does in the outer trace, and the implication is valid.
+# Can the change in o2 make o4[1] and o4[2] differ? Only o4[0] goes
+# to u. "Comparing updates" says "A value outside an update starts at
+# step 0." In "Program-level combination of specifications", "Both
+# operands of a comparison use the same past." For each past the two
+# values test the same o2[-1]. They both contain every program
+# if it is 1 and none if it is 0. The implication is valid.
 only_the_first_sample_is_an_update_the_next_two_hold_the_same_value
 	right T
 	> valid (u[0] = o4[0]:tau && o2[1]:bv[1] = 0 && o2[2] = 1 && o4[1] = { o2[-1]:bv[1] = 1 }:tau && o4[2] = { o2[-1]:bv[1] = 1 }:tau) -> o4[1] = o4[2]
 
-# README: "`x != 0` asks for one past and one program in the set there".
-# o4[1] goes to u and o5[1] equals o4[1]; at step 0, o5 is only a value.
-# Take the past in which o2[-1] = 1: the set is not empty, and o2[0] = 0
-# does not change it. So the answer is T.
+# Can o5[0] be nonempty when o2[0] is 0? The equalities linking o5 to
+# u concern step 1 alone. Set o5[1], o4[1] and u[1] all to 0.
+# "Comparing updates" says "A value outside an update starts at step 0."
+# For o5[0], "Program-level combination of specifications" says
+# "`x != 0` asks for one past and one program in the set there."
+# Choose a past with o2[-1] = 1. Every program meets that test, even
+# one that writes 0 at step 0. This satisfies all the requirements.
 two_copies_at_step_one_do_not_freeze_a_value_at_step_zero
 	unplayed
 	right T
 	> sat o2[0]:bv[1] = 0 && o5[0]:tau = { o2[-1]:bv[1] = 1 }:tau && o5[0] != 0 && u[1] = o4[1]:tau && o4[1] = o5[1]
 
-# README: "A fixed negative index such as `i1[-1]` still names a value of the
-# past chosen by the program", and `x = y` "must hold for every past". The
-# past o2[-1] = 1 admits every program, so the set at 0 cannot equal 0,
-# and the answer is F.
+# The time constraints give exactly steps 0 and 1. Only o4[1] goes
+# to u. Can o4[0] equal the empty set? In "Finite traces (LTLf)",
+# "A fixed negative index such as `i1[-1]` still names a value of
+# the past chosen by the program." In "Program-level combination of
+# specifications", "`x = y` and `x <= y` must hold for every past."
+# A past with o2[-1] = 1 admits every program regardless of o2[0].
+# That one past defeats the required equality, so no strategy works.
 an_ordinary_value_keeps_its_past_beside_the_last_finite_update
 	flags --ltl-semantics finite
 	right F
 	> realizable G [t < 2] && F [t = 1] && o2[0]:bv[1] = 0 && o4[0]:tau = { o2[-1]:bv[1] = 1 }:tau && o4[0] = 0 && u[1] = o4[1]
 
-# README: "`O φ` (once: φ held at some step up to now)". At step 2 the witness
-# must be step 1. But o4[1] did not go to u: it holds a set for each past,
-# and the past o2[-1] = 1 makes it nonempty. So no step 1 sample is empty: F.
+# At step 2, O asks whether "φ held at some step up to now" ("Full LTL
+# operators", "Grammar"). The test t = 1 leaves just step 1 to try.
+# Only o4[0] goes to u. By "Comparing updates", "A value outside an
+# update starts at step 0." Thus o4[1] tests o2[-1] in its own past.
+# When that bit is 1 every program passes, even though the run has
+# o2[1] = 0. By "Program-level combination of specifications",
+# "`x = y` and `x <= y` must hold for every past." Thus o4[1] cannot
+# equal 0 and the goal is impossible.
 once_cannot_find_an_empty_sample_after_the_only_write
 	unplayed
 	right F
 	> realizable u[0] = o4[0]:tau && G ([t > 0] -> (o2[t]:bv[1] = 0 && o4[t] = { o2[-1]:bv[1] = 1 }:tau)) && F ([t = 2] && O ([t = 1] && o4[t] = 0))
 
-# README: "A value passed to `u` is compared at the step that writes it", and
-# "`o1[0]` is `o1[s+1]`". The write at step 1 freezes the value 1 for step 2,
-# the write at step 2 freezes 0 for step 3, and neither freezes o2[0].
-# Each use of the stored rule shifts [-1] on its own, so o1 is 0 at every step.
+# Which two bits does the rule stored in o4[0] copy? "Comparing updates"
+# says "Storing the value earlier does not set its start." In "Pointwise
+# revision details", "`o1[-1]` is the value of the step that wrote the
+# update" and "its `o1[0]` is `o1[s+1]`". The old rule gives two zeros.
+# The write at step 1 copies o2[1] = 1 to o1[2]. The write at step 2
+# copies o2[2] = 0 to o1[3].
 two_writes_of_one_stored_rule_freeze_different_samples
 	right o1 0 0 1 0
 	> run 4 steps G (o1[t]:bv[1] = 0) && o2[0]:bv[1] = 0 && o2[1] = 1 && o2[2] = 0 && o4[0]:tau = { o1[0]:bv[1] = o2[-1]:bv[1] }:tau && u[1] = o4[0] && u[2] = o4[0]
 
-# README: "A value outside an update starts at step 0". There
-# `G O (o2 = 1)` asks for o2[0] = 1 and excludes the program that always
-# writes 0. Only i1[2] goes to u, so i1[1] is different from 1 and o1[1] is
-# not constrained to 1 by it: the answer at step 1 is 0.
+# Does the 1 already played on o2 make the rule on i1[1] true for
+# every program? Only i1[2] goes to u. "Comparing updates" says
+# "A value outside an update starts at step 0." At that first step,
+# O can only use the step itself. G O therefore requires o2[0] = 1
+# of each program in the set. A program that always writes 0 is
+# excluded, so i1[1] != 1 and the equivalence forces o1[1] = 1.
+# The rule leaves o1[0] free.
 the_middle_console_value_does_not_inherit_once_from_the_run
 	right o1 x 1
 	> i1:tau := in console
@@ -77,10 +99,13 @@ the_middle_console_value_does_not_inherit_once_from_the_run
 	> G O (o2[t]:bv[1] = 1)
 	> F
 
-# README: "A step reads a stream only when its value can matter at that step
-# or at a later one, judged by the values of the steps before it", and a
-# console line "is the value of the step that asks for it". Step 3 already
-# knows i1[1] = 0, so i2[2] is not read: the two lines go to i2[1] and i2[3].
+# Which steps take the two console lines? "Streams" says "A step reads
+# a stream only when its value can matter at that step or at a later
+# one" and "a step that asks for nothing takes no line." For t = 2, 3, 4
+# the earlier bits i1[t-2] are 1, 0, 1. Thus o1 copies i2[1], takes 0
+# and copies i2[3]. Step 2 already knows i1[1] = 0, so it skips i2[2].
+# The lines go to steps 1 and 3, giving o1 the values 1, 0, 0 after
+# two unconstrained steps.
 later_read_behind_a_known_zero_takes_no_console_line
 	open
 	right o1 x x 1 0 0
@@ -91,10 +116,13 @@ later_read_behind_a_known_zero_takes_no_console_line
 	> 1
 	> 0
 
-# README: "a file needs rows only up to the last step that reads it". Since
-# i1[1] = 0 and the gate is a conjunction in one equation, i2[2] cannot
-# matter, so the run may continue to step 4 with only two rows in i2.
-# Both rows are 1, so the file contents alone cannot decide this.
+# Can the run finish steps 2 through 4 with just two rows of i2?
+# In "Streams", "A step reads a stream only when its value can matter
+# at that step or at a later one", so "a file needs rows only up to
+# the last step that reads it". The first two steps leave o1 free.
+# Step 2 uses i1[0] & i2[1], giving 1. At steps s = 2, 3, 4 the only
+# use of i2[s] is in a product with i1[s-1], already known to be 0.
+# Hence row 1 is the last one needed and the continuation writes 1, 0, 0.
 continuation_needs_no_more_rows_after_the_mask_is_zero
 	open
 	right o1 x x 1 0 0
@@ -105,10 +133,15 @@ continuation_needs_no_more_rows_after_the_mask_is_zero
 	> run 2 steps G ([t > 1] -> o1[t]:bv[1] = (i1[t-2] & i2[t-1]))
 	> run 3 steps
 
-# README: "An update written at step `s` holds from step `s+1` on". The first
-# F goes to i2[1]; the rule goes to i2[3], since i1[1] already rules out
-# i2[2]. So u[4] writes it, and o1 is first 1 at step 5. The last two Fs
-# answer any further prompts.
+# When does the second console line reach u? "Streams" says "A step
+# reads a stream only when its value can matter at that step or at a
+# later one" and "a step that asks for nothing takes no line."
+# With i1[0] = 1, i2[1] supplies F to u[2], leaving the old rule in force.
+# The known i1[1] = 0 forces u[3] = 0, so step 2 skips i2[2].
+# With i1[2] = 1, i2[3] supplies the new rule to u[4].
+# "Pointwise revision details" says "An update written at step `s`
+# holds from step `s+1` on". Thus o1 stays 0 through step 4 and
+# becomes 1 at step 5.
 delayed_offer_after_a_skipped_input_reaches_the_update_stream
 	open
 	right o1 0 0 0 0 0 1
@@ -122,10 +155,12 @@ delayed_offer_after_a_skipped_input_reaches_the_update_stream
 	> F
 	> F
 
-# README: "After a step that reads no input a run without a number of steps
-# asks whether to go on, unless all its inputs come from files and one of
-# the next 100 steps reads a row". The only read is at step 0, so the run
-# asks after step 1, where it writes 1; `q` ends it. No step 2.
+# When can q end this unbounded run? "Streams" says "After a step that
+# reads no input a run without a number of steps asks whether to go on",
+# with an exception for file inputs when "one of the next 100 steps
+# reads a row". Only o2[0] needs a row. The rules fix o1 at 1 and u at
+# 0 forever. After writing the second 1 at step 1, the run therefore
+# asks whether to continue. The reply q ends it before step 2.
 no_more_file_reads_after_step_zero_even_with_an_update_stream
 	right o1 1 1
 	right no o1\[2\]
@@ -134,10 +169,11 @@ no_more_file_reads_after_step_zero_even_with_an_update_stream
 	> run o2[0]:bv[1] = i1[0] && G (o1[t]:bv[1] = 1 && u[t] = 0)
 	> q
 
-# README: "An update is a specification", and `preview` and the update are
-# reserved at the prompt. The text after `preview` starts with `:=`,
-# so it is not an update but a declaration, followed by the rule that
-# sets o1[0] = 1 at step 1: output 0, then 1.
+# Does the line ask for a preview or give i0[0] an update?
+# In "Pointwise revision", "Minimal example" gives this input and says
+# "The first line declares a stream and gives an update." The declaration
+# names the output preview. The rule after the period goes to u[0].
+# Its step 0 is step 1 of the run, so o1 starts at 0 and then takes 1.
 preview_as_the_name_in_a_declaration_of_a_typed_update
 	right o1 0 1
 	> i0:tau := in console
@@ -147,27 +183,38 @@ preview_as_the_name_in_a_declaration_of_a_typed_update
 	> F
 
 
-# README: ltl prints "the verdict `realizable` gives". As in the first row
-# of the comparison table ("the written value is empty at each step"), o2 is
-# always 0, so u can always be 0 and the specification is realizable.
+# Can u always equal both the quoted value and 0? "Comparing updates"
+# says "A read of `o1[-1]` in the update sees the candidate `o1[s]`."
+# Here the candidate o2[s] must be 0 at every step. The test for 1
+# therefore fails for every program, so the quoted value is exactly 0.
+# Choosing 0 for both outputs wins at every step. "Specification
+# execution" says ltl prints "the verdict `realizable` gives".
+# "Synthesis game semantics" calls a win for the system REALIZABLE.
 ltl_shows_the_win_when_the_frozen_test_is_always_false
 	open
 	unplayed
 	right text \nREALIZABLE
 	> ltl G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)
 
-# README: unrealizable_core "prints `realizable` for a realizable
-# specification". The bit o2 is 0 at the middle of the three fixed steps,
-# where u is written, so the value is empty, as u = 0 requires: no conflict.
+# Do the two requirements on u[1] conflict? In "Comparing updates",
+# "A value passed to `u` is compared at the step that writes it to `u`."
+# The update's o2[-1] reads the middle bit of 1, 0, 1. Its test for 1
+# fails, so the set is empty and u[1] = 0 meets both requirements.
+# The three bits can all be played. "Specification execution" says of
+# unrealizable_core, "It prints `realizable` for a realizable specification."
 the_core_of_three_steps_has_no_conflict_at_the_middle_write
 	open
 	unplayed
 	right text \nrealizable\n
 	> unrealizable_core o2[0]:bv[1] = 1 && o2[1] = 0 && o2[2] = 1 && u[1] = { o2[-1]:bv[1] = 1 }:tau && u[1] = 0
 
-# README: explain "prints the unrealizable core". As in the second row of
-# the comparison table, the environment can play i2 = 0 and make the value
-# empty, which `u != 0` forbids. So it is unrealizable and a core is printed.
+# Can the program keep u nonempty while copying i2? "Satisfiability"
+# says "At each step the environment chooses the inputs first."
+# Let it choose i2[0] = 0, forcing o2[0] = 0. By "Comparing updates",
+# "A read of `o1[-1]` in the update sees the candidate `o1[s]`."
+# Here o2[-1] sees that 0, so no program passes the test for 1.
+# This contradicts u[0] != 0. For explain, "Specification execution"
+# says "It prints the unrealizable core".
 explain_reports_the_conflict_the_environment_can_force_on_u
 	open
 	unplayed
@@ -175,18 +222,25 @@ explain_reports_the_conflict_the_environment_can_force_on_u
 	right no \nrealizable\n
 	> explain G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)
 
-# README: "A negative index in a value written into the rule for `u` can
-# require an input even when the strategy itself needs none". The input
-# can be 0, which makes the value empty, so `u != 0` fails: unrealizable, T.
+# Can the environment force u to be empty through o4? "Comparing
+# updates" says "A value passed to `u` is compared at the step that
+# writes it to `u`." It adds "A quoted update can be the only place
+# that asks for an input of the run." Since o4[t] passes its value
+# straight to u[t], i9[-1] reads i9[t]. Choosing i9[0] = 0 makes the
+# test false for every program, forcing u[0] = 0. No strategy can
+# keep u nonempty, so unrealizable answers T.
 unrealizable_sees_the_input_named_only_by_a_copied_offer
 	open
 	unplayed
 	right T
 	> unrealizable G (u[t] = o4[t]:tau && o4[t] = { i9[-1]:bv[1] = 1 }:tau && u[t] != 0)
 
-# README: "`o1[-k]` is the value at step `s+1-k`": for the write at step 2,
-# i1[-2] is i1[1]. Only i1[1] can matter, so it takes the only line, and
-# none is asked for i1[0]. The update then asks for 1 at step 3.
+# Which step needs the single console bit? "Pointwise revision details"
+# says "`o1[-k]` is the value at step `s+1-k`". For the write at step 2,
+# i1[-2] therefore reads step 2+1-2 = 1. Under "Streams", "A step reads
+# a stream only when its value can matter at that step or at a later
+# one". Step 0 asks nothing. Step 1 takes the 1 and the update copies
+# it to o1[3], after three zeros.
 only_the_middle_console_sample_can_reach_the_fixed_update
 	open
 	right o1 0 0 0 1
@@ -195,10 +249,14 @@ only_the_middle_console_sample_can_reach_the_fixed_update
 	> run 4 steps G (o1[t]:bv[1] = 0) && u[2] = { o1[0]:bv[1] = i1[-2]:bv[1] }:tau
 	> 1
 
-# README: "the answer is the one for the run after this step, which is taken
-# with no update (`F`) at this prompt". The step that wrote the update
-# supplies [-1], and its file row is 1, so the new rule o3[0] = 1 can be
-# taken: the preview says the update would be taken.
+# Is i1[-1] known when preview considers the rule for o3? In "Pointwise
+# revision", "Minimal example" says "the answer is the one for the run
+# after this step, which is taken with no update (`F`) at this prompt."
+# Step 0 reads the file's 1 to give o2[0] its value. By "Freezing a
+# value", "`i2[-1]` is the value that `i2` has at the step that brings
+# the update." Thus i1[-1] is known to be 1. Setting o3[1] to 1 meets
+# the proposed rule, so the preview says the update would be taken.
+# The reply F plays step 0 without an update and o2[0] is 1.
 preview_uses_the_file_row_of_the_step_asking_for_an_update
 	open
 	right text The update would be taken
@@ -211,19 +269,24 @@ preview_uses_the_file_row_of_the_step_asking_for_an_update
 	> preview o3[0]:bv[1] = i1[-1]:bv[1]
 	> F
 
-# README: "A plain read in the same `always` body also suffices if the body
-# contains no temporal operator". In a constant the starred read thus means
-# the plain read, so both sides are the same. o__split1 is an ordinary
-# output stream, not a reserved name, so the answer is T.
+# Does o__split1[t-1] let the constant use o1[t-1*]? In "Atomlessness
+# and split streams", "an `o__split` stream is an ordinary output stream".
+# "Streams" says "A plain read in the same `always` body also suffices
+# if the body contains no temporal operator and the `always` is outside
+# past operators and definitions." Here G is outermost and its body
+# just joins two comparisons. The plain read goes back one step, so
+# o1[t-1*] means o1[t-1]. The two constants are equal.
 ordinary_output_with_two_underscores_covers_a_star_in_a_value
 	open
 	right T
 	> valid { G (o__split1[t-1]:bv[1] = 1 && o1[t-1*]:bv[1] = 0) }:tau = { G (o__split1[t-1]:bv[1] = 1 && o1[t-1]:bv[1] = 0) }:tau
 
-# README: "Among the values that leave an answer, preferences in
-# `output-prefer` come first", and every output the specification names
-# "has a value at every step". The identity leaves every value of o1, so
-# the preference 5 applies at both steps; o2 is 1.
+# Can a preference choose o1 when the only equation for it is an
+# identity? "Execution" says "Every output that the specification names
+# has a value at every step, even when nothing constrains it." Also,
+# "Among the values that leave an answer, preferences in `output-prefer`
+# come first." Every four-bit value satisfies the identity, including
+# 5. Both steps therefore give o1 the preferred 5 and o2 the required 1.
 preference_for_a_stream_named_only_in_an_identity
 	open
 	right o1 5 5
@@ -231,9 +294,13 @@ preference_for_a_stream_named_only_in_an_identity
 	flags --output-prefer o1=5
 	> run 2 steps G (o1[t]:bv[4] = o1[t] && o2[t]:bv[1] = 1)
 
-# README: "a value the stream's type does not parse is an error of the
-# run". abc is not a bv[4] value, so the run fails with a parse error
-# for the output-prefer value, though o1 is named only in an identity.
+# Does the run have to read the preference even though any four-bit
+# value satisfies the identity? "Execution" says "Every output that
+# the specification names has a value at every step". Thus o1 is a
+# bv[4] output. In "REPL options", "A value is written as in an input
+# file" and "a value the stream's type does not parse is an error of
+# the run." The letters abc are neither a decimal number nor a prefixed
+# bit pattern, so the run must report an invalid preference.
 bad_preference_for_a_stream_named_only_in_an_identity
 	open
 	right text failed to parse the output-prefer value
