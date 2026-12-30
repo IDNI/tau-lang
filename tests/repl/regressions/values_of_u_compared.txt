@@ -1,0 +1,121 @@
+# Values of u in comparisons.
+# ../check_regressions.cmake says how a question is written and asked.
+
+# In a comparison u is an output of type tau like any other: two values are equal only if
+# they agree for every choice of the values before their step 0. What the run has played
+# matters only when the update is taken. So each question stands here twice, once with u
+# and once with o4 in its place, and both have the same answer.
+
+# The value asks that o2 was 1 at the step before. o2 is 0 at each step played. After another
+# past the value has a program, so it is not 0.
+u_that_reads_an_output_before_its_start_is_not_0
+	right F
+	> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)
+
+u_that_reads_an_output_before_its_start_differs_from_0
+	right T
+	> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)
+
+no_run_with_u_equal_to_0_that_reads_an_output_before_its_start
+	right refused
+	> run 3 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)
+
+run_with_u_other_than_0_that_reads_an_output_before_its_start
+	right o2 0 0 0
+	> run 3 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)
+
+run_tells_that_u_which_reads_an_output_before_its_start_is_not_0
+	open
+	right o3 0 0 0
+	> run 3 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+
+o4_that_reads_an_output_before_its_start_is_not_0
+	right F
+	> sat G (o2[t]:bv[1] = 0 && o4[t]:tau = { o2[-1]:bv[1] = 1 }:tau && o4[t] = 0)
+
+o4_that_reads_an_output_before_its_start_differs_from_0
+	right T
+	> sat G (o2[t]:bv[1] = 0 && o4[t]:tau = { o2[-1]:bv[1] = 1 }:tau && o4[t] != 0)
+
+no_run_with_o4_equal_to_0_that_reads_an_output_before_its_start
+	right refused
+	> run 3 steps G (o2[t]:bv[1] = 0 && o4[t]:tau = { o2[-1]:bv[1] = 1 }:tau && o4[t] = 0)
+
+run_with_o4_other_than_0_that_reads_an_output_before_its_start
+	right o2 0 0 0
+	> run 3 steps G (o2[t]:bv[1] = 0 && o4[t]:tau = { o2[-1]:bv[1] = 1 }:tau && o4[t] != 0)
+
+run_tells_that_o4_which_reads_an_output_before_its_start_is_not_0
+	right o3 0 0 0
+	> run 3 steps G (o2[t]:bv[1] = 0 && o4[t]:tau = { o2[-1]:bv[1] = 1 }:tau && (o3[t]:bv[1] = 1 <-> o4[t] = 0))
+
+# The same with an input that was 0 at each step played.
+u_that_reads_an_input_before_its_start_is_not_0
+	right F
+	> sat G (o2[t]:bv[1] = i1[t]:bv[1] && u[t] = { i1[-1]:bv[1] = 1 }:tau && u[t] = 0)
+
+u_that_reads_an_input_before_its_start_differs_from_0
+	right T
+	> sat G (o2[t]:bv[1] = i1[t]:bv[1] && u[t] = { i1[-1]:bv[1] = 1 }:tau && u[t] != 0)
+
+no_run_with_u_equal_to_0_that_reads_an_input_before_its_start
+	input i1 0 0 0
+	right refused
+	> i1:bv[1] := in file("i1")
+	> run 3 steps G (o2[t]:bv[1] = i1[t]:bv[1] && u[t] = { i1[-1]:bv[1] = 1 }:tau && u[t] = 0)
+
+run_with_u_other_than_0_that_reads_an_input_before_its_start
+	open
+	input i1 0 0 0
+	right o2 0 0 0
+	> i1:bv[1] := in file("i1")
+	> run 3 steps G (o2[t]:bv[1] = i1[t]:bv[1] && u[t] = { i1[-1]:bv[1] = 1 }:tau && u[t] != 0)
+
+run_tells_that_u_which_reads_an_input_before_its_start_is_not_0
+	open
+	input i1 0 0 0
+	right o3 0 0 0
+	> i1:bv[1] := in file("i1")
+	> run 3 steps G (o2[t]:bv[1] = i1[t]:bv[1] && u[t] = { i1[-1]:bv[1] = 1 }:tau && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+
+o4_that_reads_an_input_before_its_start_is_not_0
+	right F
+	> sat G (o2[t]:bv[1] = i1[t]:bv[1] && o4[t]:tau = { i1[-1]:bv[1] = 1 }:tau && o4[t] = 0)
+
+o4_that_reads_an_input_before_its_start_differs_from_0
+	right T
+	> sat G (o2[t]:bv[1] = i1[t]:bv[1] && o4[t]:tau = { i1[-1]:bv[1] = 1 }:tau && o4[t] != 0)
+
+no_run_with_o4_equal_to_0_that_reads_an_input_before_its_start
+	input i1 0 0 0
+	right refused
+	> i1:bv[1] := in file("i1")
+	> run 3 steps G (o2[t]:bv[1] = i1[t]:bv[1] && o4[t]:tau = { i1[-1]:bv[1] = 1 }:tau && o4[t] = 0)
+
+run_with_o4_other_than_0_that_reads_an_input_before_its_start
+	input i1 0 0 0
+	right o2 0 0 0
+	> i1:bv[1] := in file("i1")
+	> run 3 steps G (o2[t]:bv[1] = i1[t]:bv[1] && o4[t]:tau = { i1[-1]:bv[1] = 1 }:tau && o4[t] != 0)
+
+run_tells_that_o4_which_reads_an_input_before_its_start_is_not_0
+	input i1 0 0 0
+	right o3 0 0 0
+	> i1:bv[1] := in file("i1")
+	> run 3 steps G (o2[t]:bv[1] = i1[t]:bv[1] && o4[t]:tau = { i1[-1]:bv[1] = 1 }:tau && (o3[t]:bv[1] = 1 <-> o4[t] = 0))
+
+# A typed value that a rule hands to u is compared as one that it hands to o4.
+typed_value_is_compared_the_same_where_u_takes_it
+	open
+	right o3 0 0
+	> i0:tau := in console
+	> run 2 steps G (o2[t]:bv[1] = 0 && u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> i0[t] = 0))
+	> o2[-1]:bv[1] = 1
+	> o2[-1]:bv[1] = 1
+
+typed_value_is_compared_the_same_where_o4_takes_it
+	right o3 0 0
+	> i0:tau := in console
+	> run 2 steps G (o2[t]:bv[1] = 0 && o4[t]:tau = i0[t] && (o3[t]:bv[1] = 1 <-> i0[t] = 0))
+	> o2[-1]:bv[1] = 1
+	> o2[-1]:bv[1] = 1
