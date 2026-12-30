@@ -317,6 +317,12 @@ sum_without_types_takes_them_from_its_argument
 	> overflow off
 	> sat f(x) := x + x. f({200}:bv[8]) = {400}:bv[9]
 
+# The same call as the right side.
+sum_without_types_takes_them_from_its_argument_on_the_right
+	right T
+	> overflow off
+	> sat f(x) := x + x. {400}:bv[9] = f({200}:bv[8])
+
 # Eight bits from the first call and four from the second are two types of one parameter.
 sum_without_types_is_refused_when_its_calls_give_two
 	right refused

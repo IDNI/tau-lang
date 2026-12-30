@@ -1073,8 +1073,11 @@ std::variant<tref, inference_error, parse_error> update(
 	// Only a closed term may give its type to its parent. The next
 	// term_typer skips an operator that already has a type, so a literal
 	// below a cast or inside a call must have been read by then.
+	// The first @p places operands are arguments of a function whose
+	// parameters have types of their own.
 	auto common_type = [&](const auto& operands, size_t type,
-			const std::vector<size_t>* params = nullptr) -> size_t {
+			const std::vector<size_t>* params = nullptr,
+			size_t places = 0) -> size_t {
 		tref source = nullptr;
 		size_t i = 0;
 		for (tref c : operands) {
@@ -1085,7 +1088,9 @@ std::variant<tref, inference_error, parse_error> update(
 			// A resolved parameter supplies its own type. Check it again
 			// after substitution, apart from the result and fallback.
 			size_t want = params && i < params->size() ? (*params)[i] : 0;
-			++i;
+			// An argument gives an open parameter its type. The result can
+			// have another one.
+			if (i++ < places && !want) continue;
 			if (type && want && want != type) {
 				if (take_error(error, unify_operand<node>(want, own, c))) return 0;
 			} else if (!type) { type = own; source = c; }
@@ -1123,18 +1128,22 @@ std::variant<tref, inference_error, parse_error> update(
 					type = it->second;
 			trefs operands = (tt(ref) | tau::ref_args || tau::ref_arg || tau::bf).values();
 			const std::vector<size_t>* expected = nullptr;
+			size_t places = 0;
 			if (options.term_state && !operands.empty()) {
 				const auto& state = *static_cast<const term_typing_state<node>*>(
 					options.term_state);
 				const auto sig = get_rr_sig<node>(ref);
-				// Leave the call open for the round that solves the body.
-				if (!type && state.computed.contains(sig)) return true;
+				if (state.computed.contains(sig)) {
+					// Leave the call open for the round that solves the body.
+					if (!type) return true;
+					places = operands.size();
+				}
 				if (auto p = state.params.find(sig); p != state.params.end())
 					expected = &p->second;
 			}
 			if (tref fb = tt(ref) | tau::fp_fallback | tau::bf | tt::ref)
 				operands.push_back(fb);
-			type = common_type(operands, type, expected);
+			type = common_type(operands, type, expected, places);
 			if (type && (type != op.get_ba_type() || has_ba_type<node>(ref)))
 				if (auto u = tau::get_typed(tau::bf_ref, untype<node>(ref), type); u != n)
 					changes.insert_or_assign(n, u);
