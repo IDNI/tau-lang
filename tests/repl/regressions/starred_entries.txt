@@ -1,0 +1,162 @@
+# A star on a stream of functions in an update. README, Steps without a value: "Each entry of a
+# stream of functions is an output of its own, and a comparison needs the entries that its
+# arguments select", and "A star makes the comparison true where its read is missing, and `!=`,
+# its negation, false". So a star counts for the arguments that select a missing entry only.
+
+# At a = 0 nothing is missing and 0 = 1 is false.
+star_on_one_entry_does_not_settle_the_other
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 0)
+	> G (o1[t]:bv[1] = 1) && (all a:bv[1] o9[-1*]:bf<bv[1]>[1->1](a) = 1)
+	> F
+
+# At a = 0 the value is 1, at a = 1 the star makes the comparison true.
+star_settles_the_entry_that_is_missing
+	right no no update was performed
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 1)
+	> G (o1[t]:bv[1] = 1) && (all a:bv[1] o9[-1*]:bf<bv[1]>[1->1](a) = 1)
+	> F
+
+# The witness is a = 0. The star makes `!=` false at a = 1 alone.
+star_on_one_entry_keeps_the_witness_at_the_other
+	right no no update was performed
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 1)
+	> G (o1[t]:bv[1] = 1) && (ex a:bv[1] o9[-1*]:bf<bv[1]>[1->1](a) != 0)
+	> F
+
+# At a = 0 the value is 0, and at a = 1 the star makes `!=` false.
+star_on_the_missing_entry_is_no_witness
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 0)
+	> G (o1[t]:bv[1] = 1) && (ex a:bv[1] o9[-1*]:bf<bv[1]>[1->1](a) != 0)
+	> F
+
+# Nobody played o9, so every argument selects a missing entry.
+star_settles_a_function_that_nobody_played
+	right no no update was performed
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && (all a:bv[1] o9[-1*]:bf<bv[1]>[1->1](a) = 1)
+	> F
+
+# The same with a lookback. The first step of the update reads o9(0) = 0.
+star_on_one_entry_of_a_lookback_does_not_settle_the_other
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 0)
+	> G (o1[t]:bv[1] = 1 && (all a:bv[1] o9[t-1*]:bf<bv[1]>[1->1](a) = 1))
+	> F
+
+# The first step of the update reads 1 at a = 0 and nothing at a = 1. From then on o9 is 1.
+star_settles_the_missing_entry_of_a_lookback
+	right no no update was performed
+	right o1 0 1 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 1)
+	> G (o1[t]:bv[1] = 1 && (all a:bv[1] o9[t-1*]:bf<bv[1]>[1->1](a) = 1))
+	> F
+	> F
+
+# The witness is a = 0 at the first step of the update and later, as o9(0) = 1 is played on.
+star_on_one_entry_of_a_lookback_keeps_the_witness_at_the_other
+	right no no update was performed
+	right o1 0 1 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 1)
+	> G (o1[t]:bv[1] = 1 && (ex a:bv[1] o9[t-1*]:bf<bv[1]>[1->1](a) != 0))
+	> F
+	> F
+
+# The first step of the update asks `historically` of the step before it too, where o9(0) = 0.
+star_on_one_entry_in_the_past_does_not_settle_the_other
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 0)
+	> G (o1[t]:bv[1] = 1 && (historically (all a:bv[1] o9[t-1*]:bf<bv[1]>[1->1](a) = 1)))
+	> F
+
+# Only (1,1) is missing. At (0,0) the value is 0.
+star_on_the_last_entry_does_not_settle_the_first
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[2->1](0,0) = 0 && o9[t]:bf<bv[1]>[2->1](0,1) = 1 && o9[t]:bf<bv[1]>[2->1](1,0) = 1)
+	> G (o1[t]:bv[1] = 1) && (all x:bv[1] all y:bv[1] o9[-1*]:bf<bv[1]>[2->1](x,y) = 1)
+	> F
+
+# The three entries that were played are 1.
+star_settles_the_last_entry
+	right no no update was performed
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[2->1](0,0) = 1 && o9[t]:bf<bv[1]>[2->1](0,1) = 1 && o9[t]:bf<bv[1]>[2->1](1,0) = 1)
+	> G (o1[t]:bv[1] = 1) && (all x:bv[1] all y:bv[1] o9[-1*]:bf<bv[1]>[2->1](x,y) = 1)
+	> F
+
+# At (x,x') the entries 00 and 11 stand under x & x' = 0, so no x selects a missing one. The
+# value is x' & 1 | x & 0 = x', which is not 0 at x = 0.
+star_on_entries_that_no_argument_selects
+	right no no update was performed
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 0)
+	> G (o1[t]:bv[1] = 1) && (ex x:bv[2] o9[-1*]:bf<bv[2]>[2->1](x,x') != 0)
+	> F
+
+# The same run. At x = 1 the value x' is 0.
+star_on_entries_that_no_argument_selects_settles_nothing
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 0)
+	> G (o1[t]:bv[1] = 1) && (all x:bv[2] o9[-1*]:bf<bv[2]>[2->1](x,x') = 1)
+	> F
+
+# o8 was played at both arguments. At a = 0 both reads have a value, 1 and 0.
+star_beside_a_plain_read_that_has_its_value
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 1 && o8[t]:bf<bv[1]>[1->1] = 0)
+	> G (o1[t]:bv[1] = 1) && (all a:bv[1] o9[-1*]:bf<bv[1]>[1->1](a) = o8[-1]:bf<bv[1]>[1->1](a))
+	> F
+
+# At a = 0 only the starred read is missing, so the comparison is true there. That the plain
+# one is missing at a = 1 does not matter, as a = 1 holds.
+star_where_the_plain_read_is_missing_for_another_argument
+	right no no update was performed
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](1) = 0 && o8[t]:bf<bv[1]>[1->1](0) = 1)
+	> G (o1[t]:bv[1] = 1) && (all a:bv[1] (a = 1 || o9[-1*]:bf<bv[1]>[1->1](a) = o8[-1]:bf<bv[1]>[1->1](a)))
+	> F
+
+# At a = 1 both are missing. The plain read leaves the comparison open there, and the update
+# depends on it.
+star_does_not_settle_a_missing_plain_read
+	right text the update reads
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 1 && o8[t]:bf<bv[1]>[1->1](0) = 1)
+	> G (o1[t]:bv[1] = 1) && (all a:bv[1] o9[-1*]:bf<bv[1]>[1->1](a) = o8[-1]:bf<bv[1]>[1->1](a))
+	> F
+
+# README, Comparing updates: the offer is compared at the step that writes it. It is false for
+# every program, as o9(0) = 0 at this step, so it is not universal.
+star_on_one_entry_does_not_make_an_offer_universal
+	right o3 0
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && o9[t]:bf<bv[1]>[1->1](0) = 0 && (u[t] = 1 <-> o3[t]:bv[1] = 1))
+	> all a:bv[1] o9[-1*]:bf<bv[1]>[1->1](a) = 1

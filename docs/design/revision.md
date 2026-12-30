@@ -592,7 +592,10 @@ An update written at step s holds from step s+1, which is its own step 0.
   missing and 0 for the others, compared with 0: at `(x, x')` the
   entries 00 and 11 stand under `x & x'` and are never needed. A `fex`
   or `fall` in a term needs an entry if some value of its variable
-  selects it. A relation that
+  selects it. A star decides the comparison under this condition too,
+  as far as no missing plain read is selected
+  (`comparison_steps::selected`): after `o9[-1](0) = 0` alone,
+  `o9[-1*](a) = 1` is `a != 0 || o9[-1](a) = 1`. A relation that
   `separate_table_rows` split into its rows before gives the same answer.
   Revision tests the comparisons as written before varying discarded
   samples. `as_typed_` and `before_folding` retain even

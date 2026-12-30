@@ -4092,6 +4092,7 @@ struct needed_steps : known_steps {
 	std::set<int_t> but;
 	bool never = false;
 	trefs more{};
+	bool operator==(const needed_steps&) const = default;
 	bool only_from() const {
 		return !ahead && !fixed && !run && but.empty() && !never && more.empty(); }
 	bool none() const { return !from && only_from(); }
@@ -4108,7 +4109,8 @@ struct needed_steps : known_steps {
 		if (fixed <= k.fixed) fixed = 0;
 		while (!but.empty() && *but.begin() < k.from) but.erase(but.begin());
 	}
-	void after_plain(const needed_steps& k) {
+	// What is left of these beside the steps of @p k.
+	void beside(const needed_steps& k) {
 		if (k.never) { *this = {}; return; }
 		but_for(k);
 		if (run <= k.run) run = 0;
@@ -4365,20 +4367,139 @@ static tref trace_alive_at(tref off) {
 		build_bf_t_type<node>(type));
 }
 
+// A stream table read at an open argument, `at' & low | at & high` (table_at). Each entry is
+// a stream of its own, and the argument selects which of them are read. A product that was
+// written reads its factors whatever they are: the names of the entries tell the two apart.
+template <NodeType node>
+struct table_choice {
+	using tau = tree<node>;
+	tref at, low, high;
+
+	static std::optional<table_choice> of(tref n) {
+		const auto x = shaped(n);
+		if (!x) return {};
+		const tref a = first_entry(x->low), b = first_entry(x->high);
+		if (!a || !b || !is_above(a, b)) return {};
+		return x;
+	}
+
+private:
+	static std::optional<table_choice> shaped(tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::bf) || !t.child_is(tau::bf_or)) return {};
+		const auto& l = tau::get(t[0].first());
+		const auto& r = tau::get(t[0].second());
+		if (!l.child_is(tau::bf_and) || !r.child_is(tau::bf_and)) return {};
+		// at an argument x' the hooks leave `x & low | x' & high`
+		const tref no = l[0].first(), at = r[0].first();
+		if (!is_not(no, at) && !is_not(at, no)) return {};
+		return table_choice{ at, l[0].second(), r[0].second() };
+	}
+	static bool is_not(tref x, tref y) {
+		const auto& t = tau::get(x);
+		return t.child_is(tau::bf_neg) && tau::subtree_equals(t[0].first(), y);
+	}
+	// The entry that is read where each open argument is 0.
+	static tref first_entry(tref n) {
+		while (const auto x = shaped(n)) n = x->low;
+		const trefs reads = reads_of<node>(n);
+		return reads.size() == 1 ? reads.front() : nullptr;
+	}
+	// Whether @p y is the entry @p x of the same table at the same step with some argument
+	// at 1 in place of 0: `o9.b101[t]` and `o9.b001[t]`.
+	static bool is_above(tref x, tref y) {
+		const std::string& a = get_var_name<node>(x);
+		const std::string& b = get_var_name<node>(y);
+		const size_t dot = a.rfind(".b");
+		if (dot == std::string::npos || a.size() != b.size() || a == b
+			|| a.compare(0, dot + 2, b, 0, dot + 2) != 0
+			|| !tau::subtree_equals(tau::get(x)[0].second(), tau::get(y)[0].second()))
+				return false;
+		for (size_t i = dot + 2; i < a.size(); ++i)
+			if (a[i] != b[i] && (a[i] != '0' || b[i] != '1')) return false;
+		return true;
+	}
+};
+
+// Where the comparison @p a, or its negation, needs a read that @p missing holds for: T, F or a
+// condition on the arguments of its tables, which can be bound variables. And what it says
+// elsewhere, where such a read has no part in it. Neither has such a read. After `o9[s](0) = 1`
+// alone, `o9[t-1](x) != 0` is true at x = 0 and open at x = 1.
+template <NodeType node>
+std::pair<tref, tref> where_it_misses(tref a, const auto& missing) {
+	using tau = tree<node>;
+	const use_hooks_guard<node> hooks_on(true);
+	auto without = [&](tref n) { return with_reads<node>(n, [&](tref v) {
+		return missing(v) ? tau::trim(build_bf_f_type<node>(tau::get(v).get_ba_type()))
+			: nullptr; }); };
+	// The table @p n with 1 for each entry that is missing and 0 for the others. An entry is
+	// read where the meet of all its arguments is not 0, and this is the join of these meets:
+	// `x & x'` selects nothing, though neither x nor x' has to be 0. Its arguments go to @p args.
+	auto selected = [&](const auto& self, tref n, size_t type, subtree_set<node>& args) -> tref {
+		poll_limits();
+		const auto table = table_choice<node>::of(n);
+		if (!table) return any_read<node>(n, missing) ? tau::_1(type) : tau::_0(type);
+		args.insert(table->at);
+		const tref low = self(self, table->low, type, args),
+			high = self(self, table->high, type, args);
+		if (tau::subtree_equals(low, high)) return low;
+		const tref at = without(table->at);
+		return tau::build_bf_or(tau::build_bf_and(tau::build_bf_neg(at), low),
+			tau::build_bf_and(at, high));
+	};
+	std::map<tref, tref> done;
+	auto needs = [&](const auto& self, tref n) -> tref {
+		if (const auto it = done.find(n); it != done.end()) return it->second;
+		poll_limits();
+		const auto& t = tau::get(n);
+		trefs of;
+		if (is_child<node, tau::io_var>(n)) of = { missing(n) ? tau::_T() : tau::_F() };
+		else if (is_logical_or_functional_quant<node>(n)) {
+			// a join or a meet over a variable needs what it needs at some value of it
+			tref some = self(self, t.second());
+			const bool told = tau::get(some).equals_T() || tau::get(some).equals_F();
+			// a name for the value of an operator (names_operator_value) has that one alone
+			if (const auto& both = t[1]; !told && both.child_is(tau::wff_and)
+				&& is_condition_of_comparison<node>(t.second())
+				&& contains<node>(some, t.first()))
+					some = tau::build_wff_and(without(both[0].first()), some);
+			of = { told ? some : tau::build_wff_ex(t.first(), some, false) };
+		} else if (const auto table = table_choice<node>::of(n)) {
+			const size_t type = tau::get(table->at).get_ba_type();
+			subtree_set<node> args;
+			const tref part = selected(selected, n, type, args);
+			of = { tau::build_bf_neq(part, tau::_0(type)) };
+			for (tref x : args) of.push_back(self(self, x));
+		} else for (tref c : t.children()) of.push_back(self(self, c));
+		return done.emplace(n, tau::build_wff_or(of)).first->second;
+	};
+	const tref where = needs(needs, a);
+	return { where, without(a) };
+}
+
 // Steps still needed by one comparison. Its domain conditions and the
 // definitions of its operator values use the same test.
 template <NodeType node>
 struct comparison_steps {
 	using tau = tree<node>;
 	needed_steps plain, starred;
+	// Each entry of a stream of functions is a stream of its own, and an update can find one
+	// of them played at a step and another not. Those that the comparison needs for some
+	// arguments alone stand here, with the condition on the arguments (where_it_misses).
+	struct entries { bool star; needed_steps steps; tref where; };
+	std::vector<entries> selected;
 	std::string time = "t";
 	bool future, wait = false;
 	trefs lacking; // plain reads to name in a warning
 
+	// @p in is the text that holds the reads @p of, null where some stand outside it.
 	comparison_steps(const samples_read& of, const trace_guards<node>& g,
-		const trace_context& here)
+		const trace_context& here, tref in = nullptr)
 		: future(here.position == trace_position::future)
 	{
+		const bool selects = g.update && in && tau::get(in).find_top([](tref n) {
+			return table_choice<node>::of(n).has_value(); });
+		std::vector<subtree_set<node>> reads; // those of each of @ref selected
 		plain.more = of.plain, starred.more = of.starred;
 		for (tref v : of.reads) {
 			if (is_ltl_guard_stream(get_var_name<node>(v))) continue;
@@ -4391,14 +4512,37 @@ struct comparison_steps {
 			else if (g.infinite && star && fixed_before_start<node>(v)) wait = true;
 			if (is_io_shift<node>(v) || is_io_ahead<node>(v))
 				time = get_var_name<node>(time_of_read<node>(v));
-			(star ? starred : plain).also(k);
+			if (selects && !k.none()) {
+				size_t i = 0;
+				while (i < selected.size() && !(selected[i].star == star
+					&& selected[i].steps == k)) ++i;
+				if (i == selected.size()) {
+					selected.push_back({ star, k, nullptr });
+					reads.emplace_back();
+				}
+				reads[i].insert(v);
+			} else (star ? starred : plain).also(k);
 			if (!star && g.warn) {
 				k.but_for(here.known);
 				if (!k.none()) lacking.push_back(v);
 			}
 		}
+		for (size_t i = 0; i < selected.size(); ++i) {
+			auto& x = selected[i];
+			x.where = where_it_misses<node>(in, [&](tref v) {
+				return reads[i].contains(v); }).first;
+			if (tau::get(x.where).equals_T())
+				(x.star ? starred : plain).also(std::exchange(x.steps, {}));
+			else if (tau::get(x.where).equals_F()) x.steps = {};
+		}
 		// An update checks missing plain samples against the played history.
-		if (g.update) starred.after_plain(plain);
+		if (g.update) starred.beside(plain);
+		for (auto& x : selected) {
+			x.steps.beside(plain);
+			if (x.star) x.steps.beside(starred);
+			x.steps.but_for(here.known);
+		}
+		std::erase_if(selected, [](const entries& x) { return x.steps.none(); });
 		starred.but_for(here.known);
 		plain.but_for(here.known);
 		if (!g.past_end) {
@@ -4435,13 +4579,27 @@ struct comparison_steps {
 		return holds ? tau::build_wff_or(absent(k), x)
 			: tau::build_wff_and(present(k), x);
 	}
+	bool has_all(bool star) const {
+		return (star ? starred : plain).none() && std::ranges::none_of(selected,
+			[star](const entries& x) { return x.star == star; });
+	}
+	// Whether a star decides at every step and for all arguments.
+	bool star_always() const { return starred.never && has_all(false); }
 	// On infinite traces the comparison stays open if a plain sample
 	// is missing, even where a starred one is missing too.
 	tref star_decides() const {
-		const tref has = present(plain);
-		if (starred.never) return has;
-		const tref lacks = absent(starred);
-		return has ? tau::build_wff_and(has, lacks) : lacks;
+		tref has = present(plain), lacks = starred.never || starred.none()
+			? nullptr : absent(starred);
+		for (const entries& x : selected) {
+			const tref at = x.steps.never ? x.where
+				: tau::build_wff_and(absent(x.steps), x.where);
+			if (x.star) lacks = lacks ? tau::build_wff_or(lacks, at) : at;
+			else {
+				const tref no = tau::build_wff_neg(at);
+				has = has ? tau::build_wff_and(has, no) : no;
+			}
+		}
+		return !lacks ? has : has ? tau::build_wff_and(has, lacks) : lacks;
 	}
 };
 
@@ -4534,6 +4692,7 @@ struct mixed_read {
 // On infinite traces only a missing starred read with all plain reads present decides
 // the comparison here. The other cases need the start at step 0, or the history that an
 // update was played on.
+// In an update it decides only for the arguments of a function that select a missing entry.
 template <NodeType node>
 result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 	using tau = tree<node>;
@@ -4564,32 +4723,36 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 	};
 	// With a comparison a, guard its text c (including any operator
 	// bindings). With no a, c is a condition or definition required
-	// only where the missing steps leave the answer undecided.
-	auto guard = [&](tref c, tref a, samples_read of, const trace_context& here) -> tref {
-		comparison_steps<node> s(of, g, here);
+	// only where the missing steps leave the answer undecided. The reads
+	// `of` are those of the text `in`.
+	auto guard = [&](tref c, tref a, tref in, samples_read of,
+		const trace_context& here) -> tref
+	{
+		comparison_steps<node> s(of, g, here, reads.uses_a_read(in) ? nullptr : in);
 		if (s.wait) return ++deferred, c;
+		auto star_decides = [&] {
+			return unmarked_read<node>(s.star_decides(), g.update); };
 		if (!a) {
-			if (s.starred.never && s.plain.none()) return tau::_T();
+			if (s.star_always()) return tau::_T();
 			tref x = unmarked_read<node>(c, g.update);
-			if (g.infinite && s.starred.none()) return x;
-			if (g.update) return tau::build_wff_or(s.star_decides(), x);
+			if (g.infinite && s.has_all(true)) return x;
+			if (g.update) return tau::build_wff_or(star_decides(), x);
 			s.plain.also(s.starred);
 			return s.guard(s.plain, true, x);
 		}
 		tref x = g.past_end ? unmarked_read<node>(c, g.update)
 			: strip_weak_marks<node>(c, is_io_shift<node>);
-		if (s.starred.none() && (g.infinite || s.plain.none())) return x;
+		if (s.has_all(true) && (g.infinite || s.plain.none())) return x;
 		if (!refused && g.refuse_orders_over_bits
 			&& pack_is_lowered_comparison<node>(a)) refused = c;
 		const bool negated = is_negated_comparison<node>(a, g.types);
 		const bool both = !g.infinite && !s.plain.none() && !s.starred.none();
 		if (!both && (negated ? here.as.false_at_all : here.as.true_at_all))
 			for (tref v : s.lacking) warn_missing_step<node>(r, v, a);
-		if (s.starred.never && s.plain.none())
-			return negated ? tau::_F() : tau::_T();
+		if (s.star_always()) return negated ? tau::_F() : tau::_T();
 		if (g.infinite) return negated
-			? tau::build_wff_and(tau::build_wff_neg(s.star_decides()), x)
-			: tau::build_wff_or(s.star_decides(), x);
+			? tau::build_wff_and(tau::build_wff_neg(star_decides()), x)
+			: tau::build_wff_or(star_decides(), x);
 		// In a positive comparison a plain read requires its step and
 		// a starred read holds without it. Try each kind outermost.
 		const tref p = s.guard(s.plain, negated, s.guard(s.starred, !negated, x));
@@ -4632,7 +4795,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 					|| std::ranges::any_of(of.reads, can_leave_trace<node>)))
 				if (tref both = comparisons_of_interval<node>(n))
 					return keep(self(self, both, here));
-			return keep(guard(n, named ? named : n, std::move(of), here));
+			return keep(guard(n, named ? named : n, n, std::move(of), here));
 		}
 		if (names_operator_value<node>(n)) {
 			const auto& both = tau::get(t[0].second())[0];
@@ -4642,7 +4805,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			tref x = self(self, a, here);
 			reads.close();
 			const bool waits = g.lowered_only || !g.past_end || deferred != before;
-			if (!waits) says = guard(says, nullptr, reads.of(says), here);
+			if (!waits) says = guard(says, nullptr, says, reads.of(says), here);
 			return keep(waits && x == a ? n
 				: with_operator_value<node>(n, says, x, waits));
 		}
@@ -4652,7 +4815,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			if ((g.lowered_only || g.infinite) && x == a) return keep(n);
 			tref out = nullptr;
 			for (tref p : comparisons_with_condition<node>(a, c)) {
-				tref y = guard(c, nullptr, reads.of(p), here);
+				tref y = guard(c, nullptr, p, reads.of(p), here);
 				out = out ? tau::build_wff_and(out, y) : y;
 			}
 			return keep(tau::build_wff_and(x, out));

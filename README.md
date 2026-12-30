@@ -7809,7 +7809,10 @@ use it too.
 For an update written at step `s`, a guard can leave step `s+1` free. With
 `always ([t > 0] -> o5[t]:bv[1] = i5[t-1]:bv[1])` the first copy is
 `o5[s+2] = i5[s+1]`. A star makes the comparison true where its read
-is missing, and `!=`, its negation, false. So
+is missing, and `!=`, its negation, false. In a stream of functions
+that is where the arguments select a missing entry: after
+`o9[s](0) = 0` alone, `o9[-1*](a) = 1` is false at a = 0 and true at
+a = 1. So
 `always o5[t]:bv[1] = i5[t-1*]:bv[1]` does the same when `i5` is new
 or was skipped at step `s`, but copies `i5[s]` at step `s+1` when the run has it. A fixed read
 can also carry a star, as in `o1[-3*]`. Tau refuses a starred lookback
