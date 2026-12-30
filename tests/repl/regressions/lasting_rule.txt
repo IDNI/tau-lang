@@ -1280,3 +1280,119 @@ two_values_of_u_in_the_order_when_they_differ_after_the_steps_played
 	> run 1 step always (((i1[t] <= i3[t]) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t] && o2[t]:bv[1] = 1 && o4[t]:bv[1] = 0)
 	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0)
 	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1)
+
+# The run read i2 = 1 at step 0. The program plays o2 = 0 at its first step.
+set_beside_an_input_that_was_read_1
+	right o1 0 1
+	right o7 1 0
+	input i2 1 0
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i2[t]:bv[1])
+	> (o2[t]:bv[1] = 0) S ((i2[t]:bv[1] = 1) && ((sometimes (o2[t]:bv[1] = 1)) -> (sometimes ((i2[t]:bv[1] = 0) || (i2[t]:bv[1] = 1)))))
+	> F
+
+# The run read i2 = 1, so i2 is not always 0 from step 0 on and the since can start there. The
+# program keeps o2 at 1.
+set_beside_an_input_that_was_read_2
+	right o1 0 1
+	right o7 1 0
+	input i2 1 0
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i2[t]:bv[1])
+	> (always ((o2[t]:bv[1] = 1) || (i2[t]:bv[1] = 0))) && ((i2[t]:bv[1] = 0) S ((i2[t]:bv[1] = 1) <-> ((always (i2[t]:bv[1] = 0)) -> (sometimes (o2[t]:bv[1] = 0)))))
+	> F
+
+# The run read i2 = 0, so H (i2 = 1) is false from then on. The program plays o2 = 1 once and so
+# is outside the second set.
+set_beside_an_input_that_was_read_3
+	right o1 0 1
+	right o7 0 0
+	input i2 0 0
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i2[t]:bv[1] && o2[t]:bv[1] = 0)
+	> ({ sometimes (((H (i2[t]:bv[1] = 1)) -> (i2[0]:bv[1] = 0))) }:tau & { always ((o2[t-1]:bv[1] = 0)) }:tau')
+	> F
+
+# The run read i2 = 0, so every program is in the value. The rule asks for the o2 = 1 that the run
+# did not play at step 0, so the value does not imply it.
+set_beside_an_input_that_was_read_4
+	right o1 0 1
+	right o7 0 0
+	input i2 0 0
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] <= { always ((o2[t-1]:bv[1] = 1)) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i2[t]:bv[1] && o2[t]:bv[1] = 0)
+	> always (((H (i2[t]:bv[1] = 1)) -> [run = 3]))
+	> F
+
+# The run read i2 = 0. The program plays o2 = 0 first. With i2 = 0 at that step once i2 = 1 is
+# false, so it is outside the set.
+set_beside_an_input_that_was_read_5
+	right o1 0 1
+	right o7 0 0
+	input i2 0 0
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i2[t]:bv[1] && o2[t]:bv[1] = 0)
+	> ({ always (([t < 2] -> !(((i2[t]:bv[1] = 1) S (i2[t]:bv[1] = 1)) && (i2[t-1]:bv[1] = 1)))) }:tau ^ ({ always (([t < 1] -> !((O (i2[t]:bv[1] = 1)) -> ((o2[t-1]:bv[1] = 0) && (i2[t]:bv[1] = 0))))) }:tau' & { always (([t < 1] -> (o2[t]:bv[1] = i2[t-1]:bv[1]))) }:tau))
+	> F
+
+# The run read i2 = 1 and played o2 = 1. The program keeps o2 at 1.
+set_beside_an_input_that_was_read_6
+	right o1 0 1
+	right o7 1 0
+	input i2 1 0
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i2[t]:bv[1] && o2[t]:bv[1] = 1)
+	> ({ always (([t < 1] -> ((O (o2[t]:bv[1] = 0)) -> (o2[t]:bv[1] = 0)))) }:tau & { always (([t < 2] -> ((o2[t]:bv[1] = 1) <-> (O (i2[t]:bv[1] = 1))))) }:tau)
+	> F
+
+# Two steps were played, i2 = 1 and then i2 = 0, both with o2 = 0. The program keeps o2 at 0.
+set_beside_an_input_that_was_read_7
+	right o1 1 0 1
+	right o7 1 0 0
+	input i2 1 0 0
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 3 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i2[t]:bv[1] && o2[t]:bv[1] = 0)
+	> F
+	> (((O (i2[t]:bv[1] = 1)) && (!(((!(i2[t]:bv[1] = 1)) S ((!(i2[t]:bv[1] = 1)) && (o2[t]:bv[1] = 0))) && ((sometimes (!(o2[t]:bv[1] = 0))) || ((!(i2[t]:bv[1] = 1)) S ((!(o2[t]:bv[1] = 0)) && ((!(i2[t]:bv[1] = 1)) S ((!(i2[t]:bv[1] = 1)) && (o2[t]:bv[1] = 0))))))))) && ((O (!(i2[t]:bv[1] = 1))) || (sometimes (O (i2[t]:bv[1] = 0)))))
+	> F
+
+# Offered at step 1 of the run the update starts at run = 2, and every program is in it. One that
+# plays o2 = 1 and then o2 = 0 breaks the rule.
+set_that_the_clock_of_the_run_lets_in_1
+	right o1 1 0 1
+	> i1:tau := in console
+	> run 3 steps always (((i1[t] <= { always (!(((o2[t]:bv[1] = 0) S (o2[t]:bv[1] = 0)) && (o2[t-1]:bv[1] = 1))) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o2[t]:bv[1] = 0)
+	> F
+	> always ([run >= 2])
+	> F
+
+# Offered at step 2 of the run the update starts at run = 3, and every program is in the first
+# set. After o2 = 1 at each step so far the program keeps o2 at 1 and is outside the second one.
+set_that_the_clock_of_the_run_lets_in_2
+	right o1 1 1 0 1
+	> i1:tau := in console
+	> run 4 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o2[t]:bv[1] = 1)
+	> F
+	> F
+	> ({ always (([t < 2] -> ((i2[t]:bv[1] = 1) || [run >= 3]))) }:tau & { always (([t < 2] -> (O (o2[t]:bv[1] = 0)))) }:tau')
+	> F
+
+# Offered at step 1 of the run the update starts at run = 2. After i2 = 1 twice the input can be 1
+# again, which breaks the second set. The program plays o2 = 0 after an o2 that was 0.
+set_that_the_clock_of_the_run_lets_in_3
+	right o1 1 0 1
+	right o7 1 1 0
+	input i2 1 1 0
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 3 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i2[t]:bv[1] && o2[t]:bv[1] = 0)
+	> F
+	> ({ always (([t < 1] -> (((H (o2[t]:bv[1] = 0)) && (o2[t-1]:bv[1] = 0)) <-> [t < 1]))) }:tau & { always (([t < 1] -> (((H (i2[t]:bv[1] = 1)) -> ![t < 3]) || [run < 2]))) }:tau')
+	> F
