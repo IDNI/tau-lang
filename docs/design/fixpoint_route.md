@@ -206,6 +206,8 @@ eliminate `u`, and before `valid` renames inputs. For example, the
 equality with C becomes `o1[t] = 0 ? u[t] = 1 : u[t] = 0`. Repeated
 uses of the same sample read the same stream and step. A test solely
 of samples splits on its truth, regardless of the size of their type.
+What is left of the values after a test is asked for only once, so a
+conjunction of tests costs its length and there is no count of them.
 If a test also reads the new program's own steps, a small finite
 sample can be replaced by each of its values under the corresponding
 guard. The new program's reads stay inside the value.

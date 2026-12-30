@@ -8775,8 +8775,9 @@ static bool disjoint_update_copies(tref fm, const std::set<std::string>& carrier
 // marks. A verdict supplies a marked copy beside the original question.
 // As in choose_update_move_, use a parameter per sample, shared by every
 // literal. A comparison of samples alone takes just two branches, even
-// for an infinite type. A read mixed with a future value can instead be
-// tabulated over a finite type. Keep the original question if that fails.
+// for an infinite type, however many there are. A read mixed with a future
+// value can instead be tabulated over a small type. Keep the original
+// question if that fails.
 // With @p quoted_at_steps an input that only the values name keeps its
 // reads there, and each step of the run puts its sample in.
 template <NodeType node>
@@ -8826,7 +8827,7 @@ static tref written_values_at_step(tref fm, tref marked = nullptr,
 		if (!at) return fm;
 		const bool fixed = is_io_initial<node>(at);
 		const int_t base = fixed ? get_io_time_point<node>(at) : steps_ahead<node>(at);
-		subtree_map<node, tref> samples, known;
+		subtree_map<node, tref> samples;
 		subtree_set<node> quoted_samples;
 		bool complete = true, waits = false;
 		steps ask;
@@ -8867,110 +8868,141 @@ static tref written_values_at_step(tref fm, tref marked = nullptr,
 			if (quoted.contains(name)) quoted_samples.insert(tau::trim(key));
 			return { steps::found::played, key };
 		};
-		auto split = [&](auto&& self, size_t room) -> tref {
-			if (!room) return nullptr;
-			tref test = nullptr, parameter = nullptr;
-			subtree_map<node, tref> values;
-			for (tref c : written) {
-				const auto& t = tau::get(c)[0];
-				const tref value = with_spec<tref>(t, [&](const auto& x) -> tref {
+		// The texts of the written values with their samples as constants,
+		// and the values whose texts wait for a sample of the step.
+		trefs texts;
+		subtree_map<node, size_t> place;
+		subtree_set<node> waiting_texts, waiting;
+		for (tref c : written) with_spec<tref>(tau::get(c)[0], [&](const auto& x) -> tref {
+			with_formula_changed(x, [&](tref f) {
+				if (!complete) return f;
+				const auto [it, first] = place.try_emplace(f, texts.size());
+				if (first) {
+					if (holds_past_operator<node>(f)
+						|| tau::get(f).find_top(is_clock_of_run<node>)) {
+						complete = false;
+						return f;
+					}
 					waits = false;
-					auto changed = with_formula_changed(x, [&](tref f) {
-						if (test || parameter || !complete) return f;
-						if (holds_past_operator<node>(f)
-							|| tau::get(f).find_top(is_clock_of_run<node>)) {
-							complete = false;
-							return f;
-						}
-						ask.start = get_deepest_lookback<node>(f);
-						const tref here = ask.with_some_values(f);
-						const use_hooks_guard<node> fold(true);
-						const tref part = known.empty() ? here
-							: rewriter::replace<node>(here, known);
-						for (tref p : tau::get(part).select_top(is_read_comparison<node>)) {
-							const auto vars = tau::get(p).select_top(is<node, tau::variable>);
-							if (vars.empty()) continue;
-							if (std::ranges::all_of(vars, [&](tref v) { return samples.contains(v); })) {
-								test = p;
-								return f;
-							}
-							// No table for such an input. The step has its
-							// sample, whatever the size of the type.
-							if (std::ranges::any_of(vars, [&](tref v) {
-								return quoted_samples.contains(v); })) {
-								complete = false;
-								return f;
-							}
-							for (tref v : vars) if (samples.contains(v)) {
-								parameter = tau::get(tau::bf, v);
-								return f;
-							}
-						}
-						return part;
-					});
-					// A literal consisting only of free reads can be
-					// unchanged after all the samples have been bound.
-					// A term can hide more reads in its operands.
-					if (!changed) {
-						if (!complete || test || parameter || x.is_term_form())
-							return nullptr;
-						changed.emplace(x);
-					}
-					const size_t tid = t.get_ba_type();
-					if (!changed->is_term_form() && changed->nso_rr.main) {
-						const auto& body = tau::get(changed->nso_rr.main->get());
-						// Left with the clock alone, as `always [t > 0]`,
-						// the value is 0 or 1 too.
-						const bool closed = !body.find_top(is<node, tau::variable>);
-						if (body.equals_T() || (closed && *changed == true))
-							return build_bf_t_type<node>(tid);
-						if (body.equals_F() || (closed && *changed == false))
-							return build_bf_f_type<node>(tid);
-					}
-					// A value that waits for a sample keeps its mark: a step
-					// supplies the values marked so. A verdict has no steps.
-					using BA = std::decay_t<decltype(x)>;
-					return build_bf_ba_constant<node>(
-						typename node::constant(BA(*changed, program && waits)), tid);
+					ask.start = get_deepest_lookback<node>(f);
+					texts.push_back(tau::trim_right_sibling(ask.with_some_values(f)));
+					if (waits) waiting_texts.insert(f);
+				}
+				if (waiting_texts.contains(f)) waiting.insert(c);
+				return texts[it->second];
+			});
+			return nullptr;
+		});
+		// The written value @p c with the texts @p parts.
+		auto written_value = [&](tref c, const trefs& parts) -> tref {
+			const auto& t = tau::get(c)[0];
+			return with_spec<tref>(t, [&](const auto& x) -> tref {
+				auto changed = with_formula_changed(x, [&](tref f) {
+					const auto it = place.find(f);
+					if (it != place.end()) return parts[it->second];
+					complete = false;
+					return f;
 				});
 				if (!complete) return nullptr;
+				// A literal consisting only of free reads can be
+				// unchanged after all the samples have been bound.
+				// A term can hide more reads in its operands.
+				if (!changed) {
+					if (x.is_term_form()) return nullptr;
+					changed.emplace(x);
+				}
+				const size_t tid = t.get_ba_type();
+				if (!changed->is_term_form() && changed->nso_rr.main) {
+					const auto& body = tau::get(changed->nso_rr.main->get());
+					// Left with the clock alone, as `always [t > 0]`,
+					// the value is 0 or 1 too.
+					const bool closed = !body.find_top(is<node, tau::variable>);
+					if (body.equals_T() || (closed && *changed == true))
+						return build_bf_t_type<node>(tid);
+					if (body.equals_F() || (closed && *changed == false))
+						return build_bf_f_type<node>(tid);
+				}
+				// A value that waits for a sample keeps its mark: a step
+				// supplies the values marked so. A verdict has no steps.
+				using BA = std::decay_t<decltype(x)>;
+				return build_bf_ba_constant<node>(typename node::constant(
+					BA(*changed, program && waiting.contains(c))), tid);
+			});
+		};
+		// The comparison where the texts are @p parts by now. Equal parts are
+		// answered once, so a conjunction of tests costs its length.
+		std::map<trefs, tref> answered;
+		auto split = [&](auto&& self, const trefs& parts, size_t room) -> tref {
+			if (const auto it = answered.find(parts); it != answered.end())
+				return it->second;
+			poll_limits();
+			tref test = nullptr, parameter = nullptr;
+			for (tref part : parts) {
+				for (tref p : tau::get(part).select_top(is_read_comparison<node>)) {
+					const auto vars = tau::get(p).select_top(is<node, tau::variable>);
+					if (vars.empty()) continue;
+					if (std::ranges::all_of(vars, [&](tref v) { return samples.contains(v); })) {
+						test = p;
+						break;
+					}
+					// No table for such an input. The step has its
+					// sample, whatever the size of the type.
+					if (std::ranges::any_of(vars, [&](tref v) {
+						return quoted_samples.contains(v); })) return nullptr;
+					const auto v = std::ranges::find_if(vars, [&](tref v) {
+						return samples.contains(v); });
+					if (v != vars.end()) {
+						parameter = tau::get(tau::bf, *v);
+						break;
+					}
+				}
 				if (test || parameter) break;
-				if (!value) return nullptr;
-				values.emplace(c, value);
 			}
+			auto with = [&](tref what, tref is, size_t left) -> tref {
+				const use_hooks_guard<node> fold(true);
+				const subtree_map<node, tref> known{ { what, is } };
+				trefs next;
+				for (tref part : parts) next.push_back(tau::trim_right_sibling(
+					rewriter::replace<node>(part, known)));
+				if (next == parts) return nullptr;
+				const use_hooks_guard<node> unfolded(false);
+				return self(self, next, left);
+			};
+			tref answer = nullptr;
 			if (test) {
-				if (!known.emplace(test, tau::_T()).second) return nullptr;
-				const tref yes = self(self, room / 2);
-				known.at(test) = tau::_F();
-				const tref no = yes ? self(self, room / 2) : nullptr;
-				known.erase(test);
-				if (!yes || !no) return nullptr;
-				return tau::build_wff_conditional(
+				const tref yes = with(test, tau::_T(), room);
+				const tref no = yes ? with(test, tau::_F(), room) : nullptr;
+				if (!no) return nullptr;
+				answer = tau::build_wff_conditional(
 					bind_parameters<node>(test, samples), yes, no);
-			}
-			if (!parameter) {
+			} else if (parameter) {
+				const tref read = samples.at(tau::trim(parameter));
+				report drops;
+				const auto domain = finite_elements<node>(find_ba_type<node>(read),
+					max_set_values_again, drops);
+				if (!domain || room < domain->size()) return nullptr;
+				answer = tau::_F();
+				for (tref v : *domain) {
+					const tref part = with(parameter, v, room / domain->size());
+					if (!part) return nullptr;
+					answer = tau::build_wff_or(answer,
+						tau::build_wff_and(tau::build_bf_eq(read, v), part));
+				}
+			} else {
+				subtree_map<node, tref> values;
+				for (tref c : written) {
+					const tref value = written_value(c, parts);
+					if (!value) return nullptr;
+					values.emplace(c, value);
+				}
 				// A value that is 0 or 1 now folds what it stands in:
 				// no decision reads `x & 1'`.
 				const use_hooks_guard<node> fold(true);
-				return rewriter::replace<node>(a, values);
+				answer = rewriter::replace<node>(a, values);
 			}
-			const tref read = samples.at(tau::trim(parameter));
-			report drops;
-			const auto domain = finite_elements<node>(find_ba_type<node>(read),
-				max_set_values_again, drops);
-			if (!domain) return nullptr;
-			tref cases = tau::_F();
-			for (tref v : *domain) {
-				if (!known.emplace(parameter, v).second) return nullptr;
-				const tref part = self(self, room / domain->size());
-				known.erase(parameter);
-				if (!part) return nullptr;
-				cases = tau::build_wff_or(cases,
-					tau::build_wff_and(tau::build_bf_eq(read, v), part));
-			}
-			return cases;
+			return answered.emplace(parts, answer).first->second;
 		};
-		const tref value = split(split, data_game_tabulate_max);
+		const tref value = complete ? split(split, texts, data_game_tabulate_max) : nullptr;
 		if (!value) return quoted.empty() || quoted_at_steps ? fm
 			: written_values_at_step<node>(fm, program ? nullptr : marked, true);
 		changes.emplace(a, value);
