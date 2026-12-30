@@ -1,0 +1,180 @@
+# Streams whose tuple type has members that are functions. Such a stream is played as one
+# stream for each value of each function at zeros and ones, and a declaration gives them:
+# the member m of stock, a function of one argument, is written m: { b0: .., b1: .. }.
+# Most questions come twice, the second time with a stream for each member, written by hand.
+
+# Step 1 stores 7 at 0. What stands at 0 moves to 1 one step later, and so does its mark.
+tuple_of_functions_is_written_as_declared
+	input data 5 7 9 4
+	right oMark 0 0 1 1
+	right oPrice 0 0 7 9
+	right text stock\[0\] := \{ m: \{ b0: "[^"0-9]*0[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \}, p: \{ b0: "[^"0-9]*0[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \} \}
+	right text stock\[1\] := \{ m: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \}, p: \{ b0: "[^"0-9]*7[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \} \}
+	right text stock\[2\] := \{ m: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*1[^"0-9]*" \}, p: \{ b0: "[^"0-9]*9[^"0-9]*", b1: "[^"0-9]*7[^"0-9]*" \} \}
+	right text stock\[3\] := \{ m: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*1[^"0-9]*" \}, p: \{ b0: "[^"0-9]*4[^"0-9]*", b1: "[^"0-9]*9[^"0-9]*" \} \}
+	> data : bv[8] := in file("data")
+	> type Stock = {m:bf<bv[1]>[1->1], p:bf<bv[8]>[1->1]}
+	> stock : Stock := out console
+	> run 4 steps stock[0] = 0 && G ([t > 0] -> (stock[t].m(0) = 1 && stock[t].m(1) = stock[t-1].m(0) && stock[t].p(0) = data[t] && stock[t].p(1) = stock[t-1].p(0))) && G (oMark[t]:bv[1] = stock[t].m(1) && oPrice[t]:bv[8] = stock[t].p(1))
+
+the_same_with_a_stream_for_each_member
+	input data 5 7 9 4
+	right oMark 0 0 1 1
+	right oPrice 0 0 7 9
+	right mark.b0 0 1 1 1
+	right mark.b1 0 0 1 1
+	right price.b0 0 7 9 4
+	right price.b1 0 0 7 9
+	> data : bv[8] := in file("data")
+	> mark : bf<bv[1]>[1->1] := out console
+	> price : bf<bv[8]>[1->1] := out console
+	> run 4 steps mark[0] = 0 && price[0] = 0 && G ([t > 0] -> (mark[t](0) = 1 && mark[t](1) = mark[t-1](0) && price[t](0) = data[t] && price[t](1) = price[t-1](0))) && G (oMark[t]:bv[1] = mark[t](1) && oPrice[t]:bv[8] = price[t](1))
+
+# With put, the entry at the key gets the mark and the data, and the other one stays.
+# Without put, at step 4, the whole tuple stays.
+tuple_of_functions_changes_at_one_key
+	input key 0 1 0 1 1
+	input data 0 1 1 0 1
+	input put 0 1 1 1 0
+	right oMark 0 1 1 1 1
+	right oRead 0 1 1 0 0
+	right text stock\[1\] := \{ m: \{ b0: "[^"0-9]*0[^"0-9]*", b1: "[^"0-9]*1[^"0-9]*" \}, q: \{ b0: "[^"0-9]*0[^"0-9]*", b1: "[^"0-9]*1[^"0-9]*" \} \}
+	right text stock\[2\] := \{ m: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*1[^"0-9]*" \}, q: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*1[^"0-9]*" \} \}
+	right text stock\[3\] := \{ m: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*1[^"0-9]*" \}, q: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \} \}
+	right text stock\[4\] := \{ m: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*1[^"0-9]*" \}, q: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \} \}
+	> key : bv[1] := in file("key")
+	> data : bv[1] := in file("data")
+	> put : bv[1] := in file("put")
+	> type Stock = {m:bf<bv[1]>[1->1], q:bf<bv[1]>[1->1]}
+	> stock : Stock := out console
+	> run 5 steps stock[0] = 0 && G ([t > 0] -> ((put[t] = 0 -> stock[t] = stock[t-1]) && (put[t] = 1 -> (all k:bv[1] ((k = key[t] -> (stock[t].m(k) = 1 && stock[t].q(k) = data[t])) && (k != key[t] -> (stock[t].m(k) = stock[t-1].m(k) && stock[t].q(k) = stock[t-1].q(k)))))))) && G (oMark[t]:bv[1] = stock[t].m(key[t]) && oRead[t]:bv[1] = stock[t].q(key[t]))
+
+two_functions_change_at_one_key
+	input key 0 1 0 1 1
+	input data 0 1 1 0 1
+	input put 0 1 1 1 0
+	right oMark 0 1 1 1 1
+	right oRead 0 1 1 0 0
+	right mark.b0 0 0 1 1 1
+	right mark.b1 0 1 1 1 1
+	right value.b0 0 0 1 1 1
+	right value.b1 0 1 1 0 0
+	> key : bv[1] := in file("key")
+	> data : bv[1] := in file("data")
+	> put : bv[1] := in file("put")
+	> mark : bf<bv[1]>[1->1] := out console
+	> value : bf<bv[1]>[1->1] := out console
+	> run 5 steps mark[0] = 0 && value[0] = 0 && G ([t > 0] -> ((put[t] = 0 -> (mark[t] = mark[t-1] && value[t] = value[t-1])) && (put[t] = 1 -> (all k:bv[1] ((k = key[t] -> (mark[t](k) = 1 && value[t](k) = data[t])) && (k != key[t] -> (mark[t](k) = mark[t-1](k) && value[t](k) = value[t-1](k)))))))) && G (oMark[t]:bv[1] = mark[t](key[t]) && oRead[t]:bv[1] = value[t](key[t]))
+
+# An input is read as it is written, one line for each step.
+tuple_of_functions_is_read_from_a_file
+	input iRow {m:{b0:"0",b1:"1"},p:{b0:"3",b1:"4"}} {m:{b0:"1",b1:"1"},p:{b0:"5",b1:"6"}} {m:{b0:"1",b1:"0"},p:{b0:"7",b1:"8"}}
+	right oMark 1 1 0
+	right oPrice 3 5 7
+	right text stock\[1\] := \{ m: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*1[^"0-9]*" \}, p: \{ b0: "[^"0-9]*5[^"0-9]*", b1: "[^"0-9]*6[^"0-9]*" \} \}
+	right text stock\[2\] := \{ m: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \}, p: \{ b0: "[^"0-9]*7[^"0-9]*", b1: "[^"0-9]*8[^"0-9]*" \} \}
+	> type Stock = {m:bf<bv[1]>[1->1], p:bf<bv[8]>[1->1]}
+	> iRow : Stock := in file("iRow")
+	> stock : Stock := out console
+	> run 3 steps G (stock[t] = iRow[t] && oMark[t]:bv[1] = iRow[t].m(1) && oPrice[t]:bv[8] = iRow[t].p(0))
+
+two_functions_are_read_from_two_files
+	input iMark {b0:"0",b1:"1"} {b0:"1",b1:"1"} {b0:"1",b1:"0"}
+	input iPrice {b0:"3",b1:"4"} {b0:"5",b1:"6"} {b0:"7",b1:"8"}
+	right oMark 1 1 0
+	right oPrice 3 5 7
+	right mark.b0 0 1 1
+	right mark.b1 1 1 0
+	right price.b0 3 5 7
+	right price.b1 4 6 8
+	> iMark : bf<bv[1]>[1->1] := in file("iMark")
+	> iPrice : bf<bv[8]>[1->1] := in file("iPrice")
+	> mark : bf<bv[1]>[1->1] := out console
+	> price : bf<bv[8]>[1->1] := out console
+	> run 3 steps G (mark[t] = iMark[t] && price[t] = iPrice[t] && oMark[t]:bv[1] = iMark[t](1) && oPrice[t]:bv[8] = iPrice[t](0))
+
+# An output can copy the input of its own step, and not the one of the next.
+tuple_of_functions_copies_an_input
+	right T
+	> type Stock = {m:bf<bv[1]>[1->1], q:bf<bv[1]>[1->1]}
+	> iRow : Stock := in console
+	> stock : Stock := out console
+	> sat stock[1] = iRow[1]
+
+tuple_of_functions_foresees_no_input
+	right F
+	> type Stock = {m:bf<bv[1]>[1->1], q:bf<bv[1]>[1->1]}
+	> iRow : Stock := in console
+	> stock : Stock := out console
+	> sat stock[1] = iRow[2]
+
+two_functions_foresee_no_input
+	right F
+	> iMark : bf<bv[1]>[1->1] := in console
+	> iValue : bf<bv[1]>[1->1] := in console
+	> mark : bf<bv[1]>[1->1] := out console
+	> value : bf<bv[1]>[1->1] := out console
+	> sat mark[1] = iMark[2] && value[1] = iValue[2]
+
+# What stays from step to step stays 0. If only m does, q can be another one at step 1.
+tuple_of_functions_that_stays
+	right T
+	> type Stock = {m:bf<bv[1]>[1->1], q:bf<bv[1]>[1->1]}
+	> stock : Stock := out console
+	> valid (stock[0] = 0 && (G ([t > 0] -> stock[t] = stock[t-1]))) -> (G stock[t] = 0)
+
+tuple_of_functions_with_one_member_that_stays
+	right F
+	> type Stock = {m:bf<bv[1]>[1->1], q:bf<bv[1]>[1->1]}
+	> stock : Stock := out console
+	> valid (stock[0] = 0 && (G ([t > 0] -> stock[t].m = stock[t-1].m))) -> (G stock[t] = 0)
+
+two_functions_of_which_one_stays
+	right F
+	> mark : bf<bv[1]>[1->1] := out console
+	> value : bf<bv[1]>[1->1] := out console
+	> valid (mark[0] = 0 && value[0] = 0 && (G ([t > 0] -> mark[t] = mark[t-1]))) -> (G (mark[t] = 0 && value[t] = 0))
+
+# Two tuples are equal where their functions agree at 0 and at 1.
+tuples_of_functions_are_equal_where_their_values_are
+	right T
+	> type Stock = {m:bf<bv[1]>[1->1], q:bf<bv[1]>[1->1]}
+	> stock : Stock := out console
+	> other : Stock := out console
+	> valid G (stock[t] = other[t] <-> (stock[t].m(0) = other[t].m(0) && stock[t].m(1) = other[t].m(1) && stock[t].q(0) = other[t].q(0) && stock[t].q(1) = other[t].q(1)))
+
+# The first argument changes first from one entry to the next, and an element is written
+# beside a function as before.
+entries_of_a_member_with_two_arguments
+	right text stock\[0\] := \{ f: \{ b00: "[^"0-9]*0[^"0-9]*", b10: "[^"0-9]*1[^"0-9]*", b01: "[^"0-9]*0[^"0-9]*", b11: "[^"0-9]*1[^"0-9]*" \}, a: "[^"0-9]*1[^"0-9]*" \}
+	> type Stock = {f:bf<bv[1]>[2->1], a:bv[1]}
+	> stock : Stock := out console
+	> run 1 steps (all x:bv[1] all y:bv[1] stock[0].f:bf<bv[1]>[2->1](x, y) = x) && stock[0].a = 1
+
+functions_in_a_tuple_in_a_tuple
+	right text stock\[1\] := \{ p: \{ n: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*1[^"0-9]*" \}, a: "[^"0-9]*1[^"0-9]*" \}, q: \{ n: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*1[^"0-9]*" \}, a: "[^"0-9]*1[^"0-9]*" \} \}
+	> type Part = {n:bf<bv[1]>[1->1], a:bv[1]}
+	> type Stock = {p:Part, q:Part}
+	> stock : Stock := out console
+	> run 2 steps stock[0] = 0 && stock[1] = 1
+
+# Declared again without its type, the stream keeps the type and turns around.
+tuple_of_functions_declared_again_as_an_output
+	right text stock\[0\] := \{ m: \{ b0: "[^"0-9]*0[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \}, q: \{ b0: "[^"0-9]*0[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \} \}
+	> type Stock = {m:bf<bv[1]>[1->1], q:bf<bv[1]>[1->1]}
+	> stock : Stock := in console
+	> stock := out console
+	> run 1 steps stock[0] = 0
+
+# A stream holds a function over a Boolean algebra whose arguments are counted.
+member_over_an_algebra_that_is_not_boolean_is_refused
+	right refused
+	right text needs a Boolean algebra
+	> type Stock = {f:bf<qlt>[1->1]}
+	> stock : Stock := out console
+
+member_without_a_number_of_arguments_is_refused
+	right refused
+	right text write the algebra and arity
+	> type Stock = {f:bf<sbf>}
+	> stock : Stock := out console

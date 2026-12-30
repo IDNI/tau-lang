@@ -460,7 +460,11 @@ Functions require Boolean algebras. A stream of functions is played as one strea
 for each value at zeros and ones (`o1.b0`, `o1.b1`). A declaration registers
 those rows in the stream layout. Both the declaration and each application
 read the same list of argument bits, first argument changing fastest.
-In `o1.b01` the first argument is 0 and the second is 1. A fixed
+In `o1.b01` the first argument is 0 and the second is 1. A member of a
+tuple that is a function has its rows below its own name, `o1.price.b1`,
+and the stream layout keeps the member whole for the reads. `adt_stream_rows`
+in `adt_flatten.tmpl.h` is the one place that lists the rows for a
+declaration. Listing all 2^n is the way for small n only. A fixed
 application needs only the reachable rows. An equality of whole
 tables includes all rows, even against 0 or 1. It must be expanded
 before a split into independent parts can separate those rows.

@@ -63,7 +63,8 @@ namespace idni::tau_lang {
  * `infer_ba_types = false`).
  * @param ctx I/O context, may be null. When set, a tuple-typed io def
  * replaces its root entry in `ctx->inputs`/`ctx->outputs` with one entry per
- * flat member and records the layout in `ctx->adt_streams`; an io def
+ * flat member, or per row of a member that is a function, and records the
+ * layout in `ctx->adt_streams`; an io def
  * redefined without a tuple type erases its stale `ctx->adt_streams` entry.
  * When null, a tuple-typed io def is dropped without registration.
  * @param session_type_defs Optional REPL-session `type_def`s (declared on

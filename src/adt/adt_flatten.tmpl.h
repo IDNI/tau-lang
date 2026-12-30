@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <ranges>
@@ -1199,6 +1200,31 @@ result<tref> adt_flatten_rewrite_equality(tref n, size_t nt,
 	return r.with_value(tau::get(combined).first());
 }
 
+// A stream holds a function as its values at zeros and ones, each a stream of an element
+// with a name of its own, `o.b01`, which second_order::detail::linker::stream_at reads.
+// Every declaration gets them here: of the function @p m, whose type is @p written in the
+// text, below its path. Listing all 2^n is the way for a small n only.
+template <NodeType node>
+result<std::vector<adt_member<node>>> adt_stream_rows(const adt_member<node>& m,
+		size_t written)
+{
+	result<std::vector<adt_member<node>>> r;
+	second_order::detail::linker<node> tables;
+	const auto* f = tables.stream_table(m.base_type);
+	if (!f) return r.with_error(code::type_error, "the type "
+		+ ba_types<node>::name_or_invalid(written).substr(1)
+		+ " is for the functions of ex and all. For a stream, "
+		+ tables.error.value_or("write its algebra and arity"));
+	std::vector<adt_member<node>> rows;
+	const tref base = get_ba_type_tree<node>(get_ba_type_id<node>(f->typed));
+	for (second_order::point p(tables.points(f->dims)); p; ++p) {
+		poll_limits();
+		rows.push_back({ m.path, base });
+		rows.back().path.push_back(dict(tables.stream_row(p)));
+	}
+	return r.with_value(std::move(rows));
+}
+
 // A tuple declaration leaves only its member streams. An unannotated
 // redeclaration reuses the recorded members, including their types and
 // canonized stream keys, even if the type name has since changed.
@@ -1211,6 +1237,18 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 	const auto& def = tau::get(n);
 	const size_t root = tau::get(def.first()).get_string_id();
 	const auto* declared = reg.stream(root);
+	// The layout keeps a member that is a function whole, for the reads of it.
+	std::vector<adt_member<node>> parts;
+	if (declared) for (const auto& m : declared->fields.members) {
+		if (!second_order::detail::function_syntax<node>::is_function_type(
+			tau::get(m.base_type).first()))
+		{
+			parts.push_back(m);
+			continue;
+		}
+		TAU_TRY(auto rows, adt_stream_rows<node>(m, get_ba_type_id<node>(m.base_type)));
+		std::ranges::move(rows, std::back_inserter(parts));
+	}
 	if (!ctx) return r.with_value(declared ? nullptr
 		: adt_flatten_rewrite_constant<node>(n, reg));
 
@@ -1247,7 +1285,7 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 	if (!known || syntax_child(def, tau::typed)) {
 		layout.root_name_sid = root;
 		layout.type_sid = declared->tuple;
-		for (const auto& m : declared->fields.members) {
+		for (const auto& m : parts) {
 			auto member = build_canonized_io_var<node>(adt_member_name(name, m.path));
 			layout.components.push_back({ m.path, tau::geth(member), m.base_type });
 		}
@@ -1513,16 +1551,11 @@ result<bool> adt_flatten_check_io_def_type(tref n,
 	};
 	const auto declared = reg.lookup(type);
 	if (declared.tuple) {
-		const auto& members = reg.fields_of(declared.tuple).members;
 		if (declared.arguments) return r.with_error(code::type_error,
 			"for a transformation write one stream per result and one element per row, "
 			"as in type Rows = {b0:sbf, b1:sbf}",
 			{{label::name, dict(type)}, {label::value, adt_flatten_describe_var<node>(n)}});
-		for (const auto& m : members) {
-			if (second_order::detail::function_syntax<node>::is_function_type(tau::get(m.base_type).first()))
-				return r.with_error(code::type_error,
-					"for a function member in a stream declaration write one element per row",
-					{{label::name, dict(type)}});
+		for (const auto& m : reg.fields_of(declared.tuple).members) {
 			check(adt_type_name<node>(m.base_type));
 			if (unknown) break;
 		}
@@ -1743,24 +1776,15 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 		for (tref n : streams)
 			if (!r.merge_take(read_stream_layout<node>(n, resolved_aliases, reg, ctx, uses)))
 				return r;
-		second_order::detail::linker<node> tables;
 		for (auto& [root, use] : uses) if (auto& l = use.layout) {
 			if (l->table() && !use.wire && use.bare)
 				return r.with_error(code::type_error, "write the table type "
 					+ ba_types<node>::name_or_invalid(l->written).substr(1)
 					+ " at every read of " + dict(root));
 			if (l->table() && use.wire && l->fields.members.empty()) {
-				const auto* f = tables.stream_table(get_ba_type_tree<node>(l->type));
-				if (!f) return r.with_error(code::type_error, "the type "
-					+ ba_types<node>::name_or_invalid(l->written).substr(1)
-					+ " is for the functions of ex and all. For a stream, "
-					+ tables.error.value_or("write its algebra and arity"));
 				auto rows = std::make_shared<stream_layout<node>>(*l);
-				const tref base = get_ba_type_tree<node>(get_ba_type_id<node>(f->typed));
-				for (second_order::point p(tables.points(f->dims)); p; ++p) {
-					poll_limits();
-					rows->fields.members.push_back({ { dict(tables.stream_row(p)) }, base });
-				}
+				TAU_TRY(rows->fields.members, adt_stream_rows<node>(
+					{ {}, get_ba_type_tree<node>(l->type) }, l->written));
 				l = std::move(rows);
 			}
 			if (l->tuple || (use.wire && l->table())) {
