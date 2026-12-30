@@ -2256,7 +2256,7 @@ minus_before_a_specification_in_a_union
 
 minus_of_a_term_in_a_union
 	right T
-	> valid { (G -o1[t]:int[4] = 0) ||| (G o1[t]:int[4] = 0) }:tau = { G o1[t]:int[4] = 0 }:tau
+	> valid { -o1[0]:int[4] = 0 ||| o1[0]:int[4] = 0 }:tau = { o1[0]:int[4] = 0 }:tau
 
 # A quantified term or a variable with the name of an operator over time stands in
 # parentheses behind a minus.
