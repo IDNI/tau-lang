@@ -664,6 +664,11 @@ An update written at step s holds from step s+1, which is its own step 0.
   that proof leaves the union undecided.
   The reader keeps these dated inputs even when a past operator also
   reads an absent output or has a goal that continues past the update.
+  A comparison of `u` leaves the reads of an absent output open at their
+  dates, also in a past operator, and takes the clock of the run and every
+  value played into the same text. So `i1 <= { G (([run >= 2] -> a) || O b) }`
+  is true for `G ([run >= 2] -> a)` whatever b was before. For the past of
+  any run the two clocks would start at different steps.
   Before a refusal names the input, the update is asked once with such a value left to the
   outputs. Without a program there it has none for any value: a guard on the read would
   not help, and the refusal does not name it.

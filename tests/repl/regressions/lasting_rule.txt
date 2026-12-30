@@ -1531,3 +1531,28 @@ lasting_rule_reads_a_past_operator_beside_a_rule_that_began_later
 	> F
 	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
 	> F
+
+# The first side of the `||` is the value, with the same clock. The past of o2, which no step
+# played, is free, but it is the past of a run of the same length.
+rule_with_a_past_that_nobody_played_keeps_the_clock_of_the_run
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] <= { always (([run >= 2] -> o2[t]:bv[1] = 1) || O (o2[t]:bv[1] = 1)) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ([run >= 2] -> o2[t]:bv[1] = 1)
+	> F
+
+# The same with an input in the value that no step has read.
+rule_with_a_past_that_nobody_played_beside_an_unread_input_keeps_the_clock_of_the_run
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] <= { always (!([run >= 2] || H (o2[t]:bv[1] = 1)) || o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ((!([run >= 2] || H (o2[t]:bv[1] = 1)) || o2[t]:bv[1] = o2[t-1]:bv[1]) && (H (i2[t]:bv[1] = 0) || o2[t]:bv[1] = 0))
+	> F
+
+# o3 was 0 at the step before, so the rule asks nothing, whatever o2 was.
+rule_with_a_past_that_nobody_played_keeps_the_values_played
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (o3[t]:bv[1] = 0 && ((i1[t] <= { always (o3[-1]:bv[1] = 1 -> (o4[t]:bv[1] = 0 || O (o2[t]:bv[1] = 1))) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> T
+	> F

@@ -5914,9 +5914,11 @@ tref interpreter<node>::update_literal_at_step(tref fm,
 			if (hangs.has_value() && hangs.value()->discarded) return tau::_F();
 			// A value can still refer to the free past of a stream
 			// the run never had. Leave just those reads open. Dropping
-			// the entire reading would reopen the played samples too.
-			if (!ask.unread_input)
-				return !past && !ask.dropped ? ask.with_some_values(fm, false, true) : nullptr;
+			// the entire reading would reopen the played samples too,
+			// and leave the clock of the run beside literals that are
+			// read on the clock of the update.
+			if (!ask.unread_input && (!past || ask.dropped))
+				return !ask.dropped ? ask.with_some_values(fm, false, true) : nullptr;
 			// The missing output is free, but the input is still
 			// universal and every actual sample stays in place.
 			free_outputs = true;
