@@ -1251,3 +1251,19 @@ parameter_without_a_type_is_of_type_tau_and_has_no_arithmetic
 	right text The type :tau has no arithmetic operations
 	> g(x) := x + 1
 	> n g(y)
+
+# g stands before f, so f knows that g returns eight bits when it adds. The lesser of 200 and
+# 100 is 100, and 100 + 1 = 101.
+definitions_already_in_order_keep_it_beside_a_bare_number
+	right T
+	> sat { overflow off. g(x:bv[8]) := min(x, {100}). f(x:bv[8]) := g({200}) + x. f({1}) = {101}:bv[9] }:tau != 0
+
+# The sum stands in the argument alone. q comes first and gives {3} its eight bits.
+predicate_that_passes_a_sum_on_keeps_its_place
+	right T
+	> sat { overflow off. q(y:bv[5], z:bv[8]) := y = {2} && z = {3}. p(x:bv[4]) := q(x + x, {3}). p({1}) }:tau != 0
+
+# o1 gets its type at its first use, in a, and f reads it with that type.
+stream_typed_in_an_earlier_definition_keeps_its_type_in_a_sum
+	right T
+	> sat { overflow off. a(x:bv[8]) := x = {5} && o1[t]:bv[8] = x. f(x:bv[8]) := x + o1[t]. always (a({5}) && f({1}) = {6}:bv[9]) }:tau != 0

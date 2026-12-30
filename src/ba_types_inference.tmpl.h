@@ -4279,7 +4279,7 @@ struct inference_walk {
 		auto enter_block = [&](tref x, tref parent) {
 			if (!on_enter(x, parent)) return false;
 			const auto& block = tau::get(x);
-			if (state.priority.empty() || !(block.is(tau::definitions)
+			if (state.ready.empty() || !(block.is(tau::definitions)
 				|| block.is(tau::spec_multiline))) return true;
 			const trefs parts = block.get_children();
 			const auto order = state.reading_order(parts);

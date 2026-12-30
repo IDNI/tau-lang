@@ -309,8 +309,9 @@ struct term_typing_state {
 	/// parameters. This is a property of the definition, even in a round
 	/// in which its result type is still unknown.
 	std::set<rr_sig> computed;
-	/// Ready definitions, in dependency order. A cycle has no priority.
-	std::map<rr_sig, size_t> priority;
+	/// The computed definitions that can be read before their callers: all but those of
+	/// a cycle and what calls it.
+	std::set<rr_sig> ready;
 	static bool separate_result(size_t result, const std::vector<size_t>& parameters) {
 		return complete_type<node>(result) && std::ranges::any_of(parameters,
 			[result](size_t p) { return p && p != result; });
@@ -531,7 +532,7 @@ void term_typing_state<node>::mark_results(const trefs& relations,
 		}
 	}
 	computed.clear();
-	priority.clear();
+	ready.clear();
 	if (todo.empty()) return;
 	std::map<rr_sig, size_t> waiting;
 	while (!todo.empty()) {
@@ -546,43 +547,63 @@ void term_typing_state<node>::mark_results(const trefs& relations,
 			}
 	}
 	// On the same edges, release each caller when all the functions
-	// computing its operands have been visited. Break ties in text order.
+	// computing its operands are ready.
 	for (const auto& sig : written)
 		if (computed.contains(sig) && !waiting.contains(sig)) todo.push_back(sig);
 	for (size_t i = 0; i < todo.size(); ++i) {
 		poll_limits();
 		const auto sig = todo[i];
-		if (!priority.emplace(sig, i).second) continue;
+		if (!ready.insert(sig).second) continue;
 		if (auto it = callers.find(sig); it != callers.end())
 			for (const auto& caller : it->second)
 				if (!--waiting.at(caller)) todo.push_back(caller);
 	}
 }
 
-// Only the visits move. Every case keeps its place in the returned tree.
+// Text order, but a ready function that stands behind a caller is read before it. A
+// quotation can call one too, and shows that in its text alone. Only the visits move:
+// every part keeps its place in the returned tree.
 template <NodeType node>
 std::vector<size_t> term_typing_state<node>::reading_order(const trefs& parts) const {
 	using tau = tree<node>;
-	std::vector<size_t> order;
-	for (size_t i = 0; i < parts.size(); ++i) order.push_back(i);
-	if (priority.empty()) return order;
-	// Keep unrelated definitions and stream declarations in place. A
-	// quotation can hide a call until the value itself is read.
-	std::vector<size_t> slots, rank(parts.size(), std::numeric_limits<size_t>::max());
-	for (size_t i : order) {
+	std::map<rr_sig, std::vector<size_t>> of;
+	for (size_t i = 0; i < parts.size(); ++i)
+		if (const auto& t = tau::get(parts[i]); t.is(tau::rec_relation))
+			if (const auto sig = get_rr_sig<node>(t.first()); ready.contains(sig))
+				of[sig].push_back(i);
+	auto called_by = [&](size_t i) {
+		std::set<size_t> called;
 		const auto& t = tau::get(parts[i]);
-		if (!t.is(tau::rec_relation)) continue;
-		if (auto it = priority.find(get_rr_sig<node>(t.first())); it != priority.end())
-			rank[i] = it->second;
-		else if (!t[1].find_top([&](tref x) {
-			return is_unread_tau_constant<node>(x) || (tau::get(x).is(tau::ref)
-				&& priority.contains(get_rr_sig<node>(x)));
-		})) continue;
-		slots.push_back(i);
-	}
-	auto visits = slots;
-	std::ranges::stable_sort(visits, {}, [&](size_t i) { return rank[i]; });
-	for (size_t i = 0; i < slots.size(); ++i) order[slots[i]] = visits[i];
+		if (of.empty() || !t.is(tau::rec_relation)) return called;
+		for (tref x : t[1].select_all([](tref n) {
+			return tau::get(n).is(tau::ref) || is_unread_tau_constant<node>(n); }))
+			if (tau::get(x).is(tau::ref)) {
+				if (auto it = of.find(get_rr_sig<node>(x)); it != of.end())
+					called.insert(it->second.begin(), it->second.end());
+			} else for (const auto& [sig, places] : of)
+				if (tau::get(x).first_tree().get_string().find(dict(sig.name))
+					!= std::string::npos)
+						called.insert(places.begin(), places.end());
+		return called;
+	};
+	std::vector<size_t> order;
+	enum { unseen, entered, placed };
+	std::vector<int> state(parts.size(), unseen);
+	for (size_t i = 0; i < parts.size(); ++i)
+		for (std::vector<size_t> path{ i }; !path.empty(); ) {
+			poll_limits();
+			const size_t at = path.back();
+			if (state[at] == unseen) {
+				state[at] = entered;
+				const auto called = called_by(at);
+				for (size_t k : called | std::views::reverse)
+					if (state[k] == unseen) path.push_back(k);
+				continue;
+			}
+			if (state[at] == entered) order.push_back(at);
+			state[at] = placed;
+			path.pop_back();
+		}
 	return order;
 }
 
