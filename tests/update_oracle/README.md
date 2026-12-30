@@ -70,7 +70,7 @@ to neither set of programs with a fixed first reply.
 * For a comparison, evaluate the relation on each pair of sets first.
   For `<=` and `=` the bit `o3` reports whether **every** past passes. `!=`
   holds exactly where `=` does not
-  ([Pointwise revision details](../../README.md#pointwise-revision-details)),
+  ([Comparing updates](../../README.md#comparing-updates)),
   so there one past that tells the two sets apart is enough. The comments
   identify the implementation choice throughout.
 

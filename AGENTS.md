@@ -578,7 +578,7 @@ the values of the streams, inputs included, before step 0, one past for all the
 constants of a question.
 For values carried to `u`, the tests for 0 and 1 range over nonempty
 histories. Revision uses the actual history. See
-[Pointwise revision details](README.md#pointwise-revision-details)
+[Comparing updates](README.md#comparing-updates)
 and [revision.md](docs/design/revision.md) for the two clocks.
 
 Tau values with the formula operations and the realizability zero do NOT form
