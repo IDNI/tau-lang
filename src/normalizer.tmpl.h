@@ -816,6 +816,10 @@ result<tref> normalize_temporal_quantifiers(tref fm, asked_for what) {
 				<< LOG_FM(res);
 		}
 	}
+	// A quantifier that stays around time can have lost another one below it, whose
+	// number it takes, so that one meaning has one text.
+	if (res != fm && tau::get(res).find_top(is_child_quantifier<node>))
+		res = anti_prenexing::canonicalise_binder_ids<node>(res);
 	LOG_TRACE << "normalize_temporal_quantifiers/res: " << LOG_FM(res);
 	return r.with_value(res);
 }
