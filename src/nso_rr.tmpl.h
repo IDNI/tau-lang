@@ -522,6 +522,8 @@ struct expansion_rules {
 					const bool indexed = known && to->offset_arity;
 					note(indexed ? tau::get(ref).find_top(is<node, tau::offsets>) : n, through);
 					if (!ref) continue;
+					if (indexed) for (tref c : tau::get(ref).get_children())
+						if (is<node, tau::fp_fallback>(c)) note(c, through);
 					const auto args = second_order::call_arguments<node>(ref);
 					for (size_t j = 0; j < args.size(); ++j) {
 						parts.emplace_back(args[j], through);
@@ -3995,13 +3997,9 @@ private:
 			for (size_t j = 0; j != args.size(); ++j) if (used.contains({ *sig, j })) {
 				const samples_read of = reads_in(args[j]);
 				if (of.none()) continue;
+				if (tested.contains({ *sig, j })) chosen_by = x;
 				const tref read = argument_read(x, *sig, j);
-				const bool each_rule = tau::get(read).equals_T();
-				// Without a plain read that every rule needs the comparison is false,
-				// whichever of them it would choose.
-				if (tested.contains({ *sig, j }) && !(each_rule && !samples_there(of, true)))
-					chosen_by = x;
-				out.also(each_rule ? of : only_where(read, of));
+				out.also(tau::get(read).equals_T() ? of : only_where(read, of));
 			}
 			return false;
 		};
