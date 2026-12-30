@@ -52,6 +52,7 @@
 #include "union_find.h"
 #include "second_order/so_link_operators.h"
 #include "second_order/so_points.h"
+#include "second_order/so_tau.h"
 
 namespace idni::tau_lang {
 
@@ -209,6 +210,14 @@ tref atom_in_parts(tref atom, const joins_fn& joins) {
 }
 
 namespace independent_parts_detail {
+
+// A constant compared with a whole table keeps its arguments, `f(x) = 0(x)`, as long as
+// their types and reads are looked at. Written out, the equation has parts and corners.
+template <NodeType node>
+tref constants_written_out(tref fm) {
+	return second_order::has_application<node>(fm)
+		? second_order::resolve_values<node>(fm).value_or(fm) : fm;
+}
 
 // The conditions at the corners of a single block and the number of
 // different corners that read each variable.
@@ -396,7 +405,7 @@ public:
 		if (!is_child_quantifier<node>(q)
 			|| !tau::get(q).find_top(is_child<node, tau::io_var>)) return q;
 		const use_hooks_guard<node> fold(true);
-		return parts_reader{}.block(q, &parts);
+		return parts_reader{}.block(constants_written_out<node>(q), &parts);
 	}
 };
 
@@ -420,10 +429,11 @@ public:
 template <NodeType node>
 tref in_independent_parts(tref fm) {
 	using tau = tree<node>;
-	if (!tau::get(fm).find_top(is_child_quantifier<node>)
-		|| second_order::has_application<node>(fm)
-		|| second_order::has_operator<node>(fm)) return fm;
-	return independent_parts_detail::parts_reader<node>{}.of(fm);
+	if (!tau::get(fm).find_top(is_child_quantifier<node>)) return fm;
+	const tref plain = independent_parts_detail::constants_written_out<node>(fm);
+	if (second_order::has_application<node>(plain)
+		|| second_order::has_operator<node>(plain)) return fm;
+	return independent_parts_detail::parts_reader<node>{}.of(plain);
 }
 
 } // namespace idni::tau_lang
