@@ -463,13 +463,15 @@ struct expansion_rules {
 	}
 
 	using slot = std::pair<rr_sig, size_t>;
-	// A parameter passed only to other unread positions brings no
-	// comparison. Head tests, indexes and unresolved calls count as uses.
-	// @p tested gets those of them that a head can test, also behind calls inside
-	// the arguments of a call.
+	// The parameters whose value can matter. One that stands in an argument of a call does
+	// only where that place is one of them, and so on through the calls between. Head tests,
+	// indexes and unresolved calls count as uses. @p tested gets those of them that a head
+	// can test, also behind calls inside the arguments of a call.
 	std::set<slot> observed_arguments(std::set<slot>* tested = nullptr) const {
-		std::map<slot, std::vector<slot>> sources, nested;
-		std::vector<slot> heads, todo;
+		// A place where a parameter stands, with the places around it, the outermost first.
+		struct place { slot parameter; std::vector<slot> through; };
+		std::vector<place> places;
+		std::vector<slot> heads;
 		for (const auto& [head, body] : ordered) {
 			poll_limits();
 			const tref h = unwrap_to_ref<node>(head->get());
@@ -493,49 +495,72 @@ struct expansion_rules {
 			}
 			// A pattern can use any parameter. Only its own position
 			// and repeated parameters are tested by the head.
-			if (pattern) for (size_t j = 0; j < sig.arg_arity; ++j) todo.emplace_back(sig, j);
-			auto note = [&](tref n, std::vector<slot>& out) {
+			if (pattern) for (size_t j = 0; j < sig.arg_arity; ++j) places.push_back({ { sig, j }, {} });
+			auto note = [&](tref n, const std::vector<slot>& through) {
 				if (n) for (tref x : tau::get(n).select_top(is<node, tau::capture>))
 					if (auto i = positions.find(tau::get(x).data()); i != positions.end())
-						out.emplace_back(sig, i->second);
+						places.push_back({ { sig, i->second }, through });
 			};
-			note(tau::get(h).find_top(is<node, tau::offsets>), todo);
-			for (tref n : tau::get(body->get()).select_top([](tref x) {
-				return is<node, tau::capture>(x) || is_definition_call<node>(x); })) {
-				const auto to = definition_call_signature<node>(n);
-				if (!to || !to->offset_arity || !by_call.contains(*to)) {
-					note(n, todo);
-					continue;
+			note(tau::get(h).find_top(is<node, tau::offsets>), {});
+			std::vector<std::pair<tref, std::vector<slot>>> parts{ { body->get(), {} } };
+			while (!parts.empty()) {
+				const auto [part, through] = std::move(parts.back());
+				parts.pop_back();
+				for (tref n : tau::get(part).select_top([](tref x) {
+					return is<node, tau::capture>(x) || is_definition_call<node>(x); })) {
+					if (is<node, tau::capture>(n)) {
+						note(n, through);
+						continue;
+					}
+					const auto to = definition_call_signature<node>(n);
+					const bool known = to && to->offset_arity && by_call.contains(*to);
+					const tref ref = unwrap_to_ref<node>(n);
+					note(known ? tau::get(ref).find_top(is<node, tau::offsets>) : n, through);
+					if (!ref) continue;
+					const auto args = second_order::call_arguments<node>(ref);
+					for (size_t j = 0; j < args.size(); ++j) {
+						parts.emplace_back(args[j], through);
+						if (known) parts.back().second.emplace_back(*to, j);
+					}
 				}
-				const tref ref = unwrap_to_ref<node>(n);
-				note(tau::get(ref).find_top(is<node, tau::offsets>), todo);
-				const auto args = second_order::call_arguments<node>(ref);
-				for (size_t j = 0; j < args.size(); ++j) note(args[j], sources[{ *to, j }]);
 			}
-			if (tested) for (tref n : tau::get(body->get()).select_all(is_definition_call<node>))
-				if (const auto to = definition_call_signature<node>(n); to && by_call.contains(*to)) {
-					const auto args = second_order::call_arguments<node>(unwrap_to_ref<node>(n));
-					for (size_t j = 0; j < args.size(); ++j) note(args[j], nested[{ *to, j }]);
-				}
 		}
-		// A rule can permute its arguments, so follow what is forwarded to its end.
-		auto reached = [](std::vector<slot> pending, std::map<slot, std::vector<slot>>& from) {
+		// Everything that the steps @p from lead to, one after the other, from what is @p pending.
+		auto reached = [](std::vector<slot> pending, auto&& from) {
 			std::set<slot> found;
 			while (!pending.empty()) {
 				poll_limits();
 				const slot at = pending.back();
 				pending.pop_back();
-				if (!found.insert(at).second) continue;
-				const auto& next = from[at];
-				pending.insert(pending.end(), next.begin(), next.end());
+				if (found.insert(at).second) from(at, pending);
 			}
 			return found;
 		};
-		todo.insert(todo.end(), heads.begin(), heads.end());
-		const std::set<slot> used = reached(std::move(todo), sources);
+		std::map<slot, std::vector<size_t>> around;
+		std::vector<size_t> closed(places.size());
+		std::vector<slot> open = heads;
+		for (size_t i = 0; i < places.size(); ++i) {
+			const std::set<slot> through(places[i].through.begin(), places[i].through.end());
+			for (const slot& s : through) around[s].push_back(i);
+			if (!(closed[i] = through.size())) open.push_back(places[i].parameter);
+		}
+		const std::set<slot> used = reached(std::move(open), [&](const slot& at, auto& pending) {
+			for (size_t i : around[at])
+				if (!--closed[i]) pending.push_back(places[i].parameter);
+		});
 		if (tested) {
-			*tested = reached(std::move(heads), nested);
-			std::erase_if(*tested, [&](const slot& s) { return !used.contains(s); });
+			// A head tests the value of the argument, so what stands in it counts where the
+			// calls inside the argument use it.
+			std::map<slot, std::vector<slot>> tests;
+			for (const auto& [parameter, through] : places)
+				if (used.contains(parameter)) for (const slot& s : through | std::views::reverse) {
+					if (!used.contains(s)) break;
+					tests[s].push_back(parameter);
+				}
+			*tested = reached(std::move(heads), [&](const slot& at, auto& pending) {
+				const auto& next = tests[at];
+				pending.insert(pending.end(), next.begin(), next.end());
+			});
 		}
 		return used;
 	}
