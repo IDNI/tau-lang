@@ -514,10 +514,12 @@ struct expansion_rules {
 						note(n, through);
 						continue;
 					}
-					const auto to = definition_call_signature<node>(n);
+					const tref ref = unwrap_to_ref<node>(n);
+					const rr_sig* rounds = ref ? fixed_point(ref) : nullptr;
+					const auto to = rounds ? std::optional<rr_sig>(*rounds)
+						: definition_call_signature<node>(n);
 					const bool known = to && by_call.contains(*to);
 					const bool indexed = known && to->offset_arity;
-					const tref ref = unwrap_to_ref<node>(n);
 					note(indexed ? tau::get(ref).find_top(is<node, tau::offsets>) : n, through);
 					if (!ref) continue;
 					const auto args = second_order::call_arguments<node>(ref);

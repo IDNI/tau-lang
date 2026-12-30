@@ -2400,3 +2400,45 @@ an_applied_free_function_keeps_its_own_type_in_the_advice
 	right refused
 	right text f:bf<sbf>\[1->1\] has a type of functions
 	> sat f:bf<sbf>[1->1](0) = 0
+
+# README, Finite traces. The arguments that select h are 0 and 1 at
+# every index. The second head returns 0 without reading w, so even
+# the last step satisfies the equality. A one-step trace suffices.
+plain_head_keeps_the_unequal_arguments_of_a_round
+	right T
+	> set ltl-semantics finite
+	> h(u:sbf, u:sbf, w:sbf):sbf := w. h(u:sbf, v:sbf, w:sbf):sbf := 0
+	> g[n](w:sbf, u:sbf, v:sbf):sbf := h(u, v, w)
+	> r[n]() := g[n](o1[t+1]:sbf, 0:sbf, 1:sbf) = 0
+	> sat always r()
+
+# The same unequal pair always gives 0. No step meets 0 = 1.
+# The star on the discarded argument cannot witness the goal.
+plain_head_cannot_make_a_goal_true_with_an_unused_star
+	right F
+	> set ltl-semantics finite
+	> h(u:sbf, u:sbf, w:sbf):sbf := w. h(u:sbf, v:sbf, w:sbf):sbf := 0
+	> g[n](w:sbf, u:sbf, v:sbf):sbf := h(u, v, w)
+	> r[n]() := g[n](o1[t+1*]:sbf, 0:sbf, 1:sbf) = 1
+	> sat sometimes r()
+
+# README, Finite traces. c discards the entire call of k. The other
+# occurrence of x does read the next step, so the equality is false
+# at the last step. Choosing a head of k is never necessary.
+an_unused_call_cannot_test_a_parameter_used_elsewhere
+	right F
+	> set ltl-semantics finite
+	> k[0](u:sbf, u:sbf):sbf := 1. k[0](u:sbf, v:sbf):sbf := 0. k[n](u:sbf, v:sbf):sbf := k[n-1](u, v)
+	> c[n](v:sbf):sbf := 0
+	> g[n](x:sbf):sbf := x | c[n](k[n](x, 0:sbf))
+	> r[n]() := g[n](o1[t+1]:sbf) = 0
+	> sat always r()
+
+# The same with rounds of its own in h: at 0 and 1 each of them is 0, so its fixed point is.
+finite_function_head_test_behind_a_fixed_point
+	right T
+	> set ltl-semantics finite
+	> h[0](u:sbf, u:sbf, w:sbf):sbf := w. h[0](u:sbf, v:sbf, w:sbf):sbf := 0. h[n](u:sbf, v:sbf, w:sbf):sbf := h[n-1](u, v, w)
+	> g[n](w:sbf, u:sbf, v:sbf):sbf := h(u, v, w)
+	> r[n]() := g[n](o1[t+1]:sbf, 0:sbf, 1:sbf) = 0
+	> sat always r()
