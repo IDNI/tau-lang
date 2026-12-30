@@ -4011,7 +4011,8 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 			{
 				auto text = with_fixed_points<node>(call, source, *rules, {},
 					get_rr_sig<node>(head->get()));
-				if (text.has_value() && *text) selected.emplace(call, *text);
+				if (text.has_value() && text.value())
+					selected.emplace(call, text.value());
 			}
 			if (!selected.empty()) body = tau::geth(
 				rewriter::replace<node>(body->get(), selected));
