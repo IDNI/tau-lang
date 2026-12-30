@@ -5373,6 +5373,9 @@ message names both ways out: define `f`, or bind it as a function with `ex f` or
 `all f`. A direct cycle can report "a call of a definition comes back to
 itself with the same arguments, so it has no value". An unresolved call
 can instead report that its definition "needs the value that it defines".
+A call that falls away while the text is read gives no error: a formula
+beside itself, as in `valid p(x:sbf) <-> p(x)`, which is `T` for every `p`, or
+a part beside `|| T` or `&& F`.
 An unknown name can instead be a free function in
 [`solve`](#solve). A definition of the same name with the wrong
 number of arguments still makes the call an error.
