@@ -238,6 +238,12 @@ untyped_strict_order_in_a_definition_that_does_not_hold
 # o1[0] = 0 can be played, so the value is not 0.
 definition_of_the_same_line_inside_braces
 	right T
+	> p() := o1[t]:sbf = 0. sat { G p() }:tau != 0
+
+# The t of the definition is free in the braces, as in the body written out.
+definition_with_a_free_time_inside_braces_is_refused
+	right refused
+	right text Time t occurs outside a temporal operator
 	> p() := o1[t]:sbf = 0. sat { p() }:tau != 0
 
 untyped_definition_inside_braces_is_its_body

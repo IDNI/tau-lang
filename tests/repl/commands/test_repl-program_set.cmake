@@ -1183,8 +1183,6 @@ foreach(_case IN ITEMS
 	"always_eventually|valid { G F p() }:tau <= { always p() }:tau|F"
 	"eventually_always|valid { F G p() }:tau <= { always p() }:tau|F"
 	"always_eventually_meets|valid { G F p() }:tau & { o1[0]:sbf = 1 }:tau = 0|F"
-	"no_operator_is_always|valid { p() }:tau = { always p() }:tau|T"
-	"no_operator_meets|valid { p() }:tau & { sometimes o1[t]:sbf = 1 }:tau = 0|T"
 	"sometimes|valid { sometimes p() }:tau <= { always p() }:tau|F"
 	"sometimes_meets|valid { sometimes p() }:tau & { o1[0]:sbf = 1 }:tau = 0|F"
 	"complement_meets|valid { always p() }:tau' & { o1[0]:sbf = 0 }:tau = 0|F"
@@ -1197,6 +1195,20 @@ foreach(_case IN ITEMS
 	string(REPLACE "@OR@" "|" _question "${_question}")
 	program_set_verdict(definition_${_name}
 		"p() := o1[t]:sbf = 0. ${_question}" ${_verdict})
+endforeach()
+
+# No temporal operator is supplied: the t of the definition is free in the
+# braces, as in the body written out.
+foreach(_case IN ITEMS
+	"no_operator_is_always|valid { p() }:tau = { always p() }:tau"
+	"no_operator_meets|valid { p() }:tau & { sometimes o1[t]:sbf = 1 }:tau = 0")
+	string(REPLACE "|" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _question)
+	add_repl_test(program_set-definition_${_name}
+		"p() := o1[t]:sbf = 0. ${_question}"
+		"Time t occurs outside a temporal operator"
+		FAIL_REGEX ": [TF]\n" NO_TRACE)
 endforeach()
 
 # ── literals that share no output ────────────────────────────────────────────
