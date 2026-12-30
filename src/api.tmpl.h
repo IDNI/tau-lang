@@ -562,6 +562,7 @@ result<void> check_call_arities(tref text, const rewriter::rules* supplied = nul
 	if (!main || !tau::get(main).find_top(is_definition_call<node>)) return r.with_value();
 
 	auto rules = get_rec_relations<node>(text);
+	const size_t local = rules.size();
 	if (supplied) add_given_definitions<node>(rules, *supplied);
 	else add_given_definitions<node>(rules, definitions<node>::instance().get_sym_defs());
 	if (rules.empty()) return r.with_value();
@@ -582,8 +583,20 @@ result<void> check_call_arities(tref text, const rewriter::rules* supplied = nul
 		// Follow only reachable cases, including fixed coordinates. An
 		// uncalled definition may still be waiting for another overload.
 		const auto taken = rules_taken<node>({ main }, rules);
-		for (size_t i = 0; i < rules.size(); ++i)
-			if (taken[i] && (bad = tau::get(rules[i].second->get()).find_top(wrong))) break;
+		std::vector<std::pair<tref, const rewriter::rule*>> stored;
+		for (size_t i = 0; i < rules.size(); ++i) {
+			if (!taken[i]) continue;
+			const tref body = rules[i].second->get();
+			if ((bad = tau::get(body).find_top(wrong))) break;
+			// Check the types saved at calls before joining the bodies.
+			// Inference of the joined text can otherwise report a conflict
+			// at the caller's result before the call is checked.
+			if (i >= local && tau::get(body).find_top(is<node, tau::bf_ref>))
+				stored.emplace_back(body, &rules[i]);
+		}
+		if (!bad && !stored.empty()) {
+			TAU_TRY([[maybe_unused]] bool checked, validate_rr_call_types_in<node>(rules, stored));
+		}
 	}
 	if (bad) {
 		TAU_TRY([[maybe_unused]] tref checked, refuse_unresolved_calls<node>(bad, rules));

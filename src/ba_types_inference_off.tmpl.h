@@ -309,7 +309,15 @@ struct term_typing_state {
 	/// parameters. This is a property of the definition, even in a round
 	/// in which its result type is still unknown.
 	std::set<rr_sig> computed;
-	void mark_results(const trefs& relations, const std::map<rr_sig, size_t>& functions);
+	/// Ready definitions, in dependency order. A cycle has no priority.
+	std::map<rr_sig, size_t> priority;
+	static bool separate_result(size_t result, const std::vector<size_t>& parameters) {
+		return complete_type<node>(result) && std::ranges::any_of(parameters,
+			[result](size_t p) { return p && p != result; });
+	}
+	void mark_results(const trefs& relations, const std::map<rr_sig, size_t>& functions,
+		const std::vector<arithmetic_modes>& modes = {});
+	std::vector<size_t> reading_order(const trefs& parts) const;
 	/// All definitions a call can reach, by where they keep their types.
 	/// A local rule has no enclosing text. Text 0 is the session. Every one of
 	/// the heads stands here, without a text unless an enclosing one has it too;
@@ -490,46 +498,92 @@ inline bool can_wrap(arithmetic_op op) {
 // opening any binders. Never propagate a guessed width.
 template <NodeType node>
 void term_typing_state<node>::mark_results(const trefs& relations,
-	const std::map<rr_sig, size_t>& functions)
+	const std::map<rr_sig, size_t>& functions, const std::vector<arithmetic_modes>& modes)
 {
 	using tau = tree<node>;
 	auto distinct = [&](const rr_sig& sig) {
 		const auto it = params.find(sig);
-		const size_t result = declared_function_type(functions, sig);
-		return !sig.offset_arity && complete_type<node>(result) && it != params.end()
-			&& std::ranges::any_of(it->second,
-				[result](size_t p) { return p && p != result; });
+		return !sig.offset_arity && it != params.end()
+			&& separate_result(declared_function_type(functions, sig), it->second);
 	};
 	std::map<rr_sig, std::vector<rr_sig>> callers;
-	std::vector<rr_sig> todo;
-	for (tref relation : relations) {
+	std::vector<rr_sig> todo, written;
+	for (size_t i = 0; i < relations.size(); ++i) {
+		const tref relation = relations[i];
 		const auto& t = tau::get(relation);
+		if (!t.is(tau::rec_relation)) continue;
+		const bool wrap = modes.empty() ? wrapping : !modes[i].overflow_off;
 		const auto sig = get_rr_sig<node>(t.first());
-		if (sig.offset_arity || !is_functional_relation<node>(relation, functions))
-			continue;
+		// In a split specification an alias can still be waiting for
+		// the declaration that determines whether it is a function.
+		if (sig.offset_arity || (!is_functional_relation<node>(relation, functions)
+			&& !unwrap_to_ref<node>(t.second()))) continue;
+		written.push_back(sig);
 		if (computed.contains(sig) || (t[0].is(tau::bf) && distinct(sig))
 			|| t[1].find_top([&](tref x) {
 				const auto& op = tau::get(x);
-				if (op.get_ba_type() ? !op.value.ext : wrapping) return false;
+				if (op.get_ba_type() ? !op.value.ext : wrap) return false;
 				return can_wrap(arithmetic_of<tau>(op.get_type()));
-			})) {
-			todo.push_back(sig);
-			continue;
-		}
+			})) todo.push_back(sig);
 		for (const auto& called : calls_in<node>(t.second())) {
-			if (distinct(called)) { todo.push_back(sig); break; }
-			if (heads.contains(called)) callers[called].push_back(sig);
+			if (distinct(called)) todo.push_back(sig);
+			if (!called.offset_arity) callers[called].push_back(sig);
 		}
 	}
 	computed.clear();
+	priority.clear();
+	if (todo.empty()) return;
+	std::map<rr_sig, size_t> waiting;
 	while (!todo.empty()) {
 		poll_limits();
 		const auto sig = todo.back();
 		todo.pop_back();
 		if (!computed.insert(sig).second) continue;
 		if (auto it = callers.find(sig); it != callers.end())
-			todo.insert(todo.end(), it->second.begin(), it->second.end());
+			for (const auto& caller : it->second) {
+				++waiting[caller];
+				todo.push_back(caller);
+			}
 	}
+	// On the same edges, release each caller when all the functions
+	// computing its operands have been visited. Break ties in text order.
+	for (const auto& sig : written)
+		if (computed.contains(sig) && !waiting.contains(sig)) todo.push_back(sig);
+	for (size_t i = 0; i < todo.size(); ++i) {
+		poll_limits();
+		const auto sig = todo[i];
+		if (!priority.emplace(sig, i).second) continue;
+		if (auto it = callers.find(sig); it != callers.end())
+			for (const auto& caller : it->second)
+				if (!--waiting.at(caller)) todo.push_back(caller);
+	}
+}
+
+// Only the visits move. Every case keeps its place in the returned tree.
+template <NodeType node>
+std::vector<size_t> term_typing_state<node>::reading_order(const trefs& parts) const {
+	using tau = tree<node>;
+	std::vector<size_t> order;
+	for (size_t i = 0; i < parts.size(); ++i) order.push_back(i);
+	if (priority.empty()) return order;
+	// Keep unrelated definitions and stream declarations in place. A
+	// quotation can hide a call until the value itself is read.
+	std::vector<size_t> slots, rank(parts.size(), std::numeric_limits<size_t>::max());
+	for (size_t i : order) {
+		const auto& t = tau::get(parts[i]);
+		if (!t.is(tau::rec_relation)) continue;
+		if (auto it = priority.find(get_rr_sig<node>(t.first())); it != priority.end())
+			rank[i] = it->second;
+		else if (!t[1].find_top([&](tref x) {
+			return is_unread_tau_constant<node>(x) || (tau::get(x).is(tau::ref)
+				&& priority.contains(get_rr_sig<node>(x)));
+		})) continue;
+		slots.push_back(i);
+	}
+	auto visits = slots;
+	std::ranges::stable_sort(visits, {}, [&](size_t i) { return rank[i]; });
+	for (size_t i = 0; i < slots.size(); ++i) order[slots[i]] = visits[i];
+	return order;
 }
 
 /// Whether the operator, cast or constant @p x is printed as the width rule of
@@ -1816,6 +1870,20 @@ struct term_typer {
 		};
 		const bool of_result = one_reading || !reads_signed(t);
 		bool changed = false;
+		const auto& args = itm(c.item).ch;
+		// Min and max select one operand at the common working width.
+		// A bare literal in that position can use the function's result
+		// type. A variable or a computed operand keeps its own width.
+		if (function_body && c.k == c_max && complete_type<node>(t))
+			for (int i : args) {
+				const auto& operand = itm(i);
+				if ((operand.kind == i_const || operand.kind == i_top)
+					&& !resolved(operand.seg) && !has_ba_type<node>(operand.inner)) {
+					set_type(operand.seg, t, operand.inner);
+					if (err) return false;
+					changed = true;
+				}
+			}
 		if (of_result || unsigned_beside(b)) changed |= give_family(t, a);
 		if (of_result || unsigned_beside(a) || segs[b].behind_minus)
 			changed |= give_family(t, b);
@@ -1823,7 +1891,6 @@ struct term_typer {
 		changed |= give_family(segs[b].type, a, false, !one_reading);
 		const bool sa = reads_signed(segs[a].type);
 		const bool sb = reads_signed(segs[b].type);
-		const auto& args = itm(c.item).ch;
 		auto wa = width(a), wb = width(b);
 		if (wa) *wa = itm(args.front()).operand_width(*wa, sa);
 		if (wb) *wb = itm(args.back()).operand_width(*wb, sb);

@@ -447,6 +447,8 @@ TEST_SUITE("TauSpecRedefinition") {
 		const trefs rels = tt(fm) | tau::definitions || tau::rec_relation
 			|| tt::refs;
 		REQUIRE( rels.size() == 2 );
+		CHECK( tau::get(rels[0]).to_str().starts_with("h(") );
+		CHECK( tau::get(rels[1]).to_str().starts_with("f(") );
 		for (tref rel : rels) {
 			const auto& rule = tau::get(rel);
 			CHECK( rule[0].get_ba_type() == bv_type_id<node_t>(9) );
@@ -455,6 +457,21 @@ TEST_SUITE("TauSpecRedefinition") {
 			REQUIRE( params.size() == 1 );
 			CHECK( params[0] == bv_type_id<node_t>(8) );
 		}
+	}
+
+	TEST_CASE("an alias keeps the result width across overflow directives") {
+		// 15 squared under overflow off is the eight-bit number 225.
+		// Neither the earlier alias nor the later call multiplies.
+		tref fm = get_spec_multiline<node_t>({ "overflow on.",
+			"h(x:bv[4]) := f(x).", "overflow off.", "f(a:bv[4]) := a * a.",
+			"overflow on.", "h({15}:bv[4]) = {225}:bv[8]." });
+		REQUIRE( fm != nullptr );
+		const trefs rels = tt(fm) | tau::definitions || tau::rec_relation
+			|| tt::refs;
+		REQUIRE( rels.size() == 2 );
+		CHECK( tau::get(rels[0]).to_str().starts_with("h(") );
+		CHECK( tau::get(rels[0])[0].get_ba_type() == bv_type_id<node_t>(8) );
+		CHECK( tau::get(rels[1])[1].get_ba_type() == bv_type_id<node_t>(8) );
 	}
 
 	TEST_CASE("a product in a function keeps four-bit arguments and an eight-bit result") {

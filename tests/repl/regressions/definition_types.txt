@@ -206,6 +206,87 @@ resumed_run_keeps_its_tuple_declaration_for_stream_values
 	> run 1 step
 	> { G o2[t]:P = 1 }:tau
 
+# ---- the working width of min and max and the order of definitions ----
+
+# README, Typed widths. min and max work at max(W(a), W(b)). A bare
+# number can use that position's eight bits. The lesser of 200 and 100 is 100.
+minimum_in_a_function_types_its_bare_number
+	right T
+	> overflow off
+	> f(x:bv[8]) := min(x, {100})
+	> sat f({200}:bv[8]) = {100}:bv[8]
+
+# The same position on the left of max holds 200. It is larger than 100.
+maximum_in_a_function_types_its_bare_number
+	right T
+	> overflow off
+	> f(x:bv[8]) := max({200}, x)
+	> sat f({100}:bv[8]) = {200}:bv[8]
+
+# The four-bit number is 5, also after extension. The other 5 takes
+# eight bits from the minimum. Its result therefore cannot be 6.
+minimum_keeps_the_cast_source_apart_from_the_bare_number
+	right F
+	> overflow off
+	> f(x):bv[8] := min({5}, (bv[8]) {5}:bv[4])
+	> sat f({0}) = {6}
+
+# The directive belongs to this specification. h returns the entire
+# nine-bit sum of 200 and 200 even though f follows it.
+directive_inside_a_value_keeps_the_width_of_a_later_sum
+	right T
+	> sat { overflow off. h(x:bv[8]) := f(x). f(a:bv[8]) := a + a. h({200}:bv[8]) = {400}:bv[9] }:tau != 0
+
+# Only f adds. The directive before f gives its sum a carry, and the
+# earlier alias must preserve it through the switch back to wrapping.
+alias_across_directives_uses_the_callees_arithmetic_mode
+	right T
+	> sat { h(x:bv[8]) := f(x). overflow off. f(a:bv[8]) := a + a. overflow on. h({200}:bv[8]) = {400}:bv[9] }:tau != 0
+
+# The value is nonempty because h returns the nine-bit sum 400.
+call_in_a_value_waits_for_the_result_of_a_forward_alias
+	right T
+	> overflow off
+	> sat h(x:bv[8]) := f(x). f(a:bv[8]) := a + a. { h({200}:bv[8]) = {400}:bv[9] }:tau != 0
+
+# Passing the sum through two aliases still yields 400. The low byte
+# alone, 144, makes the equality false and the set empty.
+call_in_a_value_keeps_the_carry_through_two_forward_aliases
+	right F
+	> overflow off
+	> sat k(z:bv[8]) := h(z). h(x:bv[8]) := f(x). f(a:bv[8]) := a + a. { k({200}:bv[8]) = {144}:bv[9] }:tau != 0
+
+# There was no f when h was entered. Its first definition supplies the
+# nine-bit result, so the earlier alias returns 200 + 200 = 400.
+stored_alias_learns_the_result_of_a_later_first_definition
+	right T
+	> overflow off
+	> h(x:bv[8]) := f(x)
+	> f(a:bv[8]) := a + a
+	> sat h({200}:bv[8]) = {400}:bv[9]
+
+# Both aliases must pass on all eight bits of 15 squared. A braced call
+# of the first one cannot use only the four bits of the argument.
+earlier_aliases_pass_the_first_product_width_to_a_value
+	right T
+	> overflow off
+	> k(z:bv[4]) := h(z)
+	> h(x:bv[4]) := f(x)
+	> f(a:bv[4]) := a * a
+	> sat { k({15}:bv[4]) = {225}:bv[8] }:tau != 0
+
+# The alias was typed with a nine-bit result. The replacement square
+# has a sixteen-bit result for the very same eight-bit argument.
+stored_alias_names_the_result_type_that_changed
+	right refused
+	right text definition of h was typed with result bv\[9\] for f, which now returns bv\[16\]
+	right text Define h again
+	> overflow off
+	> f(a:bv[8]) := a + a
+	> h(x) := f(x)
+	> f(a:bv[8]) := a * a
+	> sat h({15}:bv[8]) = {30}:bv[9]
+
 # ---- a function takes the type of its call ----
 
 open_function_takes_the_type_of_its_call

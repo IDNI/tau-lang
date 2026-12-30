@@ -2552,10 +2552,21 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 				{{label::value, truncate_for_message(
 					tau::get(old_head).to_str())}});
 	}
+	// A forward call can first learn that the result has its own width.
+	// Replacing a known result leaves existing callers with their saved
+	// types, so the call check can identify the one to define again.
+	const auto sig = get_rr_sig<node>(t.first());
+	const bool first_width = !sig.offset_arity && idx && idx == rr_defs.size()
+		&& term_typing_state<node>::separate_result(t[0].get_ba_type(),
+			off_head_params<node>(t.first()))
+		&& std::ranges::none_of(rr_defs, [&](const auto& d) {
+			return defines_call(get_rr_sig<node>(tau::get(d.value).first()), sig);
+		});
 	definition_places<node>::put_at(rr_defs, { idx, {} }, std::move(stored));
 	out << "[" << idx + 1 << "] " << shown << "\n";
 	rr_defs[idx].state(true);
-	read_again_for(idx);
+	if (first_width || call_read_as_operation(dict(sig.name), sig.arg_arity))
+		read_again_for(idx);
 }
 
 template <typename... BAs>
@@ -2585,12 +2596,27 @@ requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::read_again_for(size_t defined) {
 	const auto sig = get_rr_sig<node>(tau::get(rr_defs[defined].value).first());
 	const std::string name = dict(sig.name);
-	// a call of any other name was left as a call, which finds the definition
-	if (!call_read_as_operation(name, sig.arg_arity)) return;
+	// The grammar can already have made the call into an operation.
+	// An ordinary forward call instead kept the provisional shared
+	// type. Follow the new result through its callers in dependency order.
+	const bool operation = call_read_as_operation(name, sig.arg_arity);
+	term_typing_state<node> plan;
+	trefs relations;
+	for (const auto& d : rr_defs) relations.push_back(d.session_def()->get());
+	std::set<rr_sig> learned;
+	if (!operation) {
+		learned.insert(sig);
+		plan.computed.insert(sig);
+		plan.mark_results(relations, {});
+	}
 	bool changed = false;
-	for (size_t i = 0; i < rr_defs.size(); ++i) {
+	for (size_t i : plan.reading_order(relations)) {
+		if (i == defined) continue;
 		auto& stored = rr_defs[i];
-		if (i == defined || !stored.calls.contains({ name, sig.arg_arity })) continue;
+		if (operation) {
+			if (!stored.calls.contains({ name, sig.arg_arity })) continue;
+		} else if (!std::ranges::any_of(calls_in<node>(tau::get(relations[i]).second()),
+			[&](const rr_sig& call) { return learned.contains(call); })) continue;
 		if (stored.incompatible_trace()) continue;
 		auto& defs = definitions<node>::instance();
 		tref before_shift = nullptr;
@@ -2599,12 +2625,15 @@ void repl_evaluator<BAs...>::read_again_for(size_t defined) {
 			&& validate_new_definition<node>(defs.get_sym_defs(),
 				tau::get(again.value()).first(),
 				tau::get(again.value()).second()).has_value()) {
+			const auto& head = tau::get(again.value())[0];
+			if (!operation && head.get_ba_type() != tau::get(relations[i])[0].get_ba_type())
+				learned.insert(get_rr_sig<node>(head.get()));
 			stored.value = tau::geth(again.value());
 			stored.typed = before_shift ? tau::geth(
 				without_texts_of_constants<node>(before_shift)) : stored.value;
 			stored.state(false);
 			changed = true;
-		} else out << "[" << i + 1 << "] was typed before " << name
+		} else if (operation) out << "[" << i + 1 << "] was typed before " << name
 			<< " and does not call it: define it again\n";
 	}
 	if (changed) tau::clear_caches();

@@ -40,6 +40,7 @@ template <NodeType node> struct definitions;
 template <NodeType node> tref fuse_constants(tref fm);
 template <NodeType node> bool reads_ltl_guard_stream(tref n);
 template <NodeType node> bool is_semantic_operator(tref n);
+template <NodeType node, bool any_string = false> bool is_unread_tau_constant(tref x);
 
 // A ba_constant whose source text could not be parsed under the type id
 // that inference assigned to it, or an element annotated with a type the
@@ -2121,7 +2122,7 @@ bool stream_occurrence(tref x) {
 
 // An unread source may be a specification until its type says otherwise.
 // The scan for constant names also counts other string leaves.
-template <NodeType node, bool any_string = false>
+template <NodeType node, bool any_string>
 bool is_unread_tau_constant(tref x) {
 	using tau = tree<node>;
 	const auto& t = tau::get(x);
@@ -2543,27 +2544,40 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	auto walk = [&](const type_inference_options& how) -> tref {
 		const overflow_mode_scope overflow_before(arith_overflow_off);
 		const rounding_mode_scope rounding_before(rounding_mode);
-		auto spec_part = [&](tref d) -> tref {
-			if (tau::get(d).is(tau::rounding_directive))
-				rounding_mode = rounding_directive_mode<node>(d);
-			else if (tau::get(d).is(tau::overflow_directive))
-				arith_overflow_off = off_directive_is_off<node>(d);
-			else return part(d, how);
-			return d;
-		};
-		auto parts = [](const tau& block, auto read) -> tref {
-			trefs out;
-			for (tref c : block.children()) {
-				tref typed = read(c);
-				if (!typed) return nullptr;
-				out.push_back(typed);
+		auto parts = [&](const tau& block) -> tref {
+			trefs out = block.get_children();
+			// A directive belongs to the source position. Keep the final
+			// settings for the main formula after the definitions.
+			std::vector<arithmetic_modes> settings;
+			for (tref d : out) {
+				if (tau::get(d).is(tau::rounding_directive))
+					rounding_mode = rounding_directive_mode<node>(d);
+				else if (tau::get(d).is(tau::overflow_directive))
+					arith_overflow_off = off_directive_is_off<node>(d);
+				settings.emplace_back();
+			}
+			term_typing_state<node> plan;
+			plan.params = params;
+			plan.mark_results(out, functions, settings);
+			for (size_t i : plan.reading_order(out)) {
+				const auto& d = tau::get(out[i]);
+				if (d.is(tau::rounding_directive) || d.is(tau::overflow_directive)) continue;
+				const overflow_mode_scope overflow(settings[i].overflow_off);
+				const rounding_mode_scope rounding(settings[i].rounding);
+				out[i] = part(out[i], how);
+				if (!out[i]) return nullptr;
 			}
 			return tau::get(block.value, out);
 		};
-		return parts(t, [&](tref c) {
+		if (t.is(tau::spec_multiline)) return parts(t);
+		trefs out;
+		for (tref c : t.children()) {
 			const auto& block = tau::get(c);
-			return block.is(tau::definitions) ? parts(block, spec_part) : spec_part(c);
-		});
+			tref typed = block.is(tau::definitions) ? parts(block) : part(c, how);
+			if (!typed) return nullptr;
+			out.push_back(typed);
+		}
+		return tau::get(t.value, out);
 	};
 	auto how = options;
 	std::set<rr_sig> local;
@@ -4262,7 +4276,26 @@ struct inference_walk {
 			}
 			child_maps.pop_back();
 		};
-		pre_order<node>(n).visit(on_enter, idni::all, on_leave);
+		auto enter_block = [&](tref x, tref parent) {
+			if (!on_enter(x, parent)) return false;
+			const auto& block = tau::get(x);
+			if (state.priority.empty() || !(block.is(tau::definitions)
+				|| block.is(tau::spec_multiline))) return true;
+			const trefs parts = block.get_children();
+			const auto order = state.reading_order(parts);
+			if (std::ranges::is_sorted(order)) return true;
+			// Keep the parent's replacement map and the original sibling
+			// links. Only the order in which the scopes open changes.
+			auto down = [&](tref c, tref p) { return on_enter(c, p ? p : x); };
+			auto up = [&](tref c, tref p) { on_leave(c, p ? p : x); };
+			for (size_t i : order) {
+				pre_order<node>(parts[i]).visit(down, idni::all, up);
+				if (error) break;
+			}
+			on_leave(x, parent);
+			return false;
+		};
+		pre_order<node>(n).visit(enter_block, idni::all, on_leave);
 		if (error) return nullptr;
 		DBG(assert(child_maps.size() == 1);)
 		const auto& roots = child_maps.front();
