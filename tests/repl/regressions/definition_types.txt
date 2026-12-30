@@ -298,6 +298,21 @@ maximum_in_a_function_types_its_bare_number
 	> f(x:bv[8]) := max({200}, x)
 	> sat f({100}:bv[8]) = {200}:bv[8]
 
+# README, Typed widths. The number has the type of the operand beside it, here of a cast to
+# four bits, whatever the parameter has. The larger of 3 and 9 is 9.
+maximum_types_a_bare_number_beside_a_narrowed_parameter
+	right T
+	> overflow off
+	> f(x:bv[8]) := max((bv[4]) x, {9})
+	> sat f({3}:bv[8]) = {9}:bv[4]
+
+# The four-bit y is no operand of the minimum, so it says nothing of the number beside x.
+minimum_types_a_bare_number_also_with_parameters_of_two_types
+	right T
+	> overflow off
+	> f(x:bv[8], y:bv[4]) := min(x, {100})
+	> sat f({200}:bv[8], {1}:bv[4]) = {100}:bv[8]
+
 # The four-bit number is 5, also after extension. The other 5 takes
 # eight bits from the minimum. Its result therefore cannot be 6.
 minimum_keeps_the_cast_source_apart_from_the_bare_number

@@ -732,8 +732,7 @@ struct term_typer {
 	const std::map<rr_sig, size_t>& fsyms;
 	term_typing_state<node>& st;
 	const bool wrapping = st.wrapping;
-	/// The head when typing a function body, for literal types and cast guards.
-	tref function_head = nullptr;
+	bool function_body = false;
 	/// A speculative read of a summand leaves the resolver untouched.
 	bool read_only = false;
 
@@ -1907,36 +1906,18 @@ struct term_typer {
 				if (is_tau_type<node>(segs[x].type)) return one_type_step(c);
 		const auto& args = itm(c.item).ch;
 		bool changed = false;
-		// A literal in min or max can use the selection's working
-		// type. At the result of a function the common parameter type
-		// can still supply the literal when the result is open. It
-		// never constrains a typed operand or the result itself.
-		if (function_head && c.k == c_max) {
-			// A bare zero needs no bits unless the entire selection
-			// depends on the function for its type.
-			const bool untyped = !segs[r].type && !segs[a].type && !segs[b].type;
-			size_t position = segs[r].type;
-			for (int i : args) {
-				const auto& operand = itm(i);
-				if (operand.kind != i_const && operand.kind != i_top
-					&& !(untyped && operand.kind == i_bottom)) continue;
-				if (resolved(operand.seg) || has_ba_type<node>(operand.inner)) continue;
-				if (!complete_type<node>(position) && r == find(top_seg)) {
-					const auto sig = get_rr_sig<node>(function_head);
-					if (auto ps = find_definition_parameters(st.params, sig))
-						position = unify<node>(*ps, untyped_type_id<node>()).value_or(0);
-					// A conversion can already have widened the other
-					// operand. Keep the two operands in one family.
-					const size_t other = segs[i == args.front() ? b : a].type;
-					if (complete_type<node>(position) && complete_type<node>(other))
-						position = family_of(position) == family_of(other)
-							? common_type(position, other) : other;
-				}
-				if (!complete_type<node>(position)) continue;
-				set_type(operand.seg, position, operand.inner);
-				if (err) return false;
-				changed = true;
-			}
+		// In a function a bare number in min or max has the type of the result,
+		// where that is known, else the type of the operand beside it.
+		if (function_body && c.k == c_max) for (int i : args) {
+			const auto& number = itm(i);
+			if ((number.kind != i_const && number.kind != i_top)
+				|| resolved(number.seg) || has_ba_type<node>(number.inner)) continue;
+			size_t type = segs[r].type;
+			if (!complete_type<node>(type)) type = segs[i == args.front() ? b : a].type;
+			if (!complete_type<node>(type)) continue;
+			set_type(number.seg, type, number.inner);
+			if (err) return false;
+			changed = true;
 		}
 		size_t like = 0;
 		for (size_t x : { r, a, b }) {
@@ -2316,7 +2297,7 @@ struct term_typer {
 			tref op = f.got[0];
 			if (!wrapping && tau::get(it.inner).value.data == cast_written)
 				if (tref guard = pack_cast_guard<node>(op, t); guard) {
-					if (function_head)
+					if (function_body)
 						return wrap(tau::get(node(tau::bf_cast,
 							cast_partial, 1, t), op), t);
 					partial_cast = true;

@@ -4735,6 +4735,11 @@ A type written on the head must agree with the result. To drop high bits
 write a cast around the expression. A function keeps the mode in which
 it was defined when called in another mode.
 
+In a function a bare number in `min` or `max` has the type of the result
+where the head gives one, else the type of the operand beside it:
+`f(x:bv[8]) := min(x, {100})` returns eight bits, and
+`g(x:bv[8]) := max((bv[4]) x, {9})` returns four.
+
 An indexed function must keep its type from step to step. Under
 `overflow off` it still refuses arithmetic other than `min` and `max`.
 Division and remainder in a function need a formula to carry the

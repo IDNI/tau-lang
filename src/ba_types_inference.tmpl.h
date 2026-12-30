@@ -3682,7 +3682,7 @@ struct inference_walk {
 			tref args = nullptr, bool infer = true) {
 		const auto& t = tau::get(where);
 		const bool atom = inference_atom<node>(t.get_type());
-		ty.standalone = !atom && !args && !ty.function_head;
+		ty.standalone = !atom && !args && !ty.function_body;
 		auto [typed, ok] = atom ? ty.type_atom(where)
 			: ty.type_term(args ? t.first() : where, required, infer);
 		if (ty.err) {
@@ -3691,7 +3691,7 @@ struct inference_walk {
 		}
 		if (!ok) { unresolved(ty, where); return nullptr; }
 		// A function's casts stay in its body until the call.
-		if (!args && (ty.wrapping || ty.function_head)) return typed;
+		if (!args && (ty.wrapping || ty.function_body)) return typed;
 		if (tref guards_for = atom ? where : args) {
 			if (ty.guards_out.empty()) return typed;
 			auto& gs = state.guards[tau::trim_right_sibling(guards_for)];
@@ -3753,7 +3753,7 @@ struct inference_walk {
 				tref head = unwrap_to_ref<node>(tau::get(relation).first());
 				DBG(assert(head);)
 				if (head) required = resolver.type_id_of(canonize<node>(head));
-				ty.function_head = head;
+				ty.function_body = true;
 			}
 			tref typed = solve(ty, x, required);
 			return typed ? typed : x;
