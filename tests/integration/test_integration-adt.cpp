@@ -506,11 +506,11 @@ TEST_SUITE("adt integration") {
 		// into a definition. The head annotation `f(x):sbf` is REQUIRED and
 		// is not part of what is pinned here: an UNtyped head applied to any
 		// typed argument fails inference identically without ADTs in the
-		// picture ("f(i[t]:sbf), expected :tau, found :sbf" for a plain
-		// `i:sbf` stream), so it is a definition-typing rule, not a tuple
-		// one. What this case pins is that the member path flattens INSIDE
-		// the ref argument -- the reported symptom was inference failing on
-		// an unflattened `f(i[t]:Point.a)`.
+		// picture ("No type found for f, so it took the default type :tau"
+		// for a plain `i:sbf` stream), so it is a definition-typing rule,
+		// not a tuple one. What this case pins is that the member path
+		// flattens INSIDE the ref argument -- the reported symptom was
+		// inference failing on an unflattened `f(i[t]:Point.a)`.
 		auto lines = run_point_spec("memberdef", "f(x):sbf := x'.\n",
 			"always ((o[t].a = f(i[t].a)) && (o[t].b = i[t].b)).");
 		REQUIRE( lines.size() == 2 );

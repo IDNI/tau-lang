@@ -63,6 +63,42 @@ struct width_error {
 	std::string message;
 };
 
+// An arithmetic operator over a type that declares no arithmetic operations.
+struct no_arith_ops_error {
+	/// The operator.
+	tref element;
+	/// The type of its operands.
+	size_t type;
+};
+
+// An arithmetic operator over a class with no type, whose default type
+// declares no arithmetic operations.
+struct no_type_error {
+	/// The operator, as written.
+	tref element;
+	size_t default_type;
+};
+
+// A call whose type differs from the default type that its untyped
+// definition took.
+struct default_callee_error {
+	/// The call.
+	tref call;
+	size_t default_type;
+	/// The type of the call.
+	size_t found;
+};
+
+// A definition whose head makes it a function and whose body is a formula.
+struct formula_body_error {
+	/// The head of the definition.
+	tref head;
+};
+
+// The errors of the update walk and of its steps.
+using update_result = std::variant<tref, inference_error, parse_error,
+	no_arith_ops_error, no_type_error, formula_body_error>;
+
 // Node kind -> (canonized node -> type id); see get_typeable_type_ids_by_type.
 template<NodeType node>
 using typeables_type_id_map = std::map<size_t, subtree_map<node, size_t>>;
@@ -660,10 +696,10 @@ tref update_ba_symbol(tref n) {
 // Retypes an arithmetic operator (add/sub/..., shifts, nand/nor/xnor) from
 // its children like update_ba_symbol, but only when the first child's
 // type declares arith_ops. Otherwise: returns @p n unchanged when
-// defaults are off (it may still be typed later), an inference_error
+// defaults are off (it may still be typed later), a no_arith_ops_error
 // when they are on.
 template<NodeType node>
-std::variant<tref, inference_error, parse_error> update_arith_symbol(tref n,
+update_result update_arith_symbol(tref n,
 		const type_inference_options& options) {
 	using tau = tree<node>;
 
@@ -674,10 +710,7 @@ std::variant<tref, inference_error, parse_error> update_arith_symbol(tref n,
 	if (pack_type_has_arith_ops<node>(t))
 		return update_ba_symbol<node>(n);
 	else if (!options.use_defaults) return n;
-	// expected = a type declaring arith_ops (report as
-	// untyped-expected slot per the error's rendering order: found first),
-	// found = t.
-	return inference_error{n, untyped_type_id<node>(), t};
+	return no_arith_ops_error{n, t};
 }
 
 // The first use, in @p n, of a Boolean operator (&, |, ', ^, fex, fall) or of a bare
@@ -864,7 +897,7 @@ resolve_scope_type(type_scoped_resolver<node>& resolver, tref n,
 // whose errors it returns); @p n untouched when the snapshot has no entry
 // for it.
 template<NodeType node>
-std::variant<tref, inference_error, parse_error> update_tref(
+update_result update_tref(
 		type_scoped_resolver<node>& resolver, tref n,
 		const subtree_map<node, size_t>& types,
 		const type_inference_options& options) {
@@ -877,7 +910,7 @@ std::variant<tref, inference_error, parse_error> update_tref(
 
 // bf_t/bf_f constants: plain update_tref retyping.
 template<NodeType node>
-inline std::variant<tref, inference_error, parse_error> update_bf_constant(
+inline update_result update_bf_constant(
 		type_scoped_resolver<node>& resolver, tref n,
 		const subtree_map<node, size_t>& types,
 		const type_inference_options& options) {
@@ -886,7 +919,7 @@ inline std::variant<tref, inference_error, parse_error> update_bf_constant(
 
 // Variables: plain update_tref retyping.
 template<NodeType node>
-inline std::variant<tref, inference_error, parse_error> update_variable(
+inline update_result update_variable(
 		type_scoped_resolver<node>& resolver, tref n,
 		const subtree_map<node, size_t>& types,
 		const type_inference_options& options) {
@@ -901,7 +934,7 @@ inline std::variant<tref, inference_error, parse_error> update_variable(
 // untyped: the caller stores the returned tref verbatim, and a null child
 // in the rebuilt tree is dereferenced by any later traversal.
 template<NodeType node>
-std::variant<tref, inference_error, parse_error> update_ba_constant(
+update_result update_ba_constant(
 		type_scoped_resolver<node>& resolver, tref n,
 		const subtree_map<node, size_t>& types,
 		const type_inference_options& options) {
@@ -936,6 +969,42 @@ bool using_default_type(tref n, const subtree_map<node, size_t>& types) {
 	return types.at(canonized) == untyped_type_id<node>();
 }
 
+// True when the class of the operator @p n takes the default type, read
+// from the leaves of @p n in the tree and in the scope snapshot @p types
+// of @p resolver. An untyped entry of another term never decides.
+template<NodeType node>
+bool takes_default_type(type_scoped_resolver<node>& resolver, tref n,
+	const subtree_map<node, size_t>& types)
+{
+	using tau = tree<node>;
+
+	auto stop = is<node>({ tau::offset, tau::bf_cast });
+	auto into = [&stop](tref x) { return !stop(x); };
+	bool typed = false, untyped = false;
+	auto leaf = [&](tref x) {
+		if (!is_typeable<node>(x)) return true;
+		if (has_ba_type<node>(x)
+			&& !is_untyped<node>(get_effective_ba_type<node>(x)))
+				typed = true;
+		else if (tref c = canonize<node>(x); resolver.scoped.contains(c)) {
+			// The walk writes each default type into the resolver, so
+			// the class takes its type from the snapshot, through the
+			// members of the class: the 0 of `x + y = 0` types `x`.
+			auto root = resolver.scoped.root(resolver.scoped.insert(c));
+			for (const auto& [m, type] : types) {
+				if (!resolver.scoped.contains(m) || root
+					!= resolver.scoped.root(resolver.scoped.insert(m)))
+						continue;
+				if (is_untyped<node>(type)) untyped = true;
+				else typed = true;
+			}
+		} else if (using_default_type<node>(x, types)) untyped = true;
+		return false;
+	};
+	pre_order<node>(n).visit_unique(leaf, into, identity);
+	return !typed && untyped;
+}
+
 // Rewraps a fixpoint reference whose fallback makes it a function:
 // retypes its constants, bf_t/bf_f and variables via update(), checks a
 // plain-term fallback's annotated type against the reference's own type
@@ -943,7 +1012,7 @@ bool using_default_type(tref n, const subtree_map<node, size_t>& types) {
 // typed bf > bf_ref, and rebuilds the ref as {sym, ref_args, fallback}.
 // Errors from update() and fallback/reference type conflicts propagate.
 template<NodeType node>
-std::variant<tref, inference_error, parse_error> update_functional_fallback(
+update_result update_functional_fallback(
 		type_scoped_resolver<node>& resolver, tref n,
 		const type_inference_options& options) {
 	using tau = tree<node>;
@@ -993,7 +1062,7 @@ std::variant<tref, inference_error, parse_error> update_functional_fallback(
 // leaves via update(), wraps a ref-shaped fallback in an untyped
 // wff > wff_ref, and rebuilds the ref as {sym, ref_args, fallback}.
 template<NodeType node>
-std::variant<tref, inference_error, parse_error> update_predicate_fallback(
+update_result update_predicate_fallback(
 		type_scoped_resolver<node>& resolver, tref n,
 		const type_inference_options& options) {
 	using tau = tree<node>;
@@ -1017,13 +1086,13 @@ std::variant<tref, inference_error, parse_error> update_predicate_fallback(
 // annotations and any parser-given wff_ref wrapper (see below), wraps
 // ref-shaped sides in the relation's typed bf > bf_ref, records the
 // head signature with that type in @p function_symbols, and rebuilds
-// the rec_relation. Returns a parse_error when the body turns out to be a
-// formula (a wff cannot define a function). A relation whose type is
+// the rec_relation. Returns a formula_body_error when the body turns out
+// to be a formula (a wff cannot define a function). A relation whose type is
 // still untyped is wrapped untyped, as an untyped call is
 // (update_functional_ref), and its signature is not recorded. The type is
 // resolved through any alias first, and a typed relation records its callee.
 template<NodeType node>
-std::variant<tref, inference_error, parse_error> update_functional_rr(
+update_result update_functional_rr(
 		type_scoped_resolver<node>& resolver, tref n, auto& function_symbols,
 		const type_inference_options& options) {
 	using tau = tree<node>;
@@ -1056,17 +1125,9 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 	};
 	head = unwrap_bf_ref(unwrap_wff_ref(head));
 	body = unwrap_bf_ref(unwrap_wff_ref(body));
-	// If the body is a formula and not a term, reject with a proper error:
-	// a null tref returned here used to flow into the caller's transformed
-	// map unchecked and crash the parent rebuild (update_default) on a null
-	// child. The head's type is what classified this relation as functional,
-	// so say exactly that.
-	if (tau::get(body).is(tau::wff))
-		return parse_error{ .element = body, .type_id = 0,
-			.message = "a formula cannot define a function: the head of `"
-				+ truncate_for_message(TAU_TO_STR(head)) + "` carries a "
-				"type, so its body must be a term; remove the head type "
-				"to define a predicate" };
+	// The head's type is what classified this relation as functional, so
+	// the error names the head.
+	if (tau::get(body).is(tau::wff)) return formula_body_error{ head };
 	size_t type = find_ba_type<node>(std::get<tref>(updated));
 	// A function that is only an alias of another (`b() := c()`, or `c()
 	// := 0` called only from such a body) has no type of its own: it takes
@@ -1111,7 +1172,7 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 // variables via update(), then wraps ref-shaped head and body in an
 // untyped wff > wff_ref and rebuilds the rec_relation.
 template<NodeType node>
-std::variant<tref, inference_error, parse_error> update_predicate_rr(
+update_result update_predicate_rr(
 		type_scoped_resolver<node>& resolver, tref n, const type_inference_options& options) {
 	using tau = tree<node>;
 
@@ -1137,7 +1198,7 @@ std::variant<tref, inference_error, parse_error> update_predicate_rr(
 // untyped ref in bf > bf_ref typed with whatever type the updated
 // subtree carries (possibly none -- untyped is allowed here).
 template<NodeType node>
-std::variant<tref, inference_error, parse_error> update_functional_ref(
+update_result update_functional_ref(
 		type_scoped_resolver<node>& resolver, tref n,
 		const type_inference_options& options) {
 	using tau = tree<node>;
@@ -1157,7 +1218,7 @@ std::variant<tref, inference_error, parse_error> update_functional_ref(
 // update(), then wraps it in wff > wff_ref unless @p parent is already
 // a wff_ref providing that wrapper.
 template<NodeType node>
-std::variant<tref, inference_error, parse_error> update_predicate_ref(
+update_result update_predicate_ref(
 		type_scoped_resolver<node>& resolver, tref n, tref parent,
 		const type_inference_options& options) {
 	using tau = tree<node>;
@@ -1383,9 +1444,11 @@ std::variant<tref, parse_error> type_annotated_operands(tref n) {
 // A separate type_environment stack tracks the nearest enclosing atomic
 // formula / rec_relation / ref only to keep the "default typing" log
 // message small. Returns the rewritten root (or @p r unchanged), or the
-// first inference_error / parse_error met.
+// first error met. The outermost operator of a term whose class takes the
+// default type in this walk is a no_type_error when that type has no
+// arithmetic operations.
 template<NodeType node>
-std::variant<tref, inference_error, parse_error> update(
+update_result update(
 		type_scoped_resolver<node>& resolver, tref r,
 		const std::set<size_t>& to_be_updated,
 		const subtree_map<node, size_t>& types,
@@ -1394,8 +1457,12 @@ std::variant<tref, inference_error, parse_error> update(
 
 	subtree_map<node, tref> changes;
 
-	std::optional<std::variant<inference_error, parse_error>> error = std::nullopt;
+	std::optional<std::variant<inference_error, parse_error,
+		no_arith_ops_error, no_type_error, formula_body_error>> error;
 	std::vector type_environment = {r};
+	// The outermost operator of a chain stands for the whole chain, so the
+	// default check searches each term once.
+	tref outermost_op = nullptr;
 
 	// The snapshot without the names @p q binds, when it binds one.
 	auto without_bound_names = [&](tref q)
@@ -1416,8 +1483,7 @@ std::variant<tref, inference_error, parse_error> update(
 
 	// Records the retyped leaf @p updated holds as the replacement of @p n,
 	// or the error it holds.
-	auto take_leaf = [&](tref n,
-			const std::variant<tref, inference_error, parse_error>& updated) {
+	auto take_leaf = [&](tref n, const update_result& updated) {
 		if (take_error(error, updated)) return;
 		tref u = std::get<tref>(updated);
 		if (u != n) changes.insert_or_assign(n, u);
@@ -1434,6 +1500,8 @@ std::variant<tref, inference_error, parse_error> update(
 		// Do not pop the bf environment
 
 		size_t nt = t.get_type();
+		const bool outermost = n == outermost_op;
+		if (outermost) outermost_op = nullptr;
 
 		// return error if present
 		if (error.has_value()) return false;
@@ -1478,6 +1546,13 @@ std::variant<tref, inference_error, parse_error> update(
 			case tau::bf_nor: case tau::bf_min: case tau::bf_max: {
 				// requires a type that declares arith_ops
 				auto nn = update_default<node>(n, changes);
+				if (outermost && options.use_defaults
+					&& !pack_type_has_arith_ops<node>(tau_type_id<node>())
+					&& takes_default_type<node>(resolver, n, types))
+				{
+					error = no_type_error{ n, tau_type_id<node>() };
+					break;
+				}
 				if(!to_be_updated.contains(nt) && !to_be_updated.contains(tau::typeable_symbol)) {
 					if (nn != n) changes.insert_or_assign(n, nn);
 				} else if (options.off_state && nt != tau::bf_nand
@@ -1563,29 +1638,49 @@ std::variant<tref, inference_error, parse_error> update(
 		else if (n_t.is(tau::ref)) type_environment.push_back(n);
 		// A single bf needs no push of its own: the environment is seeded
 		// with {r} and pushes/pops are balanced, so it is never empty.
+		if (!outermost_op && is_non_boolean_term<node>(n)) outermost_op = n;
 		return true;
 	};
 	post_order<node>(r).search(f, update_type_env);
-	if (error) {
-		auto error_value = error.value();
-		if (std::holds_alternative<inference_error>(error_value))
-			return std::get<inference_error>(error_value);
-		if (std::holds_alternative<parse_error>(error_value))
-			return std::get<parse_error>(error_value);
-	}
+	if (error) return std::visit([](auto& e) -> update_result { return e; }, *error);
 	bool root_changed = changes.find(r) != changes.end();
 	return root_changed ? changes[r] : r;
 }
 
 // update() against the snapshot of @p resolver's current scope.
 template<NodeType node>
-std::variant<tref, inference_error, parse_error> update(
+update_result update(
 		type_scoped_resolver<node>& resolver, tref r,
 		std::initializer_list<size_t> types_to_update,
 		const type_inference_options& options) {
 	return update<node>(resolver, r,
 		std::set<size_t>(types_to_update.begin(), types_to_update.end()),
 		resolver.current_types(), options);
+}
+
+// True when the definition of @p sig in @p input has no typed node and
+// calls no typed function: only the default type can have typed it.
+template <NodeType node>
+bool definition_took_default(tref input,
+		const std::tuple<size_t, int_t, int_t>& sig,
+		const std::map<std::tuple<size_t, int_t, int_t>, size_t>& function_symbols)
+{
+	using tau = tree<node>;
+
+	for (tref def : tau::get(input).select_all(is<node, tau::rec_relation>)) {
+		tref head = unwrap_to_ref<node>(tau::get(def).first());
+		if (!head || get_function_signature<node>(head) != sig) continue;
+		if (find_effective_ba_type<node>(def) != 0) return false;
+		for (tref call : tau::get(def).second_tree().select_all(is<node, tau::ref>)) {
+			auto call_sig = get_function_signature<node>(call);
+			if (call_sig == sig) continue;
+			if (auto it = function_symbols.find(call_sig);
+				it != function_symbols.end() && !is_untyped<node>(it->second))
+					return false;
+		}
+		return true;
+	}
+	return false;
 }
 
 // Reconciles a scope's merged type with previously recorded function
@@ -1597,12 +1692,13 @@ std::variant<tref, inference_error, parse_error> update(
 // symbol as functional are skipped). The resulting type, assigned or
 // already concrete, must then unify with every referenced definition's
 // recorded type (TI-1 note below); on success the untyped id is returned --
-// callers only test for inference_error.
+// callers only test for an error. A mismatch with a definition of @p input
+// that took the default type is a default_callee_error.
 template <NodeType node>
-std::variant<size_t, inference_error> type_by_function_symbol(
+std::variant<size_t, inference_error, default_callee_error> type_by_function_symbol(
 		type_scoped_resolver<node>& resolver,
 		std::map<std::tuple<size_t, int_t, int_t>, size_t>& available_function_symbols,
-		size_t type, const auto& type_map) {
+		size_t type, const auto& type_map, tref input) {
 	// If the merged type is untyped, we try to update the type
 	// information by considering previously defined function definitions
 	// contained in available_function_symbols
@@ -1620,8 +1716,7 @@ std::variant<size_t, inference_error> type_by_function_symbol(
 				// referenced definition against it, so the outcome does
 				// not depend on the order of the references.
 				auto res = resolver.assign(func, it->second);
-				if (std::holds_alternative<inference_error>(res))
-					return res;
+				if (auto e = std::get_if<inference_error>(&res)) return *e;
 				type = std::get<size_t>(res);
 				assigned = true;
 				break;
@@ -1643,64 +1738,67 @@ std::variant<size_t, inference_error> type_by_function_symbol(
 			|| is_untyped<node>(it->second)) continue;
 		auto unified = unify<node>(type, it->second);
 		if (unified.has_value()) continue;
+		if (it->second == tau_type_id<node>() && definition_took_default<node>(
+				input, it->first, available_function_symbols))
+			return default_callee_error{ func, it->second, type };
 		return inference_error{ func, it->second, type,
 			std::move(unified).report() };
 	}
 	return untyped_type_id<node>();
 }
 
-// Reports @p error into @p diagnostics when given, at ERROR level otherwise:
-// parse_error as an unparsable constant (or an annotation naming a type the
-// pack does not own), with the BA parser's own report; scope_error as an
-// improperly closed scope, incomplete_type_error as a family with no
-// parameter, inference_error as an expected/found mismatch that also names
-// the element that gave the expected type, when one did.
+// Every error of the inference.
 template <NodeType node>
-void inference_error_message(
-		const std::variant<inference_error, parse_error, incomplete_type_error,
-		typename type_scoped_resolver<node>::scope_error, width_error>& error,
+using inference_failure = std::variant<inference_error, parse_error,
+	incomplete_type_error, typename type_scoped_resolver<node>::scope_error,
+	width_error, no_arith_ops_error, no_type_error, default_callee_error,
+	formula_body_error>;
+
+// Reports @p error into @p diagnostics when given and at ERROR level
+// otherwise, one message per error kind, with the reports of the type
+// names that the message uses. An inference_error also names the element
+// that gave the expected type, when one did.
+template <NodeType node>
+void inference_error_message(const inference_failure<node>& error,
 		report* diagnostics = nullptr) {
 	using tau = tree<node>;
 	using scope_error = typename type_scoped_resolver<node>::scope_error;
 
-	// The name of a type id, or INVALID with the report of name() kept.
-	auto type_name_of = [&](size_t type_id) -> std::string {
+	std::vector<report> name_reports;
+	auto name_of = [&name_reports](size_t type_id) {
 		auto nm = ba_types<node>::name(type_id);
-		if (nm.has_value()) return nm.value();
-		if (diagnostics) diagnostics->append(nm.report());
-		else LOG_ERROR << nm.report();
-		return "INVALID";
+		std::string name = nm.has_value() ? nm.value() : std::string("INVALID");
+		if (nm.has_error()) name_reports.push_back(std::move(nm).report());
+		return name;
 	};
-	auto element_of = [](tref element) {
-		return truncate_for_message(TAU_TO_STR(element));
-	};
-	auto emit = [&](code c, const std::string& msg) {
-		if (diagnostics) diagnostics->error(c, msg);
-		else LOG_ERROR << msg << "\n";
-	};
-
-	if (auto we = std::get_if<width_error>(&error)) {
-		emit(code::type_error, we->message);
-	} else if (std::holds_alternative<parse_error>(error)
-		&& !std::get<parse_error>(error).message.empty())
+	code c = code::type_error;
+	std::string msg;
+	std::optional<std::string> value;
+	std::shared_ptr<report> detail;
+	// a second error, after the detail
+	std::optional<std::string> also;
+	if (auto e = std::get_if<width_error>(&error)) {
+		msg = e->message;
+	} else if (auto e = std::get_if<parse_error>(&error);
+		e && !e->message.empty())
 	{
-		emit(code::type_error, std::get<parse_error>(error).message);
-	} else if (std::holds_alternative<parse_error>(error)) {
-		auto parse_err = std::get<parse_error>(error);
+		msg = e->message;
+	} else if (e) {
+		c = code::parse_error;
 		// The element is still untyped here, which its printed suffix says
 		// and the written type does not.
-		std::string element = TAU_TO_STR(parse_err.element);
+		std::string element = TAU_TO_STR(e->element);
 		if (const std::string_view sfx = ":untyped"; element.size() > sfx.size()
 			&& element.ends_with(sfx))
 			element.resize(element.size() - sfx.size());
-		auto nm = ba_types<node>::name(parse_err.type_id);
-		if (!nm.has_value() && diagnostics) diagnostics->append(nm.report());
+		auto nm = ba_types<node>::name(e->type_id);
 		std::string type_name = nm.has_value() ? nm.value() : std::string();
+		if (nm.has_error()) name_reports.push_back(std::move(nm).report());
 		if (!type_name.empty() && type_name.front() == ':')
 			type_name.erase(0, 1);
 		// an unknown name is most often a type of the user's own that
 		// is declared after its use, or in the same command
-		const std::string msg = parse_err.unknown_type
+		msg = e->unknown_type
 			? element + ": the type " + type_name + " is not one of "
 				+ std::string(node::ba::types_joined())
 				+ ", and no type declaration names it: declare it "
@@ -1738,46 +1836,50 @@ void inference_error_message(
 			}
 			return false;
 		};
-		const bool nested_semantic = type_name == "tau"
-			&& holds_nested_semantic(element);
-		if (diagnostics) {
-			diagnostics->error(code::parse_error, msg);
-			if (parse_err.detail) diagnostics->append(*parse_err.detail);
-			if (nested_semantic) diagnostics->error(code::parse_error,
-				"the semantic operators -, &&& and ||| are allowed only "
+		if (type_name == "tau" && holds_nested_semantic(element))
+			also = "the semantic operators -, &&& and ||| are allowed only "
 				"at the top level of a specification, not inside a "
-				"constant");
-		} else {
-			LOG_ERROR << msg << "\n";
-			if (parse_err.detail && parse_err.detail->has_error())
-				LOG_ERROR << *parse_err.detail;
-		}
-	} else if (std::holds_alternative<scope_error>(error)) {
-		auto scope_err = std::get<scope_error>(error);
-		emit(code::type_error, "Improper closed scope in "
-			+ element_of(scope_err.element) + ".");
-	} else if (std::holds_alternative<incomplete_type_error>(error)) {
-		auto incomplete_err = std::get<incomplete_type_error>(error);
+				"constant";
+		detail = e->detail;
+	} else if (auto e = std::get_if<scope_error>(&error)) {
+		msg = "Improper closed scope in "
+			+ truncate_for_message(TAU_TO_STR(e->element)) + ".";
+	} else if (auto e = std::get_if<incomplete_type_error>(&error)) {
 		// a parameter the family does not take reads as none: say which
-		auto type_tree = ba_types<node>::type_tree(incomplete_err.type_id);
-		if (!type_tree.has_value() && diagnostics)
-			diagnostics->append(type_tree.report());
+		auto type_tree = ba_types<node>::type_tree(e->type_id);
 		const bool has_param = type_tree.has_value() && type_tree.value()
 			&& tau::get(type_tree.value()).find_top(is<node, tau::subtype>);
-		emit(code::type_error, "Incomplete type "
-			+ type_name_of(incomplete_err.type_id)
-			+ " in " + element_of(incomplete_err.element)
-			+ (has_param ? ". The parameter is not one the type takes."
-				: ". The type needs a parameter."));
+		if (type_tree.has_error())
+			name_reports.push_back(std::move(type_tree).report());
+		msg = "Incomplete type " + name_of(e->type_id) + " in "
+			+ truncate_for_message(TAU_TO_STR(e->element)) + (has_param
+				? ". The parameter is not one the type takes."
+				: ". The type needs a parameter.");
+	} else if (auto e = std::get_if<no_arith_ops_error>(&error)) {
+		msg = "The type " + name_of(e->type) + " has no arithmetic operations";
+		value = truncate_for_message(TAU_TO_STR(e->element));
+	} else if (auto e = std::get_if<no_type_error>(&error)) {
+		msg = "No type found for " + truncate_for_message(TAU_TO_STR(e->element))
+			+ ", so it takes the default type. The type "
+			+ name_of(e->default_type) + " has no arithmetic operations";
+	} else if (auto e = std::get_if<default_callee_error>(&error)) {
+		msg = "No type found for "
+			+ truncate_for_message(TAU_TO_STR(tau::get(e->call).first()))
+			+ ", so it took the default type " + name_of(e->default_type)
+			+ ". The call " + truncate_for_message(TAU_TO_STR(e->call))
+			+ " has the type " + name_of(e->found);
+	} else if (auto e = std::get_if<formula_body_error>(&error)) {
+		msg = "a formula cannot define a function: the head of `"
+			+ truncate_for_message(TAU_TO_STR(e->head)) + "` carries a "
+			"type, so its body must be a term; remove the head type "
+			"to define a predicate";
 	} else {
-		DBG(assert(std::holds_alternative<inference_error>(error));)
-		auto inference_err = std::get<inference_error>(error);
-		const std::string expected = type_name_of(inference_err.expected);
-		const std::string found = type_name_of(inference_err.found);
+		auto& mismatch = std::get<inference_error>(error);
+		const std::string expected = name_of(mismatch.expected);
 		// the element that gave the expected type, when one did
-		const std::string source = inference_err.other
-			? " (" + element_of(inference_err.other) + " has "
-				+ expected + ")"
+		const std::string source = mismatch.other
+			? " (" + truncate_for_message(TAU_TO_STR(mismatch.other))
+				+ " has " + expected + ")"
 			: std::string();
 		// a formula and a set of programs: say how to make the formula
 		// a set (program_set_type.h)
@@ -1785,16 +1887,26 @@ void inference_error_message(
 			return is_tau_type<node>(a) && is_program_set_type<node>(b);
 		};
 		const bool formula_and_set =
-			is_pair(inference_err.expected, inference_err.found)
-			|| is_pair(inference_err.found, inference_err.expected);
-		emit(code::type_error, "Incompatible type information in "
-			+ element_of(inference_err.element)
-			+ ", expected " + expected + ", found " + found + source
-			+ (formula_and_set ? ". " + std::string(messages::
-				formula_and_program_set_do_not_combine) : ""));
-		if (diagnostics) diagnostics->append(std::move(inference_err.detail));
-		else if (inference_err.detail.has_error())
-			LOG_ERROR << inference_err.detail;
+			is_pair(mismatch.expected, mismatch.found)
+			|| is_pair(mismatch.found, mismatch.expected);
+		msg = "Incompatible type information in "
+			+ truncate_for_message(TAU_TO_STR(mismatch.element))
+			+ ", expected " + expected + ", found " + name_of(mismatch.found)
+			+ source + (formula_and_set ? ". " + std::string(messages::
+				formula_and_program_set_do_not_combine) : "");
+		detail = std::make_shared<report>(mismatch.detail);
+	}
+	if (diagnostics) {
+		if (value) diagnostics->error(c, msg, {{label::value, *value}});
+		else diagnostics->error(c, msg);
+		if (detail) diagnostics->append(*detail);
+		if (also) diagnostics->error(code::parse_error, *also);
+		for (const auto& r : name_reports) diagnostics->append(r);
+	} else {
+		if (value) LOG_ERROR << msg << ", in " << *value << ".\n";
+		else LOG_ERROR << msg << "\n";
+		if (detail && detail->has_error()) LOG_ERROR << *detail;
+		for (const auto& r : name_reports) LOG_ERROR << r;
 	}
 }
 
@@ -1815,12 +1927,14 @@ std::variant<typeables_type_id_map<node>, inference_error> get_scope_typeables(t
 // @p header_type, then one scope holding every typeable of @p n under that
 // type, merged and typed by the definitions of the functions it calls. A
 // call whose signature is @p own_signature, the definition's own head,
-// does not take part in that last step. The caller closes the scope.
+// does not take part in that last step. @p input is the whole tree of the
+// inference. The caller closes the scope.
 template <NodeType node>
-std::optional<inference_error> open_function_scope(
+std::optional<inference_failure<node>> open_function_scope(
 		type_scoped_resolver<node>& resolver, tref n,
 		const typeables_type_id_map<node>& arguments_map, size_t header_type,
 		std::map<std::tuple<size_t, int_t, int_t>, size_t>& available_function_symbols,
+		tref input,
 		std::optional<std::tuple<size_t, int_t, int_t>> own_signature = std::nullopt) {
 	using tau = tree<node>;
 
@@ -1844,10 +1958,10 @@ std::optional<inference_error> open_function_scope(
 			return get_function_signature<node>(el.first) == *own_signature;
 		});
 	// Take type definition due to function symbols into account
-	if (auto typed = type_by_function_symbol(resolver, available_function_symbols,
-			std::get<size_t>(merged_type), rec_type_ids_map[tau::ref]);
-			std::holds_alternative<inference_error>(typed))
-		return std::get<inference_error>(typed);
+	auto typed = type_by_function_symbol(resolver, available_function_symbols,
+		std::get<size_t>(merged_type), rec_type_ids_map[tau::ref], input);
+	if (auto e = std::get_if<inference_error>(&typed)) return *e;
+	if (auto e = std::get_if<default_callee_error>(&typed)) return *e;
 	return std::nullopt;
 }
 
@@ -2954,6 +3068,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				x.element = restored(x.element);
 			if constexpr (requires { x.other; })
 				x.other = restored(x.other);
+			if constexpr (requires { x.call; })
+				x.call = restored(x.call);
+			if constexpr (requires { x.head; })
+				x.head = restored(x.head);
 		}, e);
 		inference_error_message<node>(e, options.diagnostics);
 	};
@@ -3022,8 +3140,9 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	};
 
 	subtree_map<node, tref> transformed;
-	std::optional<std::variant<inference_error, parse_error,
-		incomplete_type_error, scope_error, width_error>> error = std::nullopt;
+	std::optional<inference_failure<node>> error = std::nullopt;
+	// The lambdas below name their node n too.
+	const tref input = n;
 	// a stream declared here with the type of the sets of programs
 	tref set_stream_declared = nullptr;
 	// Under `overflow off` its width rule types the operand of a cast
@@ -3193,8 +3312,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	};
 	// A call with a fallback under `overflow off`: its type is the
 	// function's, and the fallback must have it.
-	auto off_update_functional_fallback = [&](tref new_n)
-		-> std::variant<tref, inference_error, parse_error>
+	auto off_update_functional_fallback = [&](tref new_n) -> update_result
 	{
 		auto updated = update<node>(resolver, new_n, { tau::ba_constant,
 			tau::bf_t, tau::bf_f, tau::variable }, options);
@@ -3227,8 +3345,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	};
 	// A call standing on its own under `overflow off`: its type is the
 	// function's, never one of its arguments'.
-	auto off_update_functional_ref = [&](tref new_n)
-		-> std::variant<tref, inference_error, parse_error>
+	auto off_update_functional_ref = [&](tref new_n) -> update_result
 	{
 		auto updated = update<node>(resolver, new_n, { tau::ba_constant,
 			tau::bf_t, tau::bf_f, tau::variable }, options);
@@ -3360,7 +3477,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						"and body share one scope: " << LOG_FM(t[0].get());
 					take_error(error, open_function_scope<node>(resolver, n,
 						arguments_map, header_type, available_function_symbols,
-						get_function_signature<node>(t.first())));
+						input, get_function_signature<node>(t.first())));
 					break;
 				}
 				// Otherwise, we have a predicate relation. We create a new scope
@@ -3473,7 +3590,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				if (take_error(error, merged_type)) break;
 				// Take type definition due to function symbols into account
 				take_error(error, type_by_function_symbol(resolver, available_function_symbols,
-						std::get<size_t>(merged_type), typeables_map[tau::ref]));
+						std::get<size_t>(merged_type), typeables_map[tau::ref], input));
 				break;
 			}
 			case tau::ref: {
@@ -3557,7 +3674,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 						LOG_DEBUG << "Functional call with fallback, typed "
 							"as a function definition: " << LOG_FM(n);
 						take_error(error, open_function_scope<node>(resolver, n,
-							arguments_map, header_type, available_function_symbols));
+							arguments_map, header_type, available_function_symbols,
+							input));
 						break;
 					}
 					// Otherwise, we have a predicate relation. We create a new scope
@@ -3576,7 +3694,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 					if (take_error(error, merged_type)) break;
 					// Take type definition due to function symbols into account
 					take_error(error, type_by_function_symbol(resolver, available_function_symbols,
-							std::get<size_t>(merged_type), arguments_map[tau::ref]));
+							std::get<size_t>(merged_type), arguments_map[tau::ref], input));
 					break;
 				}
 				// Anyway, we continue the traversal so that we can treat
@@ -3670,7 +3788,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 				}
 				// Take type definition due to function symbols into account
 				take_error(error, type_by_function_symbol(resolver, available_function_symbols,
-						std::get<size_t>(merged_type), typeables_map[tau::ref]));
+						std::get<size_t>(merged_type), typeables_map[tau::ref], input));
 				break;
 			}
 			default:
@@ -3699,8 +3817,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		// Records the tref @p updated holds as the replacement of @p m when
 		// it differs from @p m; false, with `error` set, when it holds an
 		// error.
-		auto take_update = [&](tref m,
-				const std::variant<tref, inference_error, parse_error>& updated) {
+		auto take_update = [&](tref m, const update_result& updated) {
 			if (take_error(error, updated)) return false;
 			if (tref u = std::get<tref>(updated); u != m)
 				transformed.insert_or_assign(m, u);
@@ -4090,31 +4207,35 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 								continue;
 							}
 							// Only a leaf whose own annotation needs a param
-							// (`x:bv`, `{ 5 }:bv`) may borrow it; an
-							// unannotated leaf stays an error below.
-							if (cast_type && !is_untyped<node>(cast_type)
+							// (`x:bv`, `{ 5 }:bv`) may borrow one: the type its
+							// other leaves agree on, else the cast's own type.
+							// An unannotated leaf stays an error below.
+							const size_t borrowed = operand_type ? operand_type
+								: cast_type && !is_untyped<node>(cast_type)
 									&& !type_needs_param<node>(cast_type)
-									&& type_needs_param<node>(get_effective_ba_type<node>(x))) {
+								? cast_type : 0;
+							if (borrowed && type_needs_param<node>(
+									get_effective_ba_type<node>(x))) {
 								if (tau::get(x).is(tau::variable)) {
 									retyped.insert_or_assign(x,
-										update_tref<node>(x, cast_type));
+										update_tref<node>(x, borrowed));
 									continue;
 								}
 								if (tau::get(x).is(tau::ba_constant)) {
 									tref typed = x;
 									if (tau::get(typed).data() == 0) {
 										auto parsed = tau::get_ba_constant_from_source(
-											tau::get(typed).first_tree().get_string_id(), cast_type);
+											tau::get(typed).first_tree().get_string_id(), borrowed);
 										if (!parsed.has_value() || parsed.value() == nullptr) {
 											error = parse_error{ canonize<node>(x),
-												cast_type, parse_detail(std::move(parsed)) };
+												borrowed, parse_detail(std::move(parsed)) };
 											break;
 										}
 										typed = parsed.value();
 									}
 									if (typed) {
 										retyped.insert_or_assign(x,
-											update_tref<node>(typed, cast_type));
+											update_tref<node>(typed, borrowed));
 										continue;
 									}
 								}
@@ -4366,39 +4487,16 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 	if (new_n == nullptr) return
 		std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	auto updated = update<node>(resolver, new_n, { tau::typeable_symbol, tau::bf_ref }, options);
-	// a message names the variables as written
-	std::visit([&](auto& e) {
-		if constexpr (!std::is_same_v<std::decay_t<decltype(e)>, tref>)
-			e.element = restored(e.element);
-	}, updated);
-
-	if (!std::holds_alternative<tref>(updated)) {
-		// Of the kinds updated here, only an arithmetic operator fails:
-		// update_arith_symbol, on a type that declares no arith_ops.
-		if (auto err = std::get_if<inference_error>(&updated);
+	if (take_error(error, updated)) {
+		// an arithmetic operator nothing typed under `overflow off`
+		if (auto err = std::get_if<inference_error>(&error.value());
 			err && options.off_state && is_untyped<node>(err->found))
-		{
-			// an arithmetic operator nothing typed under `overflow off`
-			const std::string msg = "the width of `"
-				+ off_str<node>(err->element) + "` is not determined: "
-				"write the types of its operands (overflow off)";
-			if (options.diagnostics)
-				options.diagnostics->error(code::type_error, msg);
-			else LOG_ERROR << msg << "\n";
-		} else if (auto err = std::get_if<inference_error>(&updated)) {
-			auto found_nm = ba_types<node>::name(err->found);
-			if (!found_nm.has_value() && options.diagnostics)
-				options.diagnostics->append(found_nm.report());
-			const std::string msg = "The type "
-				+ (found_nm.has_value() ? found_nm.value() : std::string("INVALID"))
-				+ " has no arithmetic operations";
-			if (options.diagnostics)
-				options.diagnostics->error(code::type_error, msg,
-					{{label::value, truncate_for_message(
-						TAU_TO_STR(err->element))}});
-			else LOG_ERROR << msg << ", in " << tau::get(err->element) << ".\n";
-		} else inference_error_message<node>(std::get<parse_error>(updated),
-			options.diagnostics);
+				error = width_error{ "the width of `"
+					+ off_str<node>(restored(err->element))
+					+ "` is not determined: write the types of its "
+					"operands (overflow off)" };
+		// a message names the variables as written
+		report(error.value());
 		return
 			std::pair<tref, subtree_map<node, size_t>>{ nullptr, subtree_map<node, size_t>{} };
 	}
@@ -4456,7 +4554,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 
 	return std::pair<tref, subtree_map<node, size_t>>{ new_n, std::move(n_global_scope) };
 }
-
 
 } // namespace idni::tau_lang
 

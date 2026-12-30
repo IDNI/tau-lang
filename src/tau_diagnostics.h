@@ -154,6 +154,9 @@ struct messages {
 		  "guard) has no sound LTL encoding here";
 	static constexpr sv invalid_ba_type_id
 		= "the Boolean-algebra type id is invalid";
+	static constexpr sv unresolved_reference
+		= "unresolved function or predicate symbol: no definition "
+		  "applies to it";
 	static constexpr sv ba_option_without_type_prefix
 		= "The option of the algebra does not carry its type prefix";
 	static constexpr sv env_variable_of_no_option

@@ -1298,8 +1298,8 @@ result<tref> refuse_unresolved_calls(tref fm, const rewriter::rules& rules) {
 	using tau = tree<node>;
 	result<tref> r;
 	auto refuse = [&r](tref ref) {
-		return r.with_error(code::not_found, "unresolved function or "
-			"predicate symbol: no definition applies to it",
+		return r.with_error(code::not_found,
+			messages::unresolved_reference,
 			{{ label::value, truncate_for_message(TAU_TO_STR(ref)) }});
 	};
 	tref first = fm ? tau::get(fm).find_top(is<node, tau::ref>) : nullptr;

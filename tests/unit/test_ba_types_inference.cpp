@@ -131,7 +131,7 @@ TEST_SUITE("is_untyped_tref") {
 		// After inference, variable has ba_type stamped, no typed child
 		tref parsed = parse_no_infer("x:bool = 1");
 		CHECK( parsed != nullptr );
-		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		auto [inferred, _] = infer_types(parsed);
 		CHECK( inferred != nullptr );
 		tref var = find_first<tau::variable>(inferred);
 		CHECK( var != nullptr );
@@ -169,7 +169,7 @@ TEST_SUITE("get_effective_ba_type") {
 		// After inference, ba_type is stamped
 		tref parsed = parse_no_infer("x:tau = 1");
 		CHECK( parsed != nullptr );
-		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		auto [inferred, _] = infer_types(parsed);
 		CHECK( inferred != nullptr );
 		tref var = find_first<tau::variable>(inferred);
 		CHECK( var != nullptr );
@@ -191,7 +191,7 @@ TEST_SUITE("typed child stripping after inference") {
 	TEST_CASE("variable typed child is stripped after inference") {
 		tref parsed = parse_no_infer("x:bool = y");
 		CHECK( parsed != nullptr );
-		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		auto [inferred, _] = infer_types(parsed);
 		CHECK( inferred != nullptr );
 		// No variable should have a typed structural child after inference
 		auto vars = tau::get(inferred).select_all_until(
@@ -206,7 +206,7 @@ TEST_SUITE("typed child stripping after inference") {
 		// 1:bool = x -- the 1:bool should have its typed child stripped
 		tref parsed = parse_no_infer("1:bool = x");
 		CHECK( parsed != nullptr );
-		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		auto [inferred, _] = infer_types(parsed);
 		CHECK( inferred != nullptr );
 		tref bft = find_first<tau::bf_t>(inferred);
 		CHECK( bft != nullptr );
@@ -277,7 +277,7 @@ TEST_SUITE("untype of a ba_constant") {
 	TEST_CASE("a typed variable is still untyped") {
 		tref parsed = parse_bf_no_infer("x:sbf");
 		REQUIRE( parsed != nullptr );
-		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		auto [inferred, _] = infer_types(parsed);
 		REQUIRE( inferred != nullptr );
 		tref v = find_first<tau::variable>(inferred);
 		REQUIRE( v != nullptr );
