@@ -5568,9 +5568,10 @@ unplayed_steps<node> interpreter<node>::steps_before_(
 // history and lie outside it for another? A complement swaps the
 // signs of its literal. Change the assignment only after all such
 // swaps so every quotation in a reading sees the same old value.
+// If not, all readings are one set, and @p empty says whether it holds no program.
 template <NodeType node>
 static result<bool> changes_membership(unplayed_steps<node>& ask,
-	const program_set_expr<node>& whole)
+	const program_set_expr<node>& whole, bool& empty)
 {
 	using set = program_set_expr<node>;
 	result<bool> r;
@@ -5588,7 +5589,11 @@ static result<bool> changes_membership(unplayed_steps<node>& ask,
 				rewriter::replace<node>(f, ask.other_values)); }));
 	}
 	TAU_TRY(const bool changes, api<node>::program_set_realizable(
-		set::intersection(std::move(both.pos), std::move(both.neg))));
+		set::intersection(both.pos, std::move(both.neg))));
+	if (!changes) {
+		const auto some = api<node>::program_set_realizable(both.pos);
+		empty = some.has_value() && !some.value();
+	}
 	return r.with_value(changes);
 }
 
@@ -6035,14 +6040,14 @@ static tref without_fixed_steps_before_run(tref update, const int_t start) {
 /** @internal @copydoc interpreter::hangs_on_unplayed_ @endinternal */
 template <NodeType node>
 std::optional<typename unplayed_steps<node>::open_read>
-	interpreter<node>::hangs_on_unplayed_(tref text, tref* decided) const
+	interpreter<node>::hangs_on_unplayed_(tref text, tref* decided, bool settled) const
 {
 	auto ask = steps_before_();
 	tref reading;
 	const auto open = ask.missing(text, &reading);
 	// A clock or a played value can cover a relative read. Fixed
 	// reads and reads in the run's past need the whole question.
-	const bool covered = open.empty() || (!ask.dropped
+	const bool covered = settled || open.empty() || (!ask.dropped
 		&& std::ranges::none_of(open, [](const auto& x) {
 			return x.in_past || is_io_initial<node>(x.read); })
 		&& !first_open_read_(run_clock_as_own<node>(text, time_point),
@@ -7362,6 +7367,8 @@ result<typename interpreter<node>::update_plan>
 		last_update.reason = update_refusal::free_variable;
 		return r;
 	}
+	// A set is asked whole, before its sides are chosen (changes_membership).
+	const bool covered = pending_.covered && pending_.update->get() == update;
 	TAU_TRY(const tref typed, as_typed_(update));
 	// The run supplies missing types. An explicit type must agree with it.
 	TAU_TRY(update, typed_in_the_run_(update));
@@ -7370,7 +7377,7 @@ result<typename interpreter<node>::update_plan>
 	const tref asked = holds_past_operator<node>(text)
 		? unplayed_steps<node>::at_first_step(text, time_point) : text;
 	tref decided = nullptr;
-	if (const auto on = hangs_on_unplayed_(asked, &decided)) {
+	if (const auto on = hangs_on_unplayed_(asked, &decided, covered)) {
 		refuse_unplayed_(r.report(), asked, *on);
 		return r;
 	}
@@ -12684,10 +12691,16 @@ result<tref> interpreter<node>::update_specification(tref value) {
 				return true;
 			});
 		if (at) {
-			TAU_TRY(bool changes, changes_membership(ask, whole));
+			bool empty = false;
+			TAU_TRY(const bool changes, changes_membership(ask, whole, empty));
 			if (changes) {
 				refuse_unplayed_(r.report(), at, open);
 				last_update = update_result::refused(spec_revision(), update_refusal::history);
+				return r.with_value(nullptr);
+			}
+			if (empty) {
+				last_update = update_result::refused(spec_revision(),
+					update_refusal::unrealizable);
 				return r.with_value(nullptr);
 			}
 			covered = true;
@@ -12733,6 +12746,7 @@ result<tref> interpreter<node>::update_specification(tref value) {
 		}
 	}
 	if (is_update_value_zero<node>(value, this)) return r.with_value(nullptr);
+	pending_.covered = covered;
 	// A meet of specifications, as `u[t] = i1[t] & i2[t]` makes of what two
 	// say, is one, with nothing to compile.
 	if (tref meet = meet_of_literals<node>(nnf_program_set<node>(expr))) {
@@ -13244,9 +13258,12 @@ void warn_if_update_dropped(interpreter<node>& i,
 	if (size_t t = i.ctx.type_of(update_stream);
 		t == 0 || t != get_ba_type_id<node>(tau_type<node>()))
 		return;
-	// u is 0 by the zero test of its value, kept as written
+	// u is 0 by the zero test of its value, kept as written, where reading it as an
+	// update did not already tell
+	const auto told = i.last_update.reason;
 	if (auto it = output.find(update_stream); it != output.end()
-		&& !is_update_value_zero<node>(it->second))
+		&& told != update_refusal::unrealizable
+		&& (told == update_refusal::history || !is_update_value_zero<node>(it->second)))
 		return; // the update fired; nothing was dropped
 	std::set<std::string> rule_inputs;
 	for (const auto& [var, val] : i.memory) {
@@ -13461,6 +13478,7 @@ void interpreter<node>::update_after_step(const assignment<node>& output,
 	constexpr bool prompt = std::is_null_pointer_v<decltype(explain)>;
 	limits_state::clock::time_point began;
 	if constexpr (!prompt) began = limits_state::clock::now();
+	if constexpr (prompt) last_update = update_result::nothing(spec_revision());
 	auto read = prompt ? read_update_stream<node>(*this, output, &began)
 		: get_update<node>(*this, output);
 	auto refuse = [&](report&& why) {

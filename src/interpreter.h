@@ -631,6 +631,8 @@ struct run_revision {
 	struct pending_compilation {
 		htref update, term;
 		std::vector<std::string> hidden;
+		/// Whether its reads of steps nobody played change no membership.
+		bool covered = false;
 		/// The set as it was given, where the update has the programs of it that fit
 		/// every value of an input that its step did not read.
 		std::shared_ptr<const program_set_expr<node>> over_unread;
@@ -1615,9 +1617,10 @@ private:
 
 	/// The missing comparison or discarded value on which the whole
 	/// update hangs. Return its checked reading in @p decided when it
-	/// needs to be put into the text before normalization.
+	/// needs to be put into the text before normalization. With @p settled no missing
+	/// comparison matters, as the set that @p text was compiled from was asked.
 	std::optional<typename unplayed_steps<node>::open_read> hangs_on_unplayed_(
-		tref text, tref* decided = nullptr) const;
+		tref text, tref* decided = nullptr, bool settled = false) const;
 
 	/// @brief The update @p update as it was typed (keep_update_text), with its calls
 	/// written out and its stars decided; nullptr where there is no such text. The
