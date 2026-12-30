@@ -1,0 +1,46 @@
+# Two steps far apart beside a statement that does not look back. The output can be 0 at a step
+# and 1 a hundred million steps later, so the event has a program, and the other side of the
+# equivalence decides nothing or can be met as well. No answer may walk through the steps between.
+
+# Fewer programs meet the second set, so the comparison is false, and the event may be left out.
+far_event_exactly_where_a_false_order_of_two_sets_holds
+	right T
+	> sat (sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) <-> ({always o3[t]:bv[1] = 1}:tau <= {always (o3[t]:bv[1] = 1 && o2[t]:bv[1] = 1)}:tau)
+
+# The same comparison the other way round is true, and the event is asked for.
+far_event_exactly_where_a_true_order_of_two_sets_holds
+	right T
+	> realizable (sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) <-> ({always (o3[t]:bv[1] = 1 && o2[t]:bv[1] = 1)}:tau <= {always o3[t]:bv[1] = 1}:tau)
+
+# The order of two sets is this equation. It is false here.
+far_event_beside_a_false_equation_of_two_sets
+	right F
+	> sat (sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) && ({always o3[t]:bv[1] = 1}:tau & {always (o3[t]:bv[1] = 1 && o2[t]:bv[1] = 1)}:tau' = 0)
+
+far_event_exactly_where_two_sets_have_nothing_in_common
+	right T
+	> sat (sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) <-> ({always o3[t]:bv[1] = 1}:tau & {always (o3[t]:bv[1] = 1 && o2[t]:bv[1] = 1)}:tau = 0)
+
+# {a} is not below {a & b}, whatever the letters are.
+far_event_exactly_where_a_value_lies_below_a_smaller_one
+	right T
+	> sat (sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) <-> ({a}:sbf <= {a & b}:sbf)
+
+# An output of its own at step 0 can be 1 with the event, or 0 without it.
+far_event_exactly_where_an_output_is_1_at_the_first_step
+	right T
+	> sat (sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) <-> o7[0]:bv[1] = 1
+
+far_event_exactly_where_an_output_lies_below_a_value_at_the_first_step
+	right T
+	> realizable (sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) <-> (o7[0]:sbf <= {a}:sbf)
+
+# The first alternative asks the input for a value. The second has a program whatever it is.
+far_event_in_the_alternative_that_no_input_prevents
+	right T
+	> realizable (i1[0]:bv[1] = 1 && o7[0]:bv[1] = 1) || ((sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) && o7[0]:bv[1] = i1[0]:bv[1])
+
+# Neither alternative has a program, since each hangs on the input.
+far_event_of_an_input_in_one_alternative_and_its_first_value_in_the_other
+	right F
+	> realizable (sometimes (i1[t+100000000]:bv[1] = 1 && i1[t] = 0)) || (i7[0]:bv[1] = 1 && o7[0]:bv[1] = 1)
