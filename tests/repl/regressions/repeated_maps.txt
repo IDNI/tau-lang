@@ -105,6 +105,21 @@ two_places_that_give_their_meet
 	> f[n](x, y) := f[n-1](y, x & y)
 	> valid all x, y:sbf f[20](x, y) = (x & y)
 
+# After n steps x and y stand at as many places as a Fibonacci number tells, in n + 1 different terms.
+forty_steps_that_give_their_meet
+	right T
+	flags --time-limit 5
+	> f[0](x:sbf, y:sbf):sbf := x
+	> f[n](x, y) := f[n-1](y, x & y)
+	> valid all x, y:sbf f[40](x, y) = (x & y)
+
+forty_steps_of_a_relation_that_give_their_meet
+	right T
+	flags --time-limit 5
+	> f[0](x:sbf, y:sbf) := x = 0
+	> f[n](x:sbf, y:sbf) := f[n-1](y, x & y)
+	> valid all x, y:sbf (f[40](x, y) <-> x & y = 0)
+
 # The steps end at 5, which has a rule of its own: 995 of them, and x + 995 is 1.
 a_number_between_with_a_rule_of_its_own
 	right T
