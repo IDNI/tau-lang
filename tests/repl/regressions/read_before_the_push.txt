@@ -111,7 +111,6 @@ push_elimination_with_an_independent_hemi_column
 # b is declared in the body. The call agrees. A product has width
 # 2 + 3 = 5, and the unsigned product of 3 and 7 is 21.
 push_product_takes_an_open_parameters_width_from_the_body
-	open
 	right T
 	> overflow off
 	> sat f(a:bv[2],b):bv[5] := a * b:bv[3]. f({3}:bv[2],{7}:bv[3]) = {21}:bv[5]
