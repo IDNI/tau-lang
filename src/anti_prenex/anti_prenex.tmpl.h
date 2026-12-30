@@ -446,13 +446,11 @@ result<tref> run_phases(tref phi, const keep_functional_fn<node>& kf,
 		// as where each is 0 or its price and sums bind them.
 		auto ours = [&] { return eliminate<node>(q, kf); };
 		result<tref> made;
-		if (type && bounded_calls_available()
-			&& pack_type_decides_closed_quickly<node>(type))
-		{
+		if (type && pack_type_decides_closed_quickly<node>(type)) {
 			auto first = first_of(ours, [&](const result<tref>& a) {
 				return a.has_value() && settled(a.value()); },
 				elimination_alone_checks, [&]() -> uint8_t {
-					logging::error();
+					if (bounded_calls_available()) logging::error();
 					const auto v = whole(type, q, closed_decision::plain);
 					if (!v) throw no_bounded_answer{};
 					return *v; });

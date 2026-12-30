@@ -347,7 +347,8 @@ inline bounded_outcome run_bounded(const std::function<uint8_t()>& work,
 	return run.finish(bounded_outcome::failed);
 #else
 	(void)timeout_ms, (void)meanwhile;
-	run.out.value = work();
+	try { run.out.value = work(); }
+	catch (const no_bounded_answer&) { return run.finish(bounded_outcome::failed); }
 	return run.finish(bounded_outcome::done);
 #endif
 }
@@ -368,7 +369,8 @@ struct first_answer {
  * which. @p here is asked alone for its first @p alone checks of the limits
  * (check_limits), then from the start again while a child process runs
  * @p beside. The child holds up nothing here, and its messages are not shown.
- * Without an answer of it @p here goes on as if it were alone. What @p here
+ * Without an answer of it @p here goes on as if it were alone. Where there are
+ * no child processes, @p beside is asked in this one and @p here waits. What @p here
  * remembers must not hold anything of work that was stopped.
  * @param settles whether an answer of @p here stands though its work was told
  * to stop: work that must not throw ends early without one
