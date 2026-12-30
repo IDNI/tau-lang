@@ -7309,7 +7309,7 @@ result<typename interpreter<node>::update_plan>
 	}
 	// `G [run >= 2]` at step 1 has no program, whatever stands beside it.
 	if (decided && tau::get(decided).equals_F()) {
-		r.warning("the updated specification is unsat; no update was performed");
+		r.warning(revision_input::no_continuation);
 		return r;
 	}
 	// The written comparisons have now been read. Only now can the
