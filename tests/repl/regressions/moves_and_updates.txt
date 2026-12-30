@@ -388,3 +388,100 @@ a_missing_output_never_reopens_a_forced_move
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> o1[-1]:bv[1] = 1 && o9[-1]:bv[1] = 1
+
+# A witness of the second since is also a witness of the first,
+# with the same intervening i1 values. This holds even when the
+# system cannot predict i3. Hence the offer is nonempty at o1 = 1.
+offer_that_holds_is_not_empty_with_the_route_off
+	right o3 0
+	needs ltlsynt
+	> set ltl-fixpoint-route off
+	> i0:tau := in console
+	> i1:bv[1] := in console
+	> i2:bv[1] := in console
+	> i3:bv[1] := in console
+	> run 1 steps G (u[t] = i0[t] && o7[t]:bv[1] = i1[t]:bv[1] && o8[t]:bv[1] = i2[t]:bv[1] && o9[t]:bv[1] = i3[t]:bv[1] && o1[t]:bv[1] = 1 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> G (o1[-1]:bv[1] & i5[t]:bv[1] = 0 || ((i1[t]:bv[1] = 1) S (i2[t]:bv[1] = 1 && F (i3[t]:bv[1] = 1))) || !((i1[t]:bv[1] = 1) S (i2[t]:bv[1] = 1 && i1[t]:bv[1] = 1 && F (i3[t]:bv[1] = 1))))
+	> 0
+	> 0
+	> 0
+
+# Reversing the implication allows a counterexample. At the first
+# step let i2, i3 and i5 be one and i1 zero. At o1 = 0 the mask
+# alone suffices. The exact region must still exclude one.
+a_loss_with_hidden_testers_really_excludes_the_move
+	right o3 1
+	needs ltlsynt
+	> set ltl-fixpoint-route off
+	> i0:tau := in console
+	> i1:bv[1] := in console
+	> i2:bv[1] := in console
+	> i3:bv[1] := in console
+	> run 1 steps G (u[t] = i0[t] && o7[t]:bv[1] = i1[t]:bv[1] && o8[t]:bv[1] = i2[t]:bv[1] && o9[t]:bv[1] = i3[t]:bv[1] && o1[t]:bv[1] = 1 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> G (o1[-1]:bv[1] & i5[t]:bv[1] = 0 || !((i1[t]:bv[1] = 1) S (i2[t]:bv[1] = 1 && F (i3[t]:bv[1] = 1))) || ((i1[t]:bv[1] = 1) S (i2[t]:bv[1] = 1 && i1[t]:bv[1] = 1 && F (i3[t]:bv[1] = 1))))
+	> 0
+	> 0
+	> 0
+
+# Zero is legal under either answer. Moreover a future program
+# choosing o5[0] = 0 makes the two goals identical for any o1.
+move_that_wins_is_kept_beside_a_wish
+	right text o1
+	> set output-prefer "o1=1"
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[3] = 0))
+	> (all x:sbf F (i4[t]:sbf = x || o1[-1]:bv[3] & o5[0]:bv[3] != 0)) <-> (all x:sbf F (i4[t]:sbf = x))
+
+# The same constant strategy works at step two. A winning
+# preferred move must beat the first confirmed zero.
+a_fixed_reply_can_prove_the_preferred_word
+	right o1 5
+	> set output-prefer "o1=5"
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[3] = 0))
+	> (all x:sbf F (i4[t]:sbf = x || o1[-1]:bv[3] & o5[2]:bv[3] != 0)) <-> (all x:sbf F (i4[t]:sbf = x))
+
+# A multiplier modulo 2^32 reaches every input exactly when odd.
+# Odd breaks the nonempty branch. Zero breaks the empty branch.
+# A nonzero even word agrees, including the first such word, two.
+the_delayed_input_can_exclude_odd_words_but_keep_two
+	right o1 2
+	right o9 0
+	> i0:tau := in console
+	> i5:bv[32] := in console
+	> run 1 steps G (u[t] = i0[t] && o9[t]:bv[32] = i5[t]:bv[32] && (u[t] = 0 -> o1[t]:bv[32] != 0) && (u[t] != 0 -> o1[t]:bv[32] & {1}:bv[32] = 0))
+	> G (o4[t]:bv[32] * o1[-1]:bv[32] = i5[t-1]:bv[32])
+	> 0
+
+# Same projection with a different previous sample. Subsequent
+# inputs are still arbitrary. Of the wishes only six agrees.
+a_wish_for_an_odd_word_leaves_the_even_moves
+	right o1 6
+	right o9 1
+	> set output-prefer "o1=1,o1=6"
+	> i0:tau := in console
+	> i5:bv[32] := in console
+	> run 1 steps G (u[t] = i0[t] && o9[t]:bv[32] = i5[t]:bv[32] && (u[t] = 0 -> o1[t]:bv[32] != 0) && (u[t] != 0 -> o1[t]:bv[32] & {1}:bv[32] = 0))
+	> G (o1[-1]:bv[32] * o4[t]:bv[32] = i5[t-1]:bv[32])
+	> 1
+
+# The inner goal has an immediate witness for every x at run
+# step zero, where o2 is zero. Its complement cannot be universal.
+an_open_history_in_a_complement_does_not_make_it_universal
+	right o2 0
+	right o3 0
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && o2[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 1))
+	> { O ([run = 0] && (all x:sbf F (i4[t]:sbf = x || o2[t]:bv[1] = 0))) }:tau'
+
+# At zero the guard makes the offer true. At the preferred one
+# i5 can stay one. That forces visiting every sbf value with o4 at
+# zero, which is impossible. The next step reads the saved zero.
+a_better_undecided_trial_keeps_the_saved_position
+	right o1 0 0
+	right o2 1 0
+	> set output-prefer "o1=1"
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[1] = 0) && ([t = 0] -> o2[t]:bv[1] = 1) && ([t > 0] -> o2[t] = o1[t-1]))
+	> G (o4[t]:sbf = 0 && (all x:sbf F (o4[t]:sbf = x || o1[-1]:bv[1] & i5[t]:bv[1] = 0)))
+	> F

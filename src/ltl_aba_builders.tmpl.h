@@ -1474,7 +1474,7 @@ result<tref> ltl_constants_condition(tref fm)
 	// of the values the exact game is won for, and its loss proves
 	// nothing. As in is_ltl_aba_realizable, the exact game hides the
 	// testers from the system (ltl_past_testers_by_environment).
-	const bool bounded = !ltl_past_testers_by_environment
+	const bool sufficient_only = !ltl_past_testers_by_environment
 		&& past_testers_predict_inputs<node>(fm, false);
 	using enum data_game_verdict;
 	struct played {
@@ -1507,11 +1507,28 @@ result<tref> ltl_constants_condition(tref fm)
 		if (g.no_arena) append_rejected_candidate(r, "the data game "
 			"builds no arena", TAU_TO_STR(fm), std::move(*g.no_arena));
 	};
+	auto winning = [](const played& g) -> result<tref> {
+		if (!g.condition) return won_game_condition<node>(g.won.get());
+		LOG_DEBUG << "The values of the constants the game is won for, "
+			"from its class codes or rigid regions: " << LOG_FM(g.condition->get());
+		return result<tref>{}.with_value(g.condition->get());
+	};
 	auto game = play();
 	if (!game) return r;
+	// A choice of constants needs just one win. A condition can also
+	// be negated, even after projection of the steps before the start.
+	// The cheaper game answers that question only if it covers everyone.
+	if (sufficient_only && game->verdict == realizable) {
+		auto covered = winning(*game);
+		if (covered.has_value() && covered.value()
+			&& tau::get(covered.value()).equals_T()) {
+			r.append(std::move(covered).report());
+			return r.with_value(tau::_T());
+		}
+	}
 	// Keep the hidden game in scope while reading its strategy.
 	std::optional<scoped_value<bool>> hidden;
-	if (bounded && game->verdict != realizable) {
+	if (sufficient_only) {
 		hidden.emplace(ltl_past_testers_by_environment, true);
 		auto upper = play();
 		// With two undecided games, report the hidden game's missing
@@ -1533,13 +1550,7 @@ result<tref> ltl_constants_condition(tref fm)
 		r.append(std::move(*game->no_arena));
 		return r;
 	}
-	if (game->condition) {
-		tref cond = game->condition->get();
-		LOG_DEBUG << "The values of the constants the game is won for, "
-			"from its class codes or rigid regions: " << LOG_FM(cond);
-		return r.with_value(cond);
-	}
-	TAU_TRY(tref condition, won_game_condition<node>(game->won.get()));
+	TAU_TRY(tref condition, winning(*game));
 	return r.with_value(condition);
 }
 

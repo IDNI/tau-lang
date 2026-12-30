@@ -157,8 +157,16 @@ A game can decide a test with its parameters fixed even when it
 supplies no condition on them. First try the bounds of the temporal
 verdict with the parameters free. A program for a stronger formula
 also works for the offer, and losing a weaker formula proves the
-offer empty there. Both conclusions apply throughout the conditions
-returned by the respective games. A closed question substitutes the
+offer empty there. One stronger question fixes the future outputs
+to their defaults throughout. It can prove two quantified goals
+identical by giving a single strategy that makes them identical.
+Failure of that strategy leaves the offer open. The game used for
+each bound must itself give an exact region before its losing side
+can be used. The direct fixpoint route already does so. With a past
+operator over a future input test, a player forced to predict that
+input can win on a strict subset. Unless this subset covers everyone,
+`ltl_constants_condition` needs the game with hidden testers.
+A closed question substitutes the
 proposed values in all the quotations at once. Its answer extends to
 other moves only with a proof that they ask the same question.
 
@@ -171,11 +179,15 @@ only the current inputs and outputs of the future game, compare
 the moves available in one round. Each input must have a matching
 input with the same possible vectors of comparison truths as the
 outputs vary, in both directions. The player can then match each
-round and preserve the whole sequence of truths. Quantification
-expresses this test even for wide words. A shifted stream or a name
-bound across time can tie rounds together. Where neither proof
-applies the search still checks any trial truth on the proposed
-move, and an undecided trial cannot certify a move.
+round and preserve the whole sequence of truths. For a group that
+reads a single fixed date, the same argument matches that one round
+once, however many times a goal visits it. Quantification expresses
+this test even for wide words. A shifted stream or a name bound across
+time can tie rounds together. If the game, its bounds and the matching
+test all fail to describe a region, the player can still try different
+guards and preferences and verify actual proposals. This last search
+can miss a different witness inside a guard when no symbolic proof
+distinguishes it. An undecided trial cannot certify a move.
 
 Each skipped input has one value per step and the program must
 work for every value of that input. Only a question with the values
@@ -206,6 +218,8 @@ a set expression. This distinguishes the stored texts without deciding
 which programs they denote. When the run has no sample for a written
 read, revision tests dependence on that read for the whole expression
 before choosing a branch, compiling a complement or dropping a zero.
+An unresolved history reading leaves the operand for the set decision.
+Substituting the empty set would make its complement universal.
 `unplayed_steps::bounds` walks each written occurrence before expanding
 an equivalence. Membership and nonmembership can use different truths
 for it. Each truth stays fixed across a quantifier at that step. Thus

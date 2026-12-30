@@ -553,7 +553,10 @@ private:
 			: tau::build_wff_trigger(a, b);
 		if (s.kind == found::nothing) open.push_back({ s.read, s.step, true });
 		if (s.kind == found::lost) unresolved = true;
-		if (s.read && tau::get(op).find_top(is_quantifier<node>)) bound_truth = true;
+		// A name free in the operand may be bound around the past
+		// operator. The missing comparison still has one truth for
+		// the entire range of that binder.
+		if (s.read && speaks_of_variable<node>(op)) bound_truth = true;
 		if (s.discarded && !dropped) dropped = open_read{ s.discarded, 0, true, true };
 		const scoped_value here{ from_start, true };
 		const tref least = walk(s.least, way), greatest = walk(s.greatest, way),

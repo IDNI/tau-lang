@@ -443,6 +443,19 @@ An update written at step s holds from step s+1, which is its own step 0.
   For instance, an adversary can keep all the bits of a word set.
   Then `(o1[-1] + 3) & i5[t] = 0` is guaranteed precisely at five
   on three bits. A loss at one leaves five available.
+- A condition used on **both** sides of a comparison must describe
+  every winning assignment. Giving a past tester to the player can
+  force it to predict future inputs. A win then suffices to exhibit
+  a program. Only a condition covering every assignment settles the
+  entire comparison this way. Otherwise the game hides those testers.
+- If the outputs at one step never constrain another step, ask whether
+  every input window has a reply. All reads of earlier inputs are
+  available to that reply. The clocks divide the steps into stretches
+  with identical requirements. For example, on a word of width n,
+  `o4[t] * o1[-1] = i5[t-1]` can answer every future input exactly
+  when the multiplier is odd. Every odd word has an inverse modulo
+  2^n and an even multiplier cannot give one. The input already read
+  still applies to the update's first step.
 - **When a part can go.** Ask the player with the answers of that part.
   If its first move misses the part, intersect the part with the whole
   relation of winning moves at the current vertex. Only an empty
@@ -451,6 +464,15 @@ An update written at step s holds from step s+1, which is its own step 0.
   prevent a future two, the nonzero part of a two-bit word can still
   contain two. Preferring one and getting zero back says nothing about
   whether two is possible.
+- A guessed answer has no such authority. Where the decision procedure
+  leaves a question open, separate the player's comparisons on those
+  outputs and the wishes. Check a proposed move against the actual
+  offer. If its answer differs, the same outputs may win on another
+  edge. Ask the player again with the proposal and with the original
+  sample, each with its own answers. A later undecided search for a
+  better move leaves a confirmed move and its position available.
+  The remaining limitation for questions with no symbolic condition
+  is described in [the tau algebra](tau_algebra.md).
 - `moves_at` follows the inputs from a copy of the player's position,
   including its history, layer and outstanding goals. The relation keeps
   simultaneous outputs together. Independent players contribute one
@@ -659,6 +681,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   truth. Only after checking independence does `with_some_values` put a
   representative in the typed text. Past operators that have already
   read the prefix start afresh at the update (`keep_past_ranges`).
+  The same truth applies if the quantifier surrounds the past operator.
+  In `ex x:bv[1] (O ([run = 0] && o9[t] = x) <-> x = 1)` after a
+  step without o9, choose one if the comparison held and zero otherwise.
 - Two other ways were not taken. A statement of its own, `[t = 0] -> o9[t-1] = 0`, beside the
   folded text can speak only for what the text states outright: in a goal, on the left of a
   since or below a negation it refuses updates that hold, or says nothing. To keep the
@@ -670,6 +695,12 @@ An update written at step s holds from step s+1, which is its own step 0.
   at the step takes nothing from the meet. The running rule is read with the values of the step,
   so in `i3 = 0 ? u = i1 : u = i2` the update is the one that i3 picked. A past operator there,
   as in `O (i3 = 1) ? u = i1 : u = i2`, has the truth that the steps played give it.
+- Only a complete source can replace the update. A rule and the meet
+  of that rule with a union can both fold to F. Reading the rule on
+  the run clock can restore a nonempty rule while the meet remains
+  empty. If a factor lacks a single text, keep the set operations and
+  read the quotations in place. A restored meet that goes straight
+  to the planner still needs the ordinary shift of forward references.
 - A literal that can read a step nobody played keeps its typed text
   (`before_folding`), including a constant in the rule that writes `u`.
   The normal form alone could have turned `o9[t-1] = o9[t-1]` into T

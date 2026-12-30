@@ -10154,3 +10154,126 @@ a_fixed_dropped_sample_still_matters_to_eventually_always
 	> F
 	> F G (o7[t]:bv[1] = 1 || o5[-2]:bv[1] = 1)
 	> F
+
+# At its origin the since is settled by run = 2. Its rule requires
+# one, but both members of the other input require zero. The meet
+# has no program even if its folded value equals the first operand.
+meet_of_a_rule_and_a_union_is_empty
+	right o1 0 0 0 0
+	> set revision-history-steps 32
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 4 steps G (u[t] = i1[t] & i2[t] && o1[t]:bv[1] = 0)
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1) && ((o1[t]:bv[1] = 0) S [run = 2])
+	> { G (o1[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 0 && o3[t]:bv[1] = 1) }:tau
+	> F
+	> F
+	> F
+	> F
+
+# The first input excludes exactly what the second demands.
+meet_with_a_complement_keeps_both_inputs
+	right o1 0 0 0 0
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 4 steps G (u[t] = i1[t] & i2[t] && o1[t]:bv[1] = 0)
+	> F
+	> F
+	> { G (o1[t]:bv[1] = 1) }:tau'
+	> G (o1[t]:bv[1] = 1) && ((o1[t]:bv[1] = 0) S [run = 2])
+	> F
+	> F
+	> F
+	> F
+
+# The one missing comparison has one truth for every x. Choose
+# x = 1 for T and x = 0 for F, even with once inside the binder.
+once_beside_a_bound_name_hangs_on_nothing
+	right o1 0 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && (ex x:bv[1] ((O ([run = 0] && o9[t]:bv[1] = x)) <-> x = 1))
+	> F
+	> F
+
+# No single truth can agree with both choices of x. Negating the
+# universal therefore gives T for each reading of the comparison.
+once_inside_a_negated_universal_keeps_one_truth
+	right o1 0 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && !(all x:bv[1] ((O ([run = 0] && o9[t]:bv[1] = x)) <-> x = 1))
+	> F
+	> F
+
+# Only y = 0 is relevant. The missing comparison is a single
+# truth for all pairs (x,y), so x can always match it.
+one_binder_on_each_side_of_once_keeps_one_truth
+	right o1 0 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && (ex x:bv[1] ((O ([run = 0] && (all y:bv[1] (y != 0 || o9[t]:bv[1] = (x ^ y))))) <-> x = 1))
+	> F
+	> F
+
+# At x = 1 the universal requires the missing comparison to be
+# true. The choice at step zero really changes this update.
+once_inside_a_universal_still_refuses_a_needed_truth
+	right o1 0 0 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && (all x:bv[1] (O ([run = 0] && o9[t]:bv[1] = x) || x = 0))
+	> F
+	> F
+
+# The two old reads at t = 0 are the same discarded bit, so the
+# clause holds. The first requirement on o1 is one step later.
+# The old rule still gives zero at the update's own first step.
+a_restored_meet_keeps_its_forward_offset
+	right o1 0 0 0 1 1
+	right o3 x x 1 1 1
+	right no no update was performed
+	> set revision-history-steps 1
+	> set output-prefer "o1=0"
+	> i0:tau := in console
+	> run 5 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+	> F
+	> { G (o1[t+1]:bv[1] = 1) && G ([t = 0] -> (o1[t-2]:bv[1] = 0 || o1[-2]:bv[1] = 1)) }:tau & { G (o3[t]:bv[1] = 1) }:tau
+	> F
+	> F
+	> F
+
+# o5 and o6 carry the same constant rule. Following their equality
+# in both directions supplies no extra input text. The carried rule
+# requires zero, so it blocks the other factor's demand for one.
+equal_outputs_do_not_supply_a_missing_meet_factor
+	right o1 0 0 0 0
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] & o5[t]:tau && o5[t] = o6[t]:tau && o6[t] = { G (o1[t]:bv[1] = 0) }:tau && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && ((o1[t]:bv[1] = 0) S [run = 2])
+	> F
+	> F
+
+# Both quotations demand one. In the first, the witness x
+# agrees with the single past truth. The second just adds o3.
+once_inside_a_quantifier_retains_its_truth_in_a_meet
+	right o1 0 0 1 1
+	right o3 x x 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> { G (o1[t]:bv[1] = 1) && (ex x:bv[1] ((O ([run = 0] && o9[t]:bv[1] = x)) <-> x = 1)) }:tau & { G (o3[t]:bv[1] = 1) }:tau
+	> F
+	> F
