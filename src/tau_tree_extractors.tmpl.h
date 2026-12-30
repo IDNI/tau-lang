@@ -7179,6 +7179,17 @@ static tref bare_reads_at_zero(tref n) {
 	return before ? nullptr : out;
 }
 
+// The commands of the line @p fm that take no specification.
+template <NodeType node>
+static trefs other_commands(tref fm) {
+	using tau = tree<node>;
+	return tau::get(fm).select_top([](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::cli_command)
+			&& !(t.has_child() && takes_specification<node>(t.first()));
+	});
+}
+
 // Keep a quantified value in a stream before the delay, so any added reads
 // move with the written ones. Only a formula used at step 0 can fix a new
 // bare read there. A history entry may later stand under another operator.
@@ -7202,11 +7213,7 @@ static tref keep_quantified_values(tref fm, const std::set<tref>& at_zero) {
 	std::optional<trefs> others;
 	auto starts_at_zero = [&](tref w) {
 		if (!at_zero.contains(w)) return false;
-		if (!others) others = tau::get(fm).select_top([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::cli_command)
-				&& !(t.has_child() && takes_specification<node>(t.first()));
-		});
+		if (!others) others = other_commands<node>(fm);
 		return std::ranges::none_of(*others, [w](tref o) { return contains<node>(o, w); });
 	};
 	subtree_map<node, tref> m;
@@ -7300,13 +7307,13 @@ static std::set<tref> zero_starts(tref f, trefs* calls = nullptr,
 		if (marks && marked_for != marking::none) marks->bounded = out;
 	}
 	if (!marks) return out;
-	// Replacement also reaches uses outside the commands we counted.
-	for (const auto& [w, n] : taken) {
-		if (!out.contains(w) || unbounded.contains(w)) continue;
-		const tref x = w;
-		if (tau::get(f).select_all([x](tref y) { return y == x; }).size() == n)
-			marks->bounded.insert(w);
-	}
+	// Replacement also reaches uses in other commands. A definition stays as it is
+	// (with_top_formulas), so the head of `p() := ...` is no use of `p()`.
+	const trefs others = other_commands<node>(f);
+	for (const auto& [w, n] : taken)
+		if (n == 1 && out.contains(w) && !unbounded.contains(w)
+			&& std::ranges::none_of(others, [w](tref o) { return contains<node>(o, w); }))
+				marks->bounded.insert(w);
 	return out;
 }
 

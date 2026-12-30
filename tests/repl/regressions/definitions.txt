@@ -2995,7 +2995,6 @@ call_that_comes_back_to_itself_on_both_sides
 # No step 0 has [t > 0], whatever value the read before step 0 gets. Written by hand and
 # with p stored the answer is F.
 verdict_for_every_choice_of_a_definition_in_the_command
-	open
 	right F
 	> sat p() := (G [t > 0]) && (G (o1[t-1]:sbf = 0)). p()
 
