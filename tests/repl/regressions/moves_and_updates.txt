@@ -1017,13 +1017,13 @@ an_update_that_forbids_what_a_table_with_missing_entries_shares
 	> F
 	> F
 
-# README, Steps without a value. Of the eight entries of o9 only 000
-# was played. A witness at 000 cannot resolve one written comparison
-# with seven missing reads. Calling it J cannot change that. The unary
-# function on o6 can be the constant zero under either reading.
-a_table_comparison_called_under_once_still_needs_every_entry
-	right text no update was performed
-	right o1 0 0 0 0
+# README, Steps without a value: an update is refused if the choice
+# matters. Both tables are 1 at 000 at step 0, so J holds there, whatever
+# the seven entries never played would say. The unary function on o6 can
+# be the constant zero under either reading.
+a_table_comparison_called_under_once_needs_no_more_than_its_witness
+	right no no update was performed
+	right o1 0 1 1 1
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
 	> J() := ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) != 0. G (o1[t]:bv[1] = 1) && O ([run = 0] && J()) && (ex f:bf<bv[1]>[1->1] G (o6[t]:bv[1] = f(0)))
@@ -1054,12 +1054,12 @@ a_table_comparison_in_a_quotation_has_all_its_entries
 	> F
 	> F
 
-# Calling J in the future as well can be met by writing two full
-# tables. Its past occurrence still needs seven entries never played.
-# Neither of the two uses can lend its step to the other.
+# Calling J in the future as well can be met by writing 1 at 000 in both
+# tables, which the running rules ask anyway. Its past occurrence has its
+# witness at 000, as above.
 one_table_definition_read_both_in_the_past_and_in_the_future
-	right text no update was performed
-	right o1 0 0 0
+	right no no update was performed
+	right o1 0 1 1
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
 	> J() := ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) != 0. G (o1[t]:bv[1] = 1) && O ([run = 0] && J()) && F (J()) && (ex f:bf<bv[1]>[1->1] G (o6[t]:bv[1] = f(0)))
