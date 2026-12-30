@@ -3519,6 +3519,35 @@ goals_in_turn_below_a_once_over_a_long_chain_of_always_eventually
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G ([run >= 2] && o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F G F G F G F G F G F G F G F G F G F G F G F G F G F G F G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
 
+# The clock run is 1 at step 0 of an update offered at step 0, so [run >= 1] holds in each of these
+# and the rest of the text decides whether the update has a program. It has one: o1 = 0.
+four_rules_turns_beside_an_invariant_inside_since_with_the_first_step
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
+	> (G [run >= 1]) && ((G (o2[t]:bv[1] = 1)) S ([t = 0] && (G F (o3[t]:bv[3] = 0)) && (all x:bv[3] F (o3[t]:bv[3] = x))))
+
+goals_of_width_1_beside_a_clock_of_two_with_the_first_step
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (G [run >= 1]) && (O (o2[t]:bv[1] = 1)) && (all x:bv[1] F (O (o3[t]:bv[1] != x && (O (o2[t]:bv[1] = 1)))))
+	> F
+
+apart_once_with_a_future_for_each_word_after_two_steps_with_the_first_step
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (G [run >= 1]) && (O (o2[t]:bv[1] = 1)) && (all x:bv[4] ((F (o3[t]:bv[4] != x)) || (O (o3[t]:bv[4] != x && (O (o2[t]:bv[1] = 1))))))
+	> F
+
+goal_in_the_past_only_the_clock_with_the_first_step
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (o2[t]:bv[1] = 0 && ([run >= 1]))
+	> F
+
 # i3 is 1 at every other step, so sometimes i3 = 1 holds at each step, and o2 is (i3 = 1) since
 # (i2 = 1), which the past tells.
 wait_under_since_that_ends
