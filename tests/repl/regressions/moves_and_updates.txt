@@ -870,3 +870,14 @@ two_forced_equalities_can_name_the_same_update_after_a_move
 	right o1 1
 	right o2 0
 	> run 1 steps G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0) && F (o3[t]:bv[1] = 1)
+
+# The value that o2 gets at step 2 is the running specification of step 1. It quotes three
+# sets, one of them with a lookback, and `u` is compared with all four at that step.
+a_rule_that_quotes_a_lookback_is_compared_with_the_sets_it_quotes
+	right o1 x 1 0 0
+	flags --ltl-self-check-steps 0
+	> run 4 steps G ((i1[t]:bv[2] = 0 -> u[t] = { o1[0]:bv[1] = 0 }:tau) && (i1[t]:bv[2] = {1}:bv[2] -> u[t] = { o1[0]:bv[1] = 1 }:tau) && (i1[t]:bv[2] = {2}:bv[2] -> u[t] = { o2[0]:tau = this[-1]:tau }:tau) && (i1[t]:bv[2] = 1 -> u[t] = o2[t]:tau)) && o2[0]:tau = 1 && G (o3[t]:tau = this[t]:tau)
+	> {1}
+	> 2
+	> 0
+	> 2

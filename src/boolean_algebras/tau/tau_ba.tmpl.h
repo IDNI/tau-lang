@@ -2000,6 +2000,39 @@ static result<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 	return r.with_value(some);
 }
 
+// Whether the update @p x, or with @p one its complement, which reads the run by lookbacks
+// alone, has a program after a run that played 0 everywhere. Every part then reads the
+// same past, with no step before the update and no value to choose. False says nothing.
+template <typename... BAs>
+static result<bool> has_program_after_zeros(const tau_ba<BAs...>& x, bool one) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	result<bool> r;
+	if (ltl_finite_reading()) return r.with_value(false);
+	TAU_TRY(const auto spelled, with_calls_expanded(x));
+	bool all_zeros = true;
+	auto after_zeros = [&](tref fm) {
+		auto started = constant_at_step_zero<node>(fm);
+		if (!started.has_value()) {
+			append_as_warnings(r, std::move(started).report());
+			all_zeros = false;
+			return fm;
+		}
+		return with_reads<node>(started.value(), [&](tref v) -> tref {
+			if (!fixed_before_start<node>(v)) return nullptr;
+			const size_t type = find_ba_type<node>(v);
+			if (type && !pack_type_is_non_aba_omcat<node>(type))
+				return tau::trim(build_bf_f_type<node>(type));
+			all_zeros = false;
+			return nullptr;
+		});
+	};
+	TAU_TRY(const auto set, with_formulas<BAs...>(spelled, after_zeros));
+	if (!all_zeros) return r.with_value(false);
+	TAU_TRY(const bool never, one ? set.is_one() : set.is_zero());
+	return r.with_value(!never);
+}
+
 // Whether @p x is 0 (1 with @p one) as an update, whatever the run played before
 // (after_any_run). No answer when this fails. One that has a program after the shortest
 // run is not 0. Longer runs are asked where that gives none and they can be told apart.
@@ -2214,6 +2247,10 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 		if (tau_ba_detail::step_zero_tells(alone, one)) {
 			TAU_TRY(bool at_zero, alone.decide(one));
 			if (!at_zero) return r.with_value(memo.keep(key, false));
+		}
+		if (!tau_ba_detail::reads_steps_before(alone, false)) {
+			TAU_TRY(const bool some, tau_ba_detail::has_program_after_zeros(alone, one));
+			if (some) return r.with_value(memo.keep(key, false));
 		}
 		TAU_TRY(const bool same, tau_ba_detail::same_after_any_run(alone, one));
 		return r.with_value(memo.keep(key, same));
