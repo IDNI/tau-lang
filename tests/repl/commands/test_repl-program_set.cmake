@@ -430,6 +430,21 @@ add_repl_test(program_set-sometimes_over_input_zero_and_one_exclude
 add_repl_test(program_set-complement_of_always_over_input_is_one
 	"sat { always i1[t]:sbf = 0 }:tau' = 1" ": T"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|: F" REQUIRES sbf)
+# The input alone decides whether it ever comes: no program makes sure of it.
+# An output can always be made to come.
+foreach(_case IN ITEMS
+	"eventually_over_input_is_zero|{ F i1[t]:sbf = 1 }:tau = 0|T"
+	"eventually_over_input_is_not_one|{ F i1[t]:sbf = 1 }:tau = 1|F"
+	"complement_of_eventually_over_input_is_one|{ F i1[t]:sbf = 1 }:tau' = 1|T"
+	"complement_of_sometimes_over_input_is_one|{ sometimes i1[t]:sbf = 1 }:tau' = 1|T"
+	"eventually_over_output_is_not_zero|{ F o1[t]:sbf = 1 }:tau = 0|F")
+	string(REPLACE "|" ";" _parts "${_case}")
+	list(GET _parts 0 _name)
+	list(GET _parts 1 _question)
+	list(GET _parts 2 _verdict)
+	add_repl_test(program_set-${_name} "n ${_question}" "%1: ${_verdict}\n"
+		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE REQUIRES sbf)
+endforeach()
 # the program that always outputs 0 breaks it when the input is 1
 add_repl_test(program_set-one_is_validity
 	"sat { always (i1[t]:sbf = 0 || o1[t]:sbf = 1) }:tau = 1" ": F"
