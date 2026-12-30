@@ -2121,10 +2121,10 @@ static auto cases_of_unknown_values(const tau_ba<BAs...>& x) {
 		std::vector<std::pair<tref, truths>> next;
 		for (const auto& [told, known] : ways) for (const bool truth : { true, false }) {
 			const tref here = tau::build_wff_and(told, truth ? a : tau::build_wff_neg(a));
-			const auto can = is_non_temp_nso_satisfiable<node>(
+			const auto never = is_non_temp_nso_unsat<node>(
 				close_over_constants<node>(here, true));
-			if (!can.has_value()) return cases;
-			if (!can.value()) continue;
+			if (!never.has_value()) return cases;
+			if (never.value()) continue;
 			next.emplace_back(here, known).second.emplace(a, truth ? tau::_T() : tau::_F());
 		}
 		if (next.size() > tests.size() + 1) return cases;
