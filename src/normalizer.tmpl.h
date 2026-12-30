@@ -842,8 +842,8 @@ inline auto unused_names(const char* prefix, std::initializer_list<tref> roots) 
 // the join of f over all x (`fex x f`) f(0) | f(1) and the meet (`fall x f`)
 // f(0) & f(1). The rewrite is exact only for a Boolean body; arithmetic,
 // casts, min/max, calls over x (whose bodies are not visible here) and
-// applications of a term with x, as in x(0) (second_order::resolve_values has
-// their values), keep the quantifier. A call that does not hold x is a constant
+// applications of a term with x, as in x(0), that second_order::resolve_values
+// cannot write out keep the quantifier. A call that does not hold x is a constant
 // for it. Over bitvectors the solver then decides it bit by bit (bv_eval_node);
 // a function reference left in the body declines there, and a closed residue
 // over one is reported undecided.
@@ -867,24 +867,33 @@ tref eliminate_functional_quantifiers(tref fm) {
 		default: return false;
 		}
 	};
+	auto holds = [](tref n, tref var) {
+		return tau::get(n).find_top([var](tref v) {
+			return tau::get(v) == tau::get(var); }) != nullptr;
+	};
+	// Does the quantifier q bind a variable of a term that its body applies?
+	auto applies = [&holds](const tau& q) {
+		return tau::get(q.second()).find_top([&](tref m) {
+			return second_order::is_application<node>(m) && holds(
+				second_order::call_arguments<node>(m).front(), q.first());
+		}) != nullptr;
+	};
 	auto f = [&](tref n) -> tref {
+		// what cannot be written out is no error here: the quantifier stays
+		if (const auto& t = tau::get(n); t.is(tau::bf) && t.has_child()
+			&& is_functional_quantifier<node>(t.first()) && applies(t[0]))
+				n = second_order::resolve_values<node>(n).value_or(n);
 		const auto& t = tau::get(n);
 		if (!t.is(tau::bf) || !t.has_child()) return n;
 		const auto& q = t[0];
 		const bool ex = q.is(tau::bf_fex);
 		if (!ex && !q.is(tau::bf_fall)) return n;
 		tref var = q.first(), body = q.second();
-		auto holds_var = [var](tref m) {
-			return tau::get(m).find_top([var](tref v) {
-				return tau::get(v) == tau::get(var); }) != nullptr;
-		};
 		auto keeps = [&](tref m) {
-			if (second_order::is_application<node>(m))
-				return holds_var(second_order::call_arguments<node>(m).front());
 			return is_non_boolean(m)
-				&& (!tau::get(m).is(tau::bf_ref) || holds_var(m));
+				&& (!tau::get(m).is(tau::bf_ref) || holds(m, var));
 		};
-		if (tau::get(body).find_top(keeps)) {
+		if (applies(q) || tau::get(body).find_top(keeps)) {
 			// Only a name that also occurs free in the formula can be
 			// captured; leaving the rest alone keeps the pass idempotent.
 			// select_all cannot count it: it visits equal subtrees once,
@@ -5474,9 +5483,8 @@ result<tref> bf_normalizer_without_rec_relation(tref bf) {
 	result<tref> r;
 	LOG_TRACE << "bf_normalizer_without_rec_relation/bf: " << LOG_FM(bf);
 
-	TAU_TRY(bf, second_order::resolve_values<node>(bf));
 	// The passes below read a fex or fall as an atom and replace it through
-	// binders; an unfolding can bring in a new one, and an application.
+	// binders; an unfolding can bring in a new one.
 	// The constants of a Boolean operator below an arithmetic one are merged
 	// first, so that the arithmetic folds: `{4} / ({1} ^ {2})` is `{1}`.
 	bf = fuse_constants<node>(eliminate_functional_quantifiers<node>(bf));
@@ -5484,8 +5492,6 @@ result<tref> bf_normalizer_without_rec_relation(tref bf) {
 	TAU_TRY(tref reduced, bf_reduced_dnf<node>(bf));
 	LOG_DEBUG << "Reduced DNF of the Boolean function: " << LOG_FM(reduced);
 	auto reduce_term = [](tref n) {
-		result<tref> r;
-		TAU_TRY(n, second_order::resolve_values<node>(n));
 		return bf_reduced_dnf<node>(fuse_constants<node>(
 			eliminate_functional_quantifiers<node>(n)));
 	};

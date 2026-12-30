@@ -282,9 +282,11 @@ result<tref> normalize_non_temp(tref fm) { return normalize_non_temp_for<node>(f
  *
  * A caller that Boole-decomposes a term runs it first: the decomposition
  * substitutes a variable without regard to a functional binder of the same
- * name. A body with arithmetic, casts, min/max, a call over the bound
- * variable or a nested functional quantifier keeps its quantifier; such a
- * binder is renamed (`fq<N>`) only when its name also occurs free in @p fm.
+ * name. Where the body applies a term with the bound variable, as in x(0),
+ * the value is the one of second_order::resolve_values. A body with
+ * arithmetic, casts, min/max, a call over the bound variable, an application
+ * that cannot be read or a nested functional quantifier keeps its quantifier;
+ * such a binder is renamed (`fq<N>`) only when its name also occurs free in @p fm.
  * @tparam node Tree node type.
  * @param fm Formula to rewrite.
  * @return The rewritten formula, or @p fm itself when it has no functional
