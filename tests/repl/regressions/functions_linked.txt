@@ -23,6 +23,23 @@ bound_function_hides_a_temporal_definition
 	right T
 	> valid p(x:sbf) := G (x = 0). q(x:sbf) := ex p:bf<sbf>[1->1] p(x) = 0. G q(hemi(1:sbf -> o1[t]:sbf)(1:sbf))
 
+# The same for an element, in each of the three spellings.
+a_bound_element_hides_a_definition_in_all_three_spellings
+	right T
+	> a(x:sbf):sbf := x'
+	> valid all a:sbf (a(0) = a:sbf(0) && a(0) = (a:sbf)(0))
+
+a_parameter_hides_a_definition
+	right F
+	> a(x:sbf):sbf := x'
+	> p(a:sbf) := a(0) = 1
+	> sat p({x1}:sbf)
+
+a_free_name_with_a_definition_is_its_call
+	right T
+	> a(x:sbf):sbf := x'
+	> sat a(0) = 1
+
 # Only a definition has an index: the call is the one that is defined, and it maps 0 to 1.
 indexed_recurrence_keeps_its_definition
 	right F
