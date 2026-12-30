@@ -875,8 +875,21 @@ struct formula_regions {
 			body = mine ? tau::build_wff_or(body, step)
 				: tau::build_wff_and(body, step);
 		}
+		trefs vars = picks(body);
+		if (!closed_type) {
+			// A stream with two values is read at both in the parts that
+			// read it. So those go first, by how many comparisons they
+			// stand in: each copy of a part copies the streams still in it.
+			subtree_map<node, size_t> uses;
+			for (tref c : tau::get(body).select_top(is_atomic_fm<node>))
+				for (tref v : tau::get(c).select_top(is_child<node, tau::io_var>))
+					++uses[v];
+			auto place = [&](tref v) { return dq.is_two_element(v)
+				? uses[v] : std::numeric_limits<size_t>::max(); };
+			std::ranges::stable_sort(vars, {}, place);
+		}
 		bool first = true;
-		for (tref var : picks(body)) {
+		for (tref var : vars) {
 			// each value of a two-element type taken out doubles the text;
 			// norm() counts the last one
 			if (!closed_type && !first && !charge_once(body))
