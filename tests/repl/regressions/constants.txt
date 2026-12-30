@@ -498,6 +498,21 @@ this_keeps_a_constant_in_a_rule_that_gives_way_in_part
 	> F
 	> F
 
+# The same for an output that is a number. The run chooses c = 1, since o1 is 1 at step 0.
+this_keeps_a_constant_in_a_rule_of_a_number_that_gives_way_in_part
+	needs ltlsynt
+	input i1 0 1 0 1
+	right o1 1 0 1 0
+	right text o3\[1\](:tau)? +:= [^\n]*<:c>
+	right text o3\[3\](:tau)? +:= [^\n]*<:c>
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 4 steps o1[0]:bv[2] = { 1 }:bv[2] && G (o1[t]:bv[2] = <:c>:bv[2] && o3[t]:tau = this[t] && u[t] = i0[t])
+	> { G (i1[t]:bv[1] = 1 -> o1[t]:bv[2] = 0) }:tau
+	> F
+	> F
+	> F
+
 # The c of the update is the c of the run once the update holds. Both rules
 # are read at 1, and in this[t] both have the one symbol: o1 and o2 can be 0
 # together, and not o1 alone.
