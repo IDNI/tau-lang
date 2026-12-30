@@ -1799,6 +1799,21 @@ private:
 		}
 		return no_rule_ ? x : followed_[x] = out;
 	}
+	// x as the first step of its clause asks it. Nothing was before that step, so
+	// a since or a trigger that stands under no other operator over time says there
+	// what its right side says. Followed at every step, one over many goals would
+	// take a flag for each set of them.
+	std::map<int, int> at_first_;
+	int at_first(int x) {
+		const formula f = f_[x];
+		const bool joins = f.k == op::conj || f.k == op::disj;
+		if (!joins && f.k != op::neg && f.k != op::since
+			&& f.k != op::since_ahead && f.k != op::trigger_ahead) return x;
+		if (auto it = at_first_.find(x); it != at_first_.end()) return it->second;
+		const int out = joins ? join_each(f.k, x, [&](int o) { return at_first(o); })
+			: f.k == op::neg ? neg(at_first(f.a)) : at_first(f.b);
+		return at_first_[x] = out;
+	}
 	int since_followed(int p, int q) {
 		if (is_past(p) && is_past(q)) return since_(p, q);
 		if (stays(q)) return q;
@@ -2514,8 +2529,9 @@ private:
 		if (c.k == clause_expr::kind::all) for (const auto& p : c.of) gather(p);
 		else gather(c);
 		for (int i : used) {
-			const auto [over, runs, x, start] = starts_[i];
+			const auto [over, runs, asked, start] = starts_[i];
 			if (refused_) break;
+			const int x = at_first(asked);
 			const int y = followed(over < 0 ? under_invariants(x, start, holds[start]) : x);
 			exprs_[i] = over < 0 ? at_start(y)
 				: tracked(op::start, y, over, conj(runs, neg(prev(since_(true_,
