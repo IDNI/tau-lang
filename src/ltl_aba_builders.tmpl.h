@@ -1529,19 +1529,21 @@ static result<tref> winning_constants(tref fm, constants_needed need)
 	};
 	auto game = play();
 	if (!game) return r;
-	// A choice of constants needs just one win. A condition can also
-	// be negated, even after projection of the steps before the start.
-	// The cheaper game answers that question only if it covers everyone.
+	// Even a single choice has to prefer the least winning values.
+	// Keep a proper subset only as a witness if the exact game
+	// gives no region. It can never answer a full-region question.
+	htref fallback;
 	if (sufficient_only && game->verdict == realizable) {
 		auto covered = winning(*game);
 		if (covered.has_value() && covered.value()
-			&& (tau::get(covered.value()).equals_T()
-				|| (need == constants_needed::one_win
-					&& !tau::get(covered.value()).equals_F()))) {
+			&& tau::get(covered.value()).equals_T()) {
 			const tref region = covered.value();
 			r.append(std::move(covered).report());
 			return r.with_value(region);
 		}
+		if (need == constants_needed::one_win && covered.has_value()
+			&& covered.value() && !tau::get(covered.value()).equals_F())
+			fallback = tau::geth(covered.value());
 	}
 	// Keep the hidden game in scope while reading its strategy.
 	std::optional<scoped_value<bool>> hidden;
@@ -1557,6 +1559,7 @@ static result<tref> winning_constants(tref fm, constants_needed need)
 		if (upper->verdict == unrealizable) return r.with_value(tau::_F());
 		if (upper->verdict != realizable && game->verdict != undecided) {
 			set_aside(*upper);
+			if (fallback) return r.with_value(fallback->get());
 			return r.with_value(nullptr);
 		}
 		game = std::move(upper);
@@ -1568,6 +1571,7 @@ static result<tref> winning_constants(tref fm, constants_needed need)
 		return r;
 	}
 	TAU_TRY(tref condition, winning(*game));
+	if (!condition && fallback) condition = fallback->get();
 	return r.with_value(condition);
 }
 
