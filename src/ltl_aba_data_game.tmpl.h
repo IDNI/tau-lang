@@ -8700,6 +8700,8 @@ template <NodeType node> static bool is_clock_of_run(tref n);
 // interpreter.tmpl.h
 template <NodeType node>
 static std::set<std::string> update_carrying_streams(tref fm, bool* compares = nullptr);
+template <NodeType node>
+void quoted_update_input_reads(tref fm, trefs& reads);
 // ltl_aba_compositional.tmpl.h
 template <NodeType node>
 static void conjuncts_under_time(tref fm, const trefs& time, trefs& out);
@@ -8775,8 +8777,12 @@ static bool disjoint_update_copies(tref fm, const std::set<std::string>& carrier
 // literal. A comparison of samples alone takes just two branches, even
 // for an infinite type. A read mixed with a future value can instead be
 // tabulated over a finite type. Keep the original question if that fails.
+// With @p quoted_at_steps an input that only the values name keeps its
+// reads there, and each step of the run puts its sample in.
 template <NodeType node>
-static tref written_values_at_step(tref fm, tref marked = nullptr) {
+static tref written_values_at_step(tref fm, tref marked = nullptr,
+	const bool quoted_at_steps = false)
+{
 	using tau = tree<node>;
 	using steps = unplayed_steps<node>;
 	const bool program = !marked;
@@ -8794,6 +8800,18 @@ static tref written_values_at_step(tref fm, tref marked = nullptr) {
 	std::map<std::string, tref> streams;
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
 		streams.emplace(get_var_name<node>(v), v);
+	// An input that only the values name has its samples too: a run
+	// reads it at every step for them, and a verdict asks what it plays.
+	std::set<std::string> quoted;
+	trefs reads;
+	quoted_update_input_reads<node>(marked, reads);
+	for (tref v : reads) {
+		const auto& name = get_var_name<node>(v);
+		if (streams.contains(name)) continue;
+		quoted.insert(name);
+		if (!quoted_at_steps)
+			streams.emplace(name, read_steps_back<node>(v, 0));
+	}
 	subtree_map<node, tref> changes;
 	for (tref a : tau::get(marked).select_top(is_atomic_fm<node>)) {
 		const auto written = tau::get(a).select_top(is_carried_constant<node>);
@@ -8809,7 +8827,8 @@ static tref written_values_at_step(tref fm, tref marked = nullptr) {
 		const bool fixed = is_io_initial<node>(at);
 		const int_t base = fixed ? get_io_time_point<node>(at) : steps_ahead<node>(at);
 		subtree_map<node, tref> samples, known;
-		bool complete = true;
+		subtree_set<node> quoted_samples;
+		bool complete = true, waits = false;
 		steps ask;
 		ask.read = [&](tref v, int_t j) -> typename steps::sample {
 			const int_t when = is_io_initial<node>(v) ? get_io_time_point<node>(v)
@@ -8823,7 +8842,10 @@ static tref written_values_at_step(tref fm, tref marked = nullptr) {
 			// shared by its literals. Other reads still see this move.
 			if (s == streams.end() && name != "this"
 				&& is_input_stream<node>(v)
-				&& base >= -(when + 1)) return {};
+				&& base >= -(when + 1)) {
+				waits |= quoted.contains(name);
+				return {};
+			}
 			// A comparison can itself be the only constraint on an
 			// output of this move. Its value is still the player's to
 			// choose. Never invent a past step or an input to read.
@@ -8842,6 +8864,7 @@ static tref written_values_at_step(tref fm, tref marked = nullptr) {
 			const tref key = tau::build_bf_uconst("", name + "[" + std::to_string(when)
 				+ "]", tid);
 			samples.emplace(tau::trim(key), tau::get(tau::bf, read));
+			if (quoted.contains(name)) quoted_samples.insert(tau::trim(key));
 			return { steps::found::played, key };
 		};
 		auto split = [&](auto&& self, size_t room) -> tref {
@@ -8851,6 +8874,7 @@ static tref written_values_at_step(tref fm, tref marked = nullptr) {
 			for (tref c : written) {
 				const auto& t = tau::get(c)[0];
 				const tref value = with_spec<tref>(t, [&](const auto& x) -> tref {
+					waits = false;
 					auto changed = with_formula_changed(x, [&](tref f) {
 						if (test || parameter || !complete) return f;
 						if (holds_past_operator<node>(f)
@@ -8868,6 +8892,13 @@ static tref written_values_at_step(tref fm, tref marked = nullptr) {
 							if (vars.empty()) continue;
 							if (std::ranges::all_of(vars, [&](tref v) { return samples.contains(v); })) {
 								test = p;
+								return f;
+							}
+							// No table for such an input. The step has its
+							// sample, whatever the size of the type.
+							if (std::ranges::any_of(vars, [&](tref v) {
+								return quoted_samples.contains(v); })) {
+								complete = false;
 								return f;
 							}
 							for (tref v : vars) if (samples.contains(v)) {
@@ -8896,9 +8927,11 @@ static tref written_values_at_step(tref fm, tref marked = nullptr) {
 						if (body.equals_F() || (closed && *changed == false))
 							return build_bf_f_type<node>(tid);
 					}
+					// A value that waits for a sample keeps its mark: a step
+					// supplies the values marked so. A verdict has no steps.
 					using BA = std::decay_t<decltype(x)>;
 					return build_bf_ba_constant<node>(
-						typename node::constant(BA(*changed, false)), tid);
+						typename node::constant(BA(*changed, program && waits)), tid);
 				});
 				if (!complete) return nullptr;
 				if (test || parameter) break;
@@ -8938,7 +8971,8 @@ static tref written_values_at_step(tref fm, tref marked = nullptr) {
 			return cases;
 		};
 		const tref value = split(split, data_game_tabulate_max);
-		if (!value) return fm;
+		if (!value) return quoted.empty() || quoted_at_steps ? fm
+			: written_values_at_step<node>(fm, program ? nullptr : marked, true);
 		changes.emplace(a, value);
 	}
 	return changes.empty() ? fm : rewriter::replace<node>(marked, changes);

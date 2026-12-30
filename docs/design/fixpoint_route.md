@@ -213,11 +213,20 @@ guard. The new program's reads stay inside the value.
 A comparison can be the only constraint on an output of the current
 move. Two sets testing `o2[-1] = 1` and `o4[-1] = 1` on bits can both
 equal `u` by choosing equal bits, starting with the first move. This
-introduces no input and supplies no missing history. Where the
-substitution would require an earlier unplayed step, a past operator,
-the run clock or an unfinished finite split, the original question
-stays in place. Constants outside update carriers keep their ordinary
-comparison over every past.
+introduces no input and supplies no missing history.
+
+An input can stand in the values alone. Where one names it at a
+position before the update, the run reads it at every step
+(`quoted_update_input_reads`), so its samples are those of any other
+input, in a program and in a verdict. It gets no table of its values:
+where a test also reads the new program's own steps, the value keeps the
+read. In a program it then keeps its mark `run_update`, and each step
+puts the sample in.
+
+Where the substitution would require an earlier unplayed step, a past
+operator, the run clock or an unfinished finite split, the original
+question stays in place. Constants outside update carriers keep their
+ordinary comparison over every past.
 
 Before any code window, `solve_data_game` finds remaining values marked
 `run_update`. A class for one stream already commits to all its tests.
