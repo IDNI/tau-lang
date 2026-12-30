@@ -72,13 +72,14 @@ element_of_sbf_applied_can_be_one
 	right T
 	> sat ex a:sbf a(0) = 1
 
-# A bit vector is no function: a call of it is refused, not read as a product.
-element_of_a_bit_vector_applied_is_refused
-	right refused
+# An algebra without letters: the element gives itself at every argument. That is no product with
+# the argument either, which would be 0 for every a in the second question.
+element_of_a_bit_vector_applied_gives_itself
+	right T
 	> sat ex a:bv[8] a(1) = 1
 
-element_of_tau_applied_is_refused
-	right refused
+element_of_tau_applied_gives_itself
+	right F
 	> valid all a:tau a(0) = 0
 
 element_without_a_known_algebra_applied_is_refused
