@@ -1,0 +1,157 @@
+# Findings of earlier versions, asked anew. Each comment names the section of README that decides.
+
+# README, Lookback initialization 7: the verdict stands where no choice changes the truth.
+# From step 1 on both reads exist and both sides are true, so the sometimes is met.
+sometimes_beside_two_missing_reads_that_change_nothing
+	right T
+	> valid sometimes ((o1[t-1]:sbf = 0 -> o1[t-1]:sbf = 0) || (o2[t-1]:sbf = 0 <-> o2[t-1]:sbf = 0))
+
+# README, Functions and predicates: a relative index matches where its steps back stay at 0 or above, and a
+# call that no rule covers can remain as written. f[1] has no rule, f[2] is f[0].
+call_without_a_rule_beside_one_that_is_written_out
+	right text %[0-9]+: [^\n]*f\[1\]\(y
+	right text %[0-9]+: [^\n]*y(:sbf)? = 0
+	right no %[0-9]+: [^\n]*f\[2\]
+	> f[0](x:sbf) := x = 0. f[n](x:sbf) := f[n-2](x)
+	> n f[1](y:sbf) && f[2](y)
+
+# README, Applying a function: on a free element the type stands on the first application, as in
+# `a:sbf(0) = a(1)`, and the answer of qelim can be used as a formula. Without it `<:c>(1)` can be read as a product.
+qelim_writes_the_type_where_it_applies_a_constant
+	right text %[0-9]+: [^\n]*<:c>:sbf\([01]\)[^\n]*=
+	> qelim ex f:sbf f(0) = <:c>:sbf
+
+# README, Several indexes. Two readings. The row z[n-1,] is no earlier row of y, since z never calls y, and every
+# cell is T. Or `also through another relation` refuses each earlier row at the inner index, whatever relation it is of.
+earlier_row_of_a_relation_that_never_comes_back
+	open
+	right T
+	> z[n,0]() := T. z[n,m]() := z[n,m-1](). y[0,m]() := T. y[n,0]() := T. y[n,m]() := z[n-1,m](). n y[,]()
+
+# README, Steps without a value: a starred read copies the step before the update when the run has it. So the
+# first value asks o2 = 1 at its first step and the second asks nothing there. Comparing updates: not equal.
+starred_read_and_one_from_the_next_step_on_are_two_updates
+	right o3 0
+	> i0:tau := in console
+	> i3:tau := in console
+	> run 1 step G (u[t] = i0[t] && o1[t]:bv[1] = 1 && (o3[t]:bv[1] = 1 <-> i0[t] = i3[t]))
+	> G (o2[t]:bv[1] = o1[t-1*]:bv[1])
+	> G ([t > 0] -> o2[t]:bv[1] = o1[t-1]:bv[1])
+
+# README, Goals. Two readings. The goal is met at step 1, so the older rule holds from there on (What stays, 2).
+# Or `the first step at which it can be whatever the inputs` is step 3 for every input, and o1 is 1 there once more.
+goal_met_early_for_this_input_is_not_met_again
+	open
+	input i1 0 0 0 0 0 0
+	right o1 0 1 0 0 0 0
+	> i0:tau := in console
+	> i1:bv[1] := in file("i1")
+	> run 6 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 0)
+	> G (([t = 0] && i1[t]:bv[1] = 0) -> o1[t]:bv[1] = 1) && G (([t < 2] && i1[0]:bv[1] = 1) -> o1[t]:bv[1] = 0) && F (o1[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+	> F
+
+# README, Steps without a value: a comparison with a missing step has a truth of its own, also `o9[t-1] = o9[t-1]`.
+# So has the one whose term is 0 for every value. Where it is F the constant has no program, so it is not taken.
+constant_in_a_rule_with_a_missing_read_times_zero
+	right text no update was performed
+	right o1 0 0
+	> run 2 steps G (u[t] = { G (o1[t]:bv[1] = 1 && (o9[t-1]:bv[1] & 0) = 0) }:tau && o1[t]:bv[1] = 0)
+
+# README, Steps without a value: Tau refuses an update only if the choice matters. The second side asks o3 = 1 and
+# o3 = o4 of the step before, which is 0 from its step 1 on. It is empty either way, so o4 = 0 is taken.
+empty_side_that_looks_back_beside_a_complement
+	right no no update was performed
+	right o4 x 0 0
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> ({ G (o4[t]:bv[1] = 0) }:tau | ({ G (o4[t]:bv[1] = 0) }:tau & { G (o3[t]:bv[1] = 1 && o3[t]:bv[1] = o4[t-1]:bv[1]) }:tau)) & { G (o9[t]:bv[1] = 1) }:tau'
+	> F
+	> F
+
+# README, Steps without a value: the choice does not matter, however many comparisons lack their step.
+# o1 = 1 makes the second statement true for all the values of the five.
+five_missing_reads_that_change_nothing
+	right no no update was performed
+	right o1 0 1 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t > 0] || o1[t]:bv[1] = 1 || (o4[t-1]:bv[1] = 1 && o5[t-1]:bv[1] = 1 && o6[t-1]:bv[1] = 1 && o7[t-1]:bv[1] = 1 && o8[t-1]:bv[1] = 1))
+	> F
+	> F
+
+# README, Steps without a value and Past operators. At the first step of the update the right side of T is false
+# now, so the T is false whatever its left side was. Nothing hangs on o9, and the update is taken.
+trigger_that_fails_at_once_does_not_need_its_left_side
+	right no no update was performed
+	right o1 0 1 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && !((o9[t-1]:bv[1] = 1) T [t > 0])
+	> F
+	> F
+
+# README, Steps without a value: one written comparison has one truth for all the values of a quantified variable.
+# So the update hangs on the missing o9: it is refused for that read, and its value is not 0.
+words_of_an_update_over_all_x_that_hangs_on_a_missing_read
+	right text no update was performed
+	right text o9
+	right no solved to 0
+	> i0:tau := in console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = 1)
+	> G (o3[t]:bv[1] = 1) && G ([t > 0] || (all x:bv[1] o9[t-1]:bv[1] = x))
+	> F
+	> F
+
+# README, Typed widths: the shown value means the same when the line is typed again. So either its mode is
+# shown, or the two words of 8 bits are cast to the 9 bits of their sum.
+value_written_by_a_run_keeps_the_width_of_its_sum
+	right text o1\[0\][^\n]*:= [^\n]*(overflow off|\(bv\[9\]\) *i3\[t\]:bv\[8\] *\+ *\(bv\[9\]\) *i4)
+	> run 1 step G (o1[t]:tau = { overflow off. G (o3[t]:bv[9] = i3[t]:bv[8] + i4[t]:bv[8]) }:tau)
+
+# README, Program-level combination of specifications: T, a program exists that chooses the past. REPL options:
+# the check skips a formula only if its lookback is at least the number of steps, here 1 against 8.
+self_check_of_a_value_that_reads_before_its_start
+	flags --ltl-self-check-steps 8
+	right T
+	right no not checked
+	> realizable { always (o1[t]:sbf = o1[t-1]:sbf && o3[t]:sbf = o1[t-1]:sbf) }:tau != 0
+
+# README, Streams and Comparing updates: sat refuses `o1[-1]`, which no run plays. The other reading is Lookback
+# initialization 7: no choice changes the truth here, so the verdict stands, and it is F.
+fixed_read_before_the_start_beside_a_contradiction
+	right refused
+	> sat (o1[-1]:bv[1] = 0) && (o1[0]:bv[1] = 0) && (o1[0]:bv[1] = 1)
+
+# README, Typed widths: `overflow on` is the default, and sums wrap. 3 is odd, so the steps 2, 5, 8, ... come to
+# every word of 32 bits, to 1 as well.
+counter_by_three_comes_to_one_after_it_wraps
+	open
+	flags --time-limit 20
+	right T
+	> sat o1[0]:bv[32] = {2} && G ([t > 0] -> o1[t] = o1[t-1] + {3}) && F (o1[t] = {1})
+
+# README, Finite traces: a plain read past the end makes its comparison false. A trace that has the step 100000
+# has o1 = 0 there, and on a shorter one the last comparison is false.
+far_step_against_a_rule_over_finite_traces
+	flags --time-limit 20
+	right F
+	> set ltl-semantics finite
+	> sat (G (o1[t]:bv[1] = 0)) && o1[100000]:bv[1] = 1
+
+# README, Exact (widened) arithmetic mode: `'` runs at the width of its atom. 200 & 248 is 200, whose complement is 55
+# at 8 bits, in the assignment to x, and 311 at 9 bits, beside the sum. 55 + y is 311 for no y of 8 bits.
+one_complement_at_the_width_of_each_atom
+	right F
+	> set bv-widening on
+	> sat ex x:bv[8] ex y:bv[8] (x = ({200}:bv[8] & {248}:bv[8])' && x + y = ({200}:bv[8] & {248}:bv[8])')
+
+# README, Variables: with charvar off `Goo = 0` is `G (oo = 0)`.
+letter_of_always_that_touches_a_name_with_charvar_off
+	right text %[0-9]+: [^\n]*oo = 0
+	right no %[0-9]+: [^\n]*Goo
+	> set charvar off
+	> n Goo = 0
