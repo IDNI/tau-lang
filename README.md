@@ -3813,6 +3813,10 @@ The two entries start at 0. At step 1 only `o1.b0` is 1. At steps
 2 and 3 both are 1. For a function with two arguments `o1.b01` is the
 entry at (0, 1).
 
+A function with n arguments has 2^n such streams, so this is a way for
+small functions, of about four arguments. With more, a question can take
+very long.
+
 ### What is not supported
 
 The arguments and results must belong to a Boolean algebra. Tau refuses
