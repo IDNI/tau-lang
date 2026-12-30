@@ -1,0 +1,22 @@
+# An update that looks back, or that reads the clock of the run, is carried by the run until it is
+# known what was played. The unions speak of other outputs, one choice each.
+
+# o1 is 1 at every step, so o2 is 1 from the step of the update on.
+update_that_looks_back_beside_16_unions
+	right o2 x 1 1
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 3 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G (o2[t]:bv[1] = o1[t-1]:bv[1]) }:tau & ({ G (o3[t]:bv[1] = 0) }:tau | { G (o3[t]:bv[1] = 1) }:tau) & ({ G (o4[t]:bv[1] = 0) }:tau | { G (o4[t]:bv[1] = 1) }:tau) & ({ G (o5[t]:bv[1] = 0) }:tau | { G (o5[t]:bv[1] = 1) }:tau) & ({ G (o6[t]:bv[1] = 0) }:tau | { G (o6[t]:bv[1] = 1) }:tau) & ({ G (o7[t]:bv[1] = 0) }:tau | { G (o7[t]:bv[1] = 1) }:tau) & ({ G (o8[t]:bv[1] = 0) }:tau | { G (o8[t]:bv[1] = 1) }:tau) & ({ G (o9[t]:bv[1] = 0) }:tau | { G (o9[t]:bv[1] = 1) }:tau) & ({ G (o10[t]:bv[1] = 0) }:tau | { G (o10[t]:bv[1] = 1) }:tau) & ({ G (o11[t]:bv[1] = 0) }:tau | { G (o11[t]:bv[1] = 1) }:tau) & ({ G (o12[t]:bv[1] = 0) }:tau | { G (o12[t]:bv[1] = 1) }:tau) & ({ G (o13[t]:bv[1] = 0) }:tau | { G (o13[t]:bv[1] = 1) }:tau) & ({ G (o14[t]:bv[1] = 0) }:tau | { G (o14[t]:bv[1] = 1) }:tau) & ({ G (o15[t]:bv[1] = 0) }:tau | { G (o15[t]:bv[1] = 1) }:tau) & ({ G (o16[t]:bv[1] = 0) }:tau | { G (o16[t]:bv[1] = 1) }:tau) & ({ G (o17[t]:bv[1] = 0) }:tau | { G (o17[t]:bv[1] = 1) }:tau) & ({ G (o18[t]:bv[1] = 0) }:tau | { G (o18[t]:bv[1] = 1) }:tau)
+	> F
+	> F
+
+# The update takes effect at step 1, and its rule for o2 begins at step 2 of the run.
+update_with_the_clock_of_the_run_beside_16_unions
+	right o2 x x 1
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 3 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G ([run >= 2] -> o2[t]:bv[1] = 1) }:tau & ({ G (o3[t]:bv[1] = 0) }:tau | { G (o3[t]:bv[1] = 1) }:tau) & ({ G (o4[t]:bv[1] = 0) }:tau | { G (o4[t]:bv[1] = 1) }:tau) & ({ G (o5[t]:bv[1] = 0) }:tau | { G (o5[t]:bv[1] = 1) }:tau) & ({ G (o6[t]:bv[1] = 0) }:tau | { G (o6[t]:bv[1] = 1) }:tau) & ({ G (o7[t]:bv[1] = 0) }:tau | { G (o7[t]:bv[1] = 1) }:tau) & ({ G (o8[t]:bv[1] = 0) }:tau | { G (o8[t]:bv[1] = 1) }:tau) & ({ G (o9[t]:bv[1] = 0) }:tau | { G (o9[t]:bv[1] = 1) }:tau) & ({ G (o10[t]:bv[1] = 0) }:tau | { G (o10[t]:bv[1] = 1) }:tau) & ({ G (o11[t]:bv[1] = 0) }:tau | { G (o11[t]:bv[1] = 1) }:tau) & ({ G (o12[t]:bv[1] = 0) }:tau | { G (o12[t]:bv[1] = 1) }:tau) & ({ G (o13[t]:bv[1] = 0) }:tau | { G (o13[t]:bv[1] = 1) }:tau) & ({ G (o14[t]:bv[1] = 0) }:tau | { G (o14[t]:bv[1] = 1) }:tau) & ({ G (o15[t]:bv[1] = 0) }:tau | { G (o15[t]:bv[1] = 1) }:tau) & ({ G (o16[t]:bv[1] = 0) }:tau | { G (o16[t]:bv[1] = 1) }:tau) & ({ G (o17[t]:bv[1] = 0) }:tau | { G (o17[t]:bv[1] = 1) }:tau) & ({ G (o18[t]:bv[1] = 0) }:tau | { G (o18[t]:bv[1] = 1) }:tau)
+	> F
+	> F
