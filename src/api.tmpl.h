@@ -1999,17 +1999,13 @@ template <NodeType node>
 result<bool> decide_program_set(const program_set_expr<node>& expr,
 	tref compiled)
 {
-	result<bool> r;
-	// The literals share u, and what the whole writes is read at its step.
-	if constexpr (pack_has_tau_ba_v<node>) {
-		TAU_TRY(compiled, with_writes_decided<node>(compiled));
-	}
 	const bool both = program_set_route_param == "both";
 	if (!both && program_set_route_param != "runs"
 		&& !program_set_left_to_ltlsynt<node>(compiled))
 		return api<node>::decide_realizable(compiled);
 
 	// Under both, each route decides even the sets inside its literals.
+	result<bool> r;
 	auto game = [&] {
 		const scoped_value way{ program_set_route_param,
 			both ? "runs" : program_set_route_param };
@@ -3995,12 +3991,13 @@ result<bool> verdict_of_tree(tref fm, bool started, tree_question question,
 	auto ask = [&](tref f) {
 		// A strategy of the weaker reading alone must not be exported.
 		bool first = true;
-		return decide_divisions<node>(f, [&](tref reading) -> result<bool> {
+		return decide_divisions<node>(f, [&](tref reading) {
 			// Give the decision and its self-check the same move. In
 			// particular, valid has yet to rename the inputs of that move.
-			result<bool> r;
-			if constexpr (pack_has_tau_ba_v<node>) {
-				TAU_TRY(reading, with_writes_decided<node>(reading));
+			if constexpr (pack_has_tau_ba_v<node>) if (reading) {
+				const use_hooks_guard<node> keep(false);
+				reading = written_values_at_step<node>(reading,
+					with_updates_marked<node>(reading, nullptr));
 			}
 			if (std::exchange(first, false)) return decide(reading);
 			strategy_export_scope discard;

@@ -148,9 +148,6 @@ template <NodeType node> tref close_over_constants(tref f, bool exists);
 // The refusal of a time t outside every temporal operator (api.tmpl.h).
 template <NodeType node> result<bool> check_spec_time(tref input);
 
-// ltl_aba_data_game.tmpl.h
-template <NodeType node> result<tref> with_writes_decided(tref fm);
-
 // The set expression of a set of programs (program_set.h). A set built by
 // `~`, `|`, `+`, or by `&` with such an operand, keeps the expression it
 // came from beside the Boolean combination of its formulas in its main;
@@ -2250,7 +2247,6 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 				}
 				if (tests->reads_output(main)) {
 					TAU_TRY(tref fm, decided_constant<node>(after.nso_rr));
-					TAU_TRY(fm, with_writes_decided<node>(fm));
 					TAU_TRY(fm, second_order::operator_domain<node>(fm, one));
 					TAU_TRY(fm, constant_at_step_zero<node>(fm));
 					return tests->empty(one ? inputs_as_outputs<node>(
@@ -2343,10 +2339,6 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 		return cached_tau_ba_predicate(*this, verdicts, [this, one]() -> result<bool> {
 			result<bool> r;
 			TAU_TRY(tref fm, decided_constant<node>(nso_rr, run_update));
-			// An update that a run carries is read at the steps of the run.
-			if (!run_update || !run_update_depth) {
-				TAU_TRY(fm, with_writes_decided<node>(fm));
-			}
 			// Zero asks for a realizing program, one for a violating
 			// trace. Both range only over admissible operator images.
 			TAU_TRY(fm, second_order::operator_domain<node>(fm, one));
@@ -2598,11 +2590,6 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	// needed, on the text as written.
 	if (keeps_quantifier_over_time<node>(applied))
 		return r.with_value(with_term(applied));
-	// So does a set that compares what it writes for u: it is decided with
-	// these sets at their steps, which keeps the verdict and not the programs.
-	if (const auto asked = with_writes_decided<node>(applied);
-		!asked.has_value() || asked.value() != applied)
-			return r.with_value(with_term(applied));
 	const bool may_be_valid = !negates_realizable(fm);
 	LOG_DEBUG << "Constant to normalize: " << LOG_FM(applied);
 	TAU_TRY(tref simplified, simp_tau_unsat_valid<node>(applied, 0, false,
