@@ -105,8 +105,8 @@ struct move_tests {
 		bool comparison;
 		std::optional<bool> changes = {};
 		using set = program_set_expr<node>;
-		result<projection> (*for_all)(const set&, int_t) = nullptr;
-		int_t start = 0;
+		result<projection> (*for_all)(const set&, const std::function<bool(tref)>&) = nullptr;
+		std::function<bool(tref)> unread; // the reads it is for
 	};
 	static inline thread_local set_test* expression = nullptr;
 };

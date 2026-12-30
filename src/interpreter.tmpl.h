@@ -5555,13 +5555,27 @@ static result<bool> changes_membership(unplayed_steps<node>& ask,
 	return r.with_value(changes);
 }
 
+// Whether a read on the update's clock is one of an input whose value nobody has now: its
+// step did not read it, or the run dropped the step.
+template <NodeType node>
+static std::function<bool(tref)> unread_inputs_of(const unplayed_steps<node>& ask) {
+	return [read = ask.read](tref v) {
+		using found = typename unplayed_steps<node>::found;
+		if (!is_unread_input<node>(v, 0)) return false;
+		const found kind = read(v, 0).kind;
+		return kind == found::lost || kind == found::dropped;
+	};
+}
+
 // The same program must satisfy the expression at every valuation of
 // the unread prefix. Intersect the readings of the *whole* expression,
 // before any selector or counterexample path is chosen. Test predicates
 // of the prefix, keeping their joint feasibility, never a list of words.
+// A literal that stayed as written, for a stream that nobody played, can
+// read an input with a value: @p unread tells these apart.
 template <NodeType node>
 static result<typename move_tests<node>::projection> for_every_unread_set(
-	const program_set_expr<node>& whole, int_t start)
+	const program_set_expr<node>& whole, const std::function<bool(tref)>& unread)
 {
 	using tau = tree<node>;
 	using set = program_set_expr<node>;
@@ -5569,9 +5583,6 @@ static result<typename move_tests<node>::projection> for_every_unread_set(
 	using projection = typename move_tests<node>::projection;
 	bool sufficient_only = false;
 	const use_hooks_guard<node> hooks_on(true);
-	auto unread = [start](tref v) {
-		return is_unread_input<node>(v, 0) && get_io_time_point<node>(v) >= -start;
-	};
 	auto reads = [&](tref f) {
 		trefs vs = tau::get(f).select_top(is<node, tau::variable>);
 		std::erase_if(vs, std::not_fn(unread));
@@ -5878,7 +5889,7 @@ tref interpreter<node>::update_literal_at_step(tref fm,
 	if (ask.unresolved) return nullptr;
 	if (set && ask.unread_input) {
 		set->for_all = for_every_unread_set<node>;
-		set->start = ask.start;
+		set->unread = unread_inputs_of<node>(ask);
 	}
 	return run_clock_as_own<node>(here, ask.start, true);
 }
@@ -12437,7 +12448,8 @@ result<tref> interpreter<node>::update_specification(tref value) {
 					f = unplayed_steps<node>::at_first_step(f, time_point);
 				return result<tref>{}.with_value(ask.with_some_values(f, true)); }));
 			if (ask.unread_input) {
-				TAU_TRY(auto projected, for_every_unread_set<node>(here, time_point));
+				TAU_TRY(auto projected, for_every_unread_set<node>(here,
+					unread_inputs_of<node>(ask)));
 				expr = std::move(projected.programs);
 				// Only a winning subset can be used as the update.
 				// The ordinary planner could report a losing candidate

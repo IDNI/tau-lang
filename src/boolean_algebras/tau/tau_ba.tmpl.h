@@ -2135,7 +2135,7 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 					TAU_TRY(whole, program_set_of_term<node>(
 						tau_ba_detail::element_term_tree(sampled)));
 				}
-				TAU_TRY(auto projected, set_test.for_all(whole, set_test.start));
+				TAU_TRY(auto projected, set_test.for_all(whole, set_test.unread));
 				proof = projected.proof;
 				auto value = [](const auto& self, const set& e) -> tau_ba {
 					using kind = typename set::kind;
