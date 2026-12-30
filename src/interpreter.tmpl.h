@@ -5628,7 +5628,8 @@ struct programs_for_every_value {
 // read an input with a value: @p unread tells these apart.
 template <NodeType node>
 static result<programs_for_every_value<node>> for_every_unread_set(
-	const program_set_expr<node>& whole, const std::function<bool(tref)>& unread)
+	const program_set_expr<node>& whole, const std::function<bool(tref)>& unread,
+	int_t start)
 {
 	using tau = tree<node>;
 	using set = program_set_expr<node>;
@@ -5846,8 +5847,13 @@ static result<programs_for_every_value<node>> for_every_unread_set(
 				replace.emplace(tau::get(tau::bf, bit), yes
 					? build_bf_f_type<node>(type) : build_bf_t_type<node>(type));
 			} else replace.emplace(test, yes ? tau::_T() : tau::_F());
+			// A set that is empty now, as `G ([t = 0] -> F)`, or full leaves no side to choose.
 			TAU_TRY(auto side, program_set_detail::map_literals<node>(e, [&](tref f) {
-				return result<tref>{}.with_value(tau::reget(rewriter::replace<node>(f, replace)));
+				f = tau::reget(rewriter::replace<node>(f, replace));
+				const auto told = ltl_finite_routing() ? std::nullopt
+					: unplayed_steps<node>::decided_by_clocks(
+						run_clock_as_own<node>(f, start, true));
+				return result<tref>{}.with_value(!told ? f : *told ? tau::_T() : tau::_F());
 			}));
 			// Forget spent samples, keeping every constraint they
 			// impose on the remaining ones and on the move. Thus two
@@ -12762,7 +12768,8 @@ result<tref> interpreter<node>::update_specification(tref value) {
 				return result<tref>{}.with_value(ask.with_some_values(f, true)); }));
 			if (ask.unread_input) {
 				const auto unread = unread_inputs_of<node>(ask);
-				TAU_TRY(auto projected, for_every_unread_set<node>(here, unread));
+				TAU_TRY(auto projected, for_every_unread_set<node>(here, unread,
+					time_point));
 				pending_.over_unread = tau::geth(value);
 				expr = std::move(projected.programs);
 				auto undecided = [&](const std::string& found) -> result<tref> {

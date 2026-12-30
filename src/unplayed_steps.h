@@ -354,6 +354,22 @@ public:
 		return asked.empty() ? text : rewriter::replace<node>(text, asked);
 	}
 
+	// What the clocks of @p text alone say on every trace, nullopt where they do not decide.
+	static std::optional<bool> decided_by_clocks(tref text) {
+		using namespace early_time_detail;
+		if (refused_by_clocks(text)) return false;
+		text = at_first_step(text);
+		subtree_map<node, tref> held;
+		for (tref s : tau::get(text).select_top(is_child_temporal_quantifier<node>)) {
+			if (!tau::get(s).child_is(tau::wff_always)
+				|| !truth_steps<node>(tau::trim2(s)).second.iv.empty()) return std::nullopt;
+			held.emplace(s, tau::_T());
+		}
+		if (!held.empty()) text = rewriter::replace<node>(text, held);
+		if (has_step(truth_steps<node>(text).second, 0)) return std::nullopt;
+		return true;
+	}
+
 	// The first step at which the clocks of @p text alone make it F, where they make it F on
 	// every trace: an always statement is, where they make its body F at some step.
 	static std::optional<size_t> refused_by_clocks(tref text) {
