@@ -1055,8 +1055,8 @@ public:
 
 	/// @brief The texts of which `u` made @p update at the step just taken, as they were
 	/// typed: the rule it took from an input, or each part of the meet it took, which say
-	/// it together. Empty where the update is made otherwise, as by a union.
-	trefs texts_as_typed(tref update);
+	/// it together. A literal can also carry its own source in @p carried.
+	trefs texts_as_typed(tref update, tref carried = nullptr);
 
 	/// @brief Keep @p texts, which say @p update together, for the plan of that update: its
 	/// reads of steps nobody played are asked for and decided as they were typed.

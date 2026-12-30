@@ -9818,3 +9818,14 @@ intersection_preserves_a_missing_truth_that_its_other_side_allows
 	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
 	> { (ex x:bv[1] (x = 0 && (x = 0 <-> o9[-2]:bv[1] = 0))) && G (o1[t]:bv[1] = 1) }:tau & { G (o2[t]:bv[1] = 1) }:tau'
 	> F
+
+# The offer starts at run step one. Its step -2 precedes the run.
+# The single comparison can be T or F even with identical operands,
+# so the run must report dependence on that step. A folded F is silent.
+found_folded_zero_hides_a_missing_comparison
+	right text the update reads o9 at step -1
+	right text no update was performed
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> o9[-2]:bv[1] != o9[-2]:bv[1]
+	> F

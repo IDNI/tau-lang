@@ -4673,7 +4673,7 @@ static std::set<std::pair<std::string, int_t>> reads_met_in_update(tref fm, cons
 
 /** @internal @copydoc interpreter::texts_as_typed @endinternal */
 template <NodeType node>
-trefs interpreter<node>::texts_as_typed(tref update) {
+trefs interpreter<node>::texts_as_typed(tref update, tref carried) {
 	const tref spec = current_spec_fm();
 	if (!spec) return {};
 	const auto reads = update_carrying_reads<node>(spec, time_point - 1);
@@ -4706,7 +4706,7 @@ trefs interpreter<node>::texts_as_typed(tref update) {
 			if (text) texts.push_back(text);
 			else all_texts = false;
 		}
-		if (!same && (taken || met.empty()) && text && value
+		if (!same && (taken || (met.empty() && !tau::get(update).equals_F())) && text && value
 			&& tree<node>::subtree_equals(value, update)) same = text;
 	}
 	// A value that names no stream is not offered as a rule, and the meet takes it too:
@@ -4725,7 +4725,15 @@ trefs interpreter<node>::texts_as_typed(tref update) {
 	// A meet can have the value of one of its rules where another was folded to T, or to
 	// the same. What that one was typed as is asked with the rest.
 	if (all_texts && !texts.empty()) return texts;
-	return same ? trefs{ same } : trefs{};
+	if (same) return { same };
+	texts.clear();
+	if (!carried) return {};
+	const auto& c = tau::get(tau::trim(carried));
+	if (c.is_ba_constant() && c.get_ba_constant_id())
+		with_spec(c, [&](const auto& x) {
+			if (x.before_folding) texts.push_back(x.before_folding->get());
+		});
+	return texts;
 }
 
 /** @internal @copydoc interpreter::first_open_read_ @endinternal */
@@ -11170,8 +11178,24 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	// A literal is the one specification it holds; the bare `1` or `0`
 	// of a term is the literal T or F.
 	const tref term = tau_expression_term<node>(value);
-	if (!term) return r.with_value(is_update_value_zero<node>(value, this)
-		? nullptr : unpack_tau_constant<node>(value));
+	if (!term) {
+		const tref main = unpack_tau_constant<node>(value);
+		if (!is_update_value_zero<node>(value, this)) return r.with_value(main);
+		if (!main && offered_rules.empty()) return r.with_value(nullptr);
+		// A folded F still owes the same check as a folded T. An
+		// independent zero stays silent and never reaches the planner.
+		const tref zero = main ? main : tau::_F();
+		const auto texts = texts_as_typed(zero, value);
+		if (!texts.empty()) {
+			keep_update_text(zero, texts);
+			TAU_TRY(const tref typed, as_typed_(zero));
+			if (const auto on = typed ? hangs_on_unplayed_(typed) : std::nullopt) {
+				refuse_unplayed_(r.report(), typed, *on);
+				last_update = update_result::refused(spec_revision(), update_refusal::history);
+			}
+		}
+		return r.with_value(nullptr);
+	}
 	// A choice at a missing comparison belongs to its occurrence in
 	// the written text. Restore the leaves before the set is compiled,
 	// while two different texts with the same normal form are distinct.
@@ -11848,9 +11872,8 @@ result<tref> read_update_stream(interpreter<node>& i, const assignment<node>& ou
 	if (i.ctx.type_of(u) != type || !type) return result<tref>{}.with_value(nullptr);
 	auto it = output.find(u);
 	if (began) *began = limits_state::clock::now();
-	if (it == output.end() || !it->second || tree<node>::get(it->second).equals_0()
-		|| tree<node>::get(it->second).equals_F())
-			return result<tref>{}.with_value(nullptr);
+	if (it == output.end() || !it->second)
+		return result<tref>{}.with_value(nullptr);
 	return work_on_update(i, began ? *began : limits_state::clock::now(),
 		[&]() -> result<tref> {
 			auto update = i.update_specification(it->second);
@@ -11859,14 +11882,7 @@ result<tref> read_update_stream(interpreter<node>& i, const assignment<node>& ou
 			// hang on a step that nobody played.
 			const bool folded = !update.value() && tree<node>::get(it->second).equals_1();
 			const tref asked = folded ? tree<node>::_T() : update.value();
-			trefs texts = asked ? i.texts_as_typed(asked) : trefs{};
-			if (asked && texts.empty()) {
-				const auto& c = tree<node>::get(tree<node>::trim(it->second));
-				if (c.is_ba_constant() && c.get_ba_constant_id())
-					with_spec(c, [&](const auto& x) {
-						if (x.before_folding) texts.push_back(x.before_folding->get());
-					});
-			}
+			trefs texts = asked ? i.texts_as_typed(asked, it->second) : trefs{};
 			if (!asked || (folded && texts.empty())) return update;
 			i.keep_update_text(asked, texts);
 			if (folded) return result<tref>{}.with_value(asked);
