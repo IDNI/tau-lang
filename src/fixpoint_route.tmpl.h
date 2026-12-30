@@ -3051,8 +3051,9 @@ trefs corners_of_few(tref test) {
 
 // The one value that @p tests, which hold together, leave @p var, nullptr where they
 // leave a choice. Boolean equations say e(var) = 0 for one term e, so var lies between
-// e(0) and e(1)'. These two are one value exactly when e(0) | e(1) = 1, whatever the
-// writing. With @p differs the tests are `!=`, one of which holds, and var is the value
+// e(0) and e(1)'. That leaves at most one value, e(0), exactly when e(0) | e(1) = 1, and
+// none where e(0) & e(1) != 0: the tests stay in the body and say so with e(0) in them.
+// With @p differs the tests are `!=`, one of which holds, and var is the value
 // for which all fail. A value that reads what @p scope binds cannot go there.
 template <NodeType node>
 tref only_value_left(const trefs& tests, tref var, bool differs, tref scope) {
