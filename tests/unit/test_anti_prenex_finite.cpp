@@ -203,8 +203,8 @@ tref fall(const char* y, tref body) {
 	return chain;
 }
 
-/// The term reference `r(@p arg)` over bv[2]. A chain over `arg` stays open
-/// and is never folded; for any other chain the reference is a coefficient.
+/// The term reference `r(@p arg)` over bv[2]. A chain over a piece that holds
+/// it stays open. For a block without `arg` the reference is a coefficient.
 tref ref_of(const char* arg) {
 	const size_t bv2 = bv_type_id<node_t>(2);
 	return tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
@@ -964,16 +964,18 @@ TEST_CASE("V8: keep mode folds the pure side's chain") {
 
 TEST_CASE("V9: a chain's conjunct freezes the arithmetic atom sharing its "
 	"variable") {
-	// `∃x (x + a = 0 ∧ ∀_y (x·y·r(y)) = 0)`: the chain's piece holds `y` in
-	// a reference, so it stays a chain and its conjunct freezes, taking
-	// the arithmetic atom that shares `x`: both re-wrap as one unit over `x`.
+	// `∃x (x + a = 0 ∧ ∀_y (y ∪ x×b) = 0)`: the finite side does not read `x`
+	// under `×` and the solver has no binder in a term, so the chain's
+	// conjunct freezes, taking the arithmetic atom that shares `x`: both
+	// re-wrap as one unit over `x`.
 	const size_t bv2 = bv_type_id<node_t>(2);
 	const tref x = tau::build_bf_variable("x", bv2);
 	const tref vx = tau::build_variable("x", bv2);
 	const tref xa = build_bf_eq_0<node_t>(tau::build_bf_add(x,
 		tau::build_bf_variable("a", bv2)));
-	const tref xy = build_bf_eq_0<node_t>(fall("y", tau::build_bf_and(
-		tau::build_bf_and(x, tau::build_bf_variable("y", bv2)), ref_of("y"))));
+	const tref xy = build_bf_eq_0<node_t>(fall("y", tau::build_bf_or(
+		tau::build_bf_variable("y", bv2), tau::build_bf_mul(x,
+			tau::build_bf_variable("b", bv2)))));
 	fixture f = make(tau::build_wff_ex(vx, tau::build_wff_and(xa, xy),
 		false), true);
 	const auto sp = arithmetic_split(f);
