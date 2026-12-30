@@ -4,6 +4,7 @@
 #define __IDNI__TAU__NSO_RR_TMPL_H__
 
 #include <array>
+#include <bit>
 #include <limits>
 #include <map>
 #include <ranges>
@@ -21,6 +22,7 @@
 #include "execution.h"
 #include "scoped_value.h"
 #include "boolean_algebras/ba_pack_traits.h"
+#include "heuristics/normalize_arith.h"
 #include "second_order/so_written.h"
 
 #undef LOG_CHANNEL_NAME
@@ -353,6 +355,11 @@ template <NodeType node>
 std::optional<bool> arguments_equal(
 	const std::vector<std::pair<tref, tref>>& pairs, tref* guard);
 
+template <NodeType node>
+static tref with_call_part(tref call, tref part);
+template <NodeType node>
+tref with_arguments(tref call, auto&& value);
+
 // The rules of an expansion, by the calls they take.
 //
 // rule_of compares all matching heads by specificity. Check the name,
@@ -363,12 +370,23 @@ template <NodeType node>
 struct expansion_rules {
 	using tau = tree<node>;
 
+	// What `r[n](x, y) := r[n-1](y, x)` says: only its own call, @ref step below, at
+	// arguments that no index, call or binder stands in. N steps are N times one map of
+	// the arguments, and the body for 2k steps is the one for k put into itself.
+	struct repeated_map {
+		tref index;               // the letter of the head
+		int_t step;
+		std::vector<int_t> others; // the numbers that have a rule of their own
+		mutable std::vector<htref> bodies{}; // for 1, 2, 4, ... steps, as asked for
+	};
+
 	// a rule, whether its body binds a function variable, and the names free
 	// in the body: what a substitution has to keep apart
 	struct entry {
 		rewriter::rule rule;
 		bool binds;
 		std::set<uint64_t> free_names;
+		std::optional<repeated_map> repeats = {};
 
 		explicit entry(const rewriter::rule& r) : rule(r) {
 			const auto& body = tau::get(r.second->get());
@@ -412,6 +430,7 @@ struct expansion_rules {
 		}
 		std::erase_if(fixed_points, [this](const auto& f) {
 			return by_call.contains(f.first); });
+		for (entry& e : rules) find_repeated_map(e);
 	}
 
 	// The rules that may take @p n: those of its name, number of indexes and
@@ -621,6 +640,29 @@ struct expansion_rules {
 		});
 	}
 
+	// The body of the rule @p e, at the index in @p env, for as many steps at once as a
+	// power of two takes without passing a number that has a rule of its own. nullptr
+	// where that is one step only, or none is known to end them.
+	tref body_for_steps(const entry& e, const subtree_map<node, tref>& env) const {
+		if (!e.repeats || !tau::use_hooks || pack_widening_active<node>()) return nullptr;
+		const auto at = env.find(e.repeats->index);
+		if (at == env.end() || !tau::get(at->second).is_integer()) return nullptr;
+		const int_t from = tau::get(at->second).get_integer(), step = e.repeats->step;
+		int_t steps = 0;
+		for (int_t to : e.repeats->others) if (to < from && (from - to) % step == 0)
+			steps = steps ? std::min(steps, (from - to) / step) : (from - to) / step;
+		if (steps < 2) return nullptr;
+		auto& bodies = e.repeats->bodies;
+		if (bodies.empty()) bodies.push_back(e.rule.second);
+		while (steps >> bodies.size()) {
+			check_limits();
+			bodies.push_back(tau::geth(twice(e, bodies.back()->get(),
+				step * (int_t{ 1 } << bodies.size()))));
+		}
+		return bodies[static_cast<size_t>(std::bit_width(
+			static_cast<size_t>(steps))) - 1]->get();
+	}
+
 	// Whether @p argument holds no call that still gets a value, and no
 	// parameter of the rule whose body it stands in.
 	bool is_written_out(tref argument) const {
@@ -641,6 +683,67 @@ struct expansion_rules {
 	std::unordered_map<rr_sig, rr_sig> fixed_points;
 
 private:
+	// Whether the rule @p e repeats a map: the one rule of its relation for all numbers
+	// but some, and nothing but its own call further down.
+	void find_repeated_map(entry& e) {
+		const tref head = e.rule.first->get(), body = e.rule.second->get();
+		const tref own = unwrap_to_ref<node>(head), call = unwrap_to_ref<node>(body);
+		if (!own || !call || has_fallback<node>(call) || holds_partial_cast<node>(body))
+			return;
+		const rr_sig sig = get_rr_sig<node>(own);
+		if (sig.offset_arity != 1 || get_rr_sig<node>(call) != sig) return;
+		const call_index letter = indexes_of_ref<node>(own).front();
+		const call_index below = indexes_of_ref<node>(call).front();
+		if (letter.kind != call_index::relative || letter.value || below.value < 1
+			|| below.kind != call_index::relative || below.name != letter.name) return;
+		std::vector<int_t> numbers;
+		const std::vector<size_t>& cases = by_call.at(sig);
+		for (size_t i : cases) {
+			const call_index at = indexes_of_ref<node>(head_of(i)).front();
+			if (at.kind == call_index::number) numbers.push_back(at.value);
+			else if (&rules[i] != &e) return;
+		}
+		if (numbers.empty()) return;
+		match m;
+		if (!m.has_shape(head, body) || m.env.size() != sig.arg_arity + 1) return;
+		const tref n = tau::get(tau::get(own).find_top(is<node, tau::offset>)).first();
+		for (const auto& [parameter, argument] : m.env)
+			if (!tau::subtree_equals(parameter, n)
+				&& tau::get(argument).find_top([n](tref x) {
+					return is<node>(x, { tau::ref, tau::application })
+						|| is_functional_quantifier<node>(x)
+						|| tau::subtree_equals(x, n); })) return;
+		e.repeats = repeated_map{ n, below.value, std::move(numbers) };
+	}
+
+	// The body @p body of the rule @p e for some steps put into itself, @p below the index
+	// of the head. Sums are folded, x + {1} twice is x + {2}. A product of letters is not:
+	// the 2^n factors of x * x put n times into itself are n shared nodes. Nor is a term
+	// that would lose a letter, as x * {2} does after 16 steps in 16 bits: the call may
+	// put a read there, and a comparison without its step has no value.
+	static tref twice(const entry& e, tref body, int_t below) {
+		const auto letter = is<node>({ tau::capture, tau::variable });
+		auto multiplies = [&letter](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::bf_mul) && t[0].find_top(letter) && t[1].find_top(letter);
+		};
+		auto folded = [&](tref argument, size_t) {
+			const auto& t = tau::get(argument);
+			if (t.find_top(multiplies)) return argument;
+			const tref f = normalize_arith<node>(argument, [](tref x) { return x; });
+			return tau::get(f).select_top(letter).size() == t.select_top(letter).size()
+				? f : argument;
+		};
+		match m;
+		m.has_shape(e.rule.first->get(), body);
+		const tref index = e.repeats->index;
+		m.env.erase(index);
+		const tref call = with_arguments<node>(
+			rewriter::replace<node>(body, m.env), folded);
+		return with_call_part<node>(call, tau::get(tau::offsets, tau::get(tau::offset,
+			tau::get(tau::shift, index, tau::get_num(static_cast<uint64_t>(below))))));
+	}
+
 	rule_fit fits(std::vector<std::pair<tref, tref>>& pairs, tref* guard) const {
 		if (pairs.empty()) return rule_fit::takes;
 		bool unknown_index = false;
@@ -831,7 +934,9 @@ private:
 		tref body = nullptr;
 		const entry* by = nullptr;
 		auto build = [&](const entry& rule, auto& env) {
-			body = body_apart(rule, env);
+			// a value that is told can stand at a step between
+			body = tell ? nullptr : rules.body_for_steps(rule, env);
+			if (!body) body = body_apart(rule, env);
 			tref result = instantiate_body<node>(body, env);
 			if (binders && !rule.free_names.empty()) at = std::move(env);
 			return result;

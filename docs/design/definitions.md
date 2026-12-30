@@ -158,6 +158,17 @@ A match keeps the typed argument for this comparison and the node it
 substitutes in the body separately. Only a binder that can catch a free
 name in the body needs the substitution after the body has been built.
 
+**A map that is repeated.** `r[n](x, y) := r[n-1](y, x + y)` says nothing but its own call
+further down, so `r[N]` is N times one map of the arguments. `find_repeated_map` marks such a
+rule: one index, no second rule for the same numbers, and arguments without the index, a
+call, a binder or a partial cast. `body_for_steps` keeps its bodies for 1, 2, 4, ... steps,
+each the one before put into itself, and a round takes the largest that passes no number with
+a rule of its own. So a call at N takes about 2 log2(N) of these steps in place of N. The
+arithmetic of the arguments is folded on the way, else x + {1} would be as long as the number
+of steps. A folded term keeps every parameter and every read: a comparison whose read is
+missing has no value, also where the arithmetic would drop the read. While overflow is
+looked for, or a value is told to a round, the steps are taken one by one.
+
 **Ordinary expansion.** When the choice of a rule depends on an equality
 left open, the message says how to write the cases in the body. The search
 for a fixed point can keep track of the cases across rounds, as described below.
