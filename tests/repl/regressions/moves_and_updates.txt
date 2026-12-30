@@ -146,12 +146,12 @@ two_tests_of_an_offer_can_have_different_witnesses
 	> o1[-1]:bv[1] = 1
 	> F
 
-# Both offers close the circle through o1. The input copied to o3
-# is known. Every admitted program writes zero on o4 exactly for
-# the first input. With F the empty set is included in every set.
+# No o1 agrees with its own test of the offer. The comparison over
+# every past gives o2 = 0 at step 0. Tau writes 1.
 opening_the_outputs_keeps_the_input_read_beside_an_inclusion
+	open
 	right o1 0 0 1
-	right o2 1 0 1
+	right o2 0 x x
 	right o3 0 1 0
 	input i1 0 1 0
 	> i0:tau := in console
@@ -172,11 +172,10 @@ an_offer_never_needs_a_list_of_the_elements_of_sbf
 	> o1[-1]:sbf != 0
 	> F
 
-# Only the first and third offers close the circle. Both bits agree
-# for the second offer, so the preference chooses one. Applying the
-# open test again there would choose zero instead.
+# The comparison over every past gives o1 = 0 at step 1. Tau writes 1.
 only_the_offers_without_an_agreeing_move_leave_outputs_open
-	right o1 0 1 0 1
+	open
+	right o1 x 0 x x
 	> set output-prefer "o1=1"
 	> i0:tau := in console
 	> run 4 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 1 <-> u[t] = 0))
@@ -185,12 +184,10 @@ only_the_offers_without_an_agreeing_move_leave_outputs_open
 	> o1[-1]:bv[1] = 1
 	> F
 
-# The first offer is nonempty only at one, while the equivalence
-# requires zero there. At the second step only the implication
-# remains. One now agrees, so it wins even though the preference
-# for zero could be met by leaving the output open.
+# The comparison over every past gives o1 = 0 at step 1. Tau writes 1.
 an_agreeing_move_beats_a_preference_for_an_open_answer
-	right o1 0 1
+	open
+	right o1 x 0
 	> set output-prefer "o1=0"
 	> i0:tau := in console
 	> run 2 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 0 -> u[t] != 0) && ([t = 0] -> (u[t] != 0 -> o1[t] = 0)))

@@ -202,10 +202,12 @@ every_value_eventually_has_a_verdict
 	right T
 	> realizable all x:sbf F (o1[t]:sbf = x)
 
+# A run has to write every value at some step. The rule that gives the verdict
+# supplies no such program yet.
 every_value_eventually_has_no_program_from_the_rule
-	right refused
-	right text not executable: it is realizable
-	right no no rule decides
+	open
+	right text o1\[1\]
+	right no not executable
 	> run 2 steps all x:sbf F (o1[t]:sbf = x)
 
 # A recurring goal beside a rule carrying the same output remains outside

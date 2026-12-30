@@ -10432,14 +10432,13 @@ the_planner_complements_the_rule_at_its_actual_start
 	> F
 	> F
 
-# The running rule for o3 needs the input two steps back. At step 2
-# that bit is still live even with one step of revision history.
-# Its value is 1. Only the first set can supply a program.
+# One step is kept. The update reads i2 two steps back, a step no longer kept, so
+# it is refused, although the running rule for o3 still holds that sample.
 push_union_reads_a_sample_still_needed_by_the_run
+	open
+	right o1 0 0 0 0
+	right text no update was performed
 	input i2 1 0 1 0
-	right o1 0 0 1 1
-	right o3 x x 1 0
-	right no no update was performed
 	> set revision-history-steps 1
 	> i2:bv[1] := in file("i2")
 	> i0:tau := in console

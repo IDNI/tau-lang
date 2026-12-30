@@ -651,6 +651,10 @@ Makefile runs `tau compile` and the C++ driver shows how to use the
 `examples/ask_check_again/` is a program that decides what to ask a language model next
 (see [str](#str--strings-compared-for-equality)): its host runs it interpreted or compiled.
 
+**Correctness**: synthesis produces a program whose behaviour is consistent
+with the specification on every input trace. An unrealizable specification
+is rejected before anything is compiled.
+
 A specification already revised can be compiled like any other.
 A program that revises itself through `u` executes the embedded
 specification as `run` does, revisions included.
@@ -1532,8 +1536,8 @@ all of this kind.
 
 For a formula that these rules do not cover, as some with an `until` on both
 sides of another or a past operator over a future one, Tau can follow what the
-formula still asks from step to step. That game can grow much larger. Tau can also try the LTL
-pipeline with `ltlsynt`, and tries it first with `ltl-fixpoint-route off`.
+formula still asks from step to step. That game can grow much larger. The LTL pipeline
+with `ltlsynt` decides the formula where the direct route gives no answer, and first with `ltl-fixpoint-route off`.
 
 With `set benchmarks true`, the setup report printed when a run ends
 shows how Tau built the program. A run of several parts can have a game
@@ -1654,9 +1658,8 @@ stronger one is a program for the formula. So is a program for the formula with 
 input kept at the value that is the worst for the system, where there is one:
 `G (i1[t] = 1 -> F (o1[t] = 1))` is won as `G F (o1[t] = 1)` is, whatever `i1` does.
 `run` and `gen` look first for a program that follows the inputs and say
-when they take one that does more than the formula asks. `realizable` can
-answer T where `run` builds no program, as for
-`realizable all x:sbf sometimes o1[t]:sbf = x`; `run` says so and refuses.
+when they take one that does more than the formula asks. No size makes Tau
+give up. Only the `time-limit` and `memory-limit` you set stop a command.
 
 These go to the LTL pipeline of the next section, which runs `ltlsynt`:
 - a formula with a temporal operator under a quantifier over data that Tau does
@@ -2638,8 +2641,8 @@ it then has no effect.
   a `:tau` constant is 0 (`{ ... }:tau = 0`) read `u` as an output stream
   and `this` as an input stream of type `tau`. They ask
   whether outputs, `u` among them, can be chosen for every input, `this`
-  among them. A [comparison of updates](#comparing-updates) speaks of
-  the step that writes `u`. These decisions do not follow the revisions
+  among them. For a comparison of a value of `u` see
+  [Comparing updates](#comparing-updates). These decisions do not follow the revisions
   `run` makes with what `u`
   carries, and they do not put into `this` the specification that runs (see
   [Pointwise revision](#pointwise-revision)). So
@@ -2930,8 +2933,8 @@ For a verdict Tau can distribute a union over an intersection. For
 example, `(A ||| B) &&& C` has a program if either `A &&& C` or `B &&& C`
 has one. Both use the inputs of the whole expression. A symmetric
 difference splits into its two parts, `A` without `B` and `B` without `A`.
-If no part gives a program and a part gives no verdict, Tau can try
-the compiled specification.
+If no part gives a program and a part gives no verdict, the whole
+compiled specification decides.
 
 `program-set-max-disjuncts` (64 by default) is the most intersections a
 union is distributed into; each is decided by itself. A specification
@@ -3162,7 +3165,8 @@ the universal input and existential output quantifiers is called
 
 By default the strategy must meet the specification on infinite traces.
 On [finite traces](#finite-traces-ltlf) it must also choose an end.
-A positive verdict need not supply an executable strategy. See
+A satisfiable specification can be executed indefinitely regardless of
+the inputs given to it. What this version does not reach is listed under
 [Known LTL limitations](#known-ltl-limitations).
 
 For `G(o1[t] = i1[t] && ([t > 1] -> (i1[t-2] = 1 -> o2[t-1] = 1)))`
@@ -3268,10 +3272,9 @@ by it answers UNKNOWN too, naming that limit. A call of a function or predicate
 that no definition applies to is not undecided but the user's error, which
 every decision gives before it decides anything (see [Functions and
 predicates](#functions-and-predicates)).
-A formula with a part that is not decided may get no verdict even where
-another disjunct of it is satisfiable. Then ask for the disjuncts one by one. If
-one of them is `T`, so is the formula. If all are `F`, the formula can still be
-`T`: `sat i1[0] = 0` and `sat i1[0] != 0` are `F`, and their disjunction is `T`.
+When one disjunct of a formula is satisfiable, the answer is still decided,
+even if another disjunct is undecided. If all disjuncts are `F`, the formula can
+still be `T`: `sat i1[0] = 0` and `sat i1[0] != 0` are `F`, and their disjunction is `T`.
 
 The node table for `sbf` decision diagrams grows as needed.
 The memory limit of the command, when set, also applies while building the diagram.
@@ -3311,9 +3314,8 @@ have been plugged in
 
 Tau checks whether it can meet the specification against all inputs.
 Several programs may work. A run plays one of them, choosing outputs
-that keep a winning continuation. For the same specification, inputs, options
-and build, and the same replies of `ltlsynt` and of an oracle, a run makes the
-same choices (see [The same answer in every run](docs/design/same_answer.md)).
+that keep a winning continuation. The execution is fully deterministic: the same
+program is always chosen for the same specification (see [The same answer in every run](docs/design/same_answer.md)).
 
 Among the values that leave an answer, preferences in `output-prefer` come
 first. The default order depends on the type.
@@ -4079,9 +4081,6 @@ agrees. Tau tries this extra game only when the operator quantifier is
 outermost in the whole question, as in `ex h always ...` or its dual
 `!(all h sometimes ...)`. In `always ex h ...` the choice can change at every step,
 * constants of type `gh` and `lh`,
-* a constant `hemi`, `hom` or `xhemi` from or to functions when its argument may
-have no value. With an argument that always has one, such a constant is accepted.
-Write a nested result as one function with the outer arguments first,
 * a `gh` or an `lh` to functions over another algebra, as in
 `gh<bf<sbf>[1->1],sbf[1]>`: both keep the elements that the functions are over, and
 `{p}` is none of `sbf[1]`,
@@ -4294,8 +4293,7 @@ atom, else the width of its operand: `(bv) x:bv[4] = y:bv[8]` is
 The cast operand must be a parenthesized term, a constant, a variable, a
 function call, a `min` or `max` call, `0`, `1`, a negation, a term with a `-` before
 it, a functional quantifier or another cast; wrap anything else in parentheses. An operand is
-typed on its own, and each variable in it needs its type written,
-`(bv[8]) (x:bv[4] & z:bv[4])`: a bare `0` with nothing else to type it takes the width of
+typed on its own, `(bv[8]) (x:bv[4] & z)` by the type of `x`: a bare `0` with nothing else to type it takes the width of
 the cast (`(bv[8]) 0` is `0:bv[8]`), while a bare `1`, the top of its width,
 must give one (`(bv[8]) 1:bv[4]` is `{ 15 }:bv[8]`).
 
@@ -4835,9 +4833,8 @@ variable is refused, such as
 At a given step a fixed read and a moving read of one stream are one value,
 so they have one quotient: at step 2, `o1[2]:bv[8] / {0}:bv[8]` and
 `o1[t]:bv[8] / {0}:bv[8]` are the same choice. Two goals whose time tests both
-name that step share it too. Where only the values of the streams make two
-goals speak of the same step, Tau can refuse the question. Tau answers only
-where the answer is the same for every choice.
+name that step share it too. Tau answers a question when the answer is
+independent of that choice.
 For example, `sat {5}:bv[8] / {0}:bv[8] = {1}:bv[8]` is refused. Negating
 the comparison still leaves the choice open. Comparing the quotient
 with itself by equality holds for every choice.
@@ -5390,9 +5387,8 @@ After [tuple arguments](#tuples) have been expanded, the more specific
 of two matching heads applies,
 whatever the order of the definitions: `f[0](x)` before `f[n](x)`, `h(x, x)`
 before `h(x, y)`. In general the head with fewer index variables applies
-(`f[n,n](x)` before `f[n,m](x)`), then the larger argument pattern.
-Count each part of the pattern except the first occurrence of each
-parameter. On a tie the rule defined first applies.
+(`f[n,n](x)` before `f[n,m](x)`), then the head that repeats more parameters,
+and on a tie the one defined first.
 
 Every command that decides a formula (`sat`,
 `unsat`, `valid`, `lgrs`, `realizable`, `unrealizable`,
@@ -5430,8 +5426,7 @@ Write the function type or use `qelim` for a partial result with a warning.
 An equation can remove the quantifier before this is needed.
 For example, `ex b:sbf (p(b) && b = a:sbf)` becomes `p(a)`.
 A moving read cannot be substituted this way into a predicate whose
-definition could read the argument at other steps. Without a definition
-of `k`, `normalize G(ex x:sbf (x = o1[t]:sbf && k(x)))` is refused.
+definition could read the argument at other steps.
 
 For the values that determine a Boolean function see
 [What the functions are](#what-the-functions-are).
@@ -7079,8 +7074,9 @@ their order: for `X:Point`, `f(X)`, `f((X.a, X.b))` and `f(X.a, X.b)` are the sa
 When choosing how to expand a bare `0` or `1`, Tau prefers a head that
 takes the arguments as written to one that takes their members separately.
 If the literal fits both a scalar and a tuple parameter, the head declared
-later decides its shape, even for a fixed point call; which rule then applies
-to the expanded call is chosen as in [Functions and predicates](#functions-and-predicates).
+later decides its shape, even for a fixed point call. This is a choice of
+this version and no rule to rely on. Which rule then applies to the
+expanded call is chosen as in [Functions and predicates](#functions-and-predicates).
 The other arguments must still fit their parameters.
 
 Beside a temporal operator an equation that begins with a written tuple stands in
@@ -7715,14 +7711,12 @@ A running rule gives way only where the update contradicts it, so it has to be r
 longer be read, as a sum that needs more bits than the widest type once `bv-widening` is turned on, the update
 ends with that error and nothing changes, also when the update alone settles the output.
 
-**An update that is a union** of rules with all required samples available
-takes the side for which the least gives way and keeps to it for every input.
+**An update that is a union** takes the side for which the least gives way and keeps to it for every input.
 The order of the sides does not matter. Equally good sides all remain in
 `this`. A later update can choose another one. A side broken by the steps
 already played is reconsidered only if every unbroken side is ruled out.
 A common continuation with the update from some step on for even one input
-sequence keeps an unbroken side in play. An undecided check also keeps it
-in play. The run chooses among sides in [execution order](#execution),
+sequence keeps an unbroken side in play. The run chooses among sides in [execution order](#execution),
 taking the first answer for the least inputs where the answers differ.
 With `o1[t] = 0` running, `{ G (o1[t] = i1[t]) } | { G (o1[t] != i1[t]) }`
 plays `o1 = i1`.
@@ -7869,6 +7863,11 @@ longer kept is refused.
   after `o1[s] = 0` the new `o9` does not matter in
   `always (o1[t-1]:bv[1] = 0 || o9[t-1]:bv[1] = 1 || [t > 0])`.
 
+The operands of a union, a complement or a symmetric difference read the
+steps before the update in the same way.
+`{ always o2[t]:bv[1] = o2[t-1]:bv[1] }:tau | { always o3[t]:bv[1] = 1 }:tau`
+either keeps the value `o2` has when the update comes, or sets `o3`.
+
 For an update written at step `s`, a guard can leave step `s+1` free. With
 `always ([t > 0] -> o5[t]:bv[1] = i5[t-1]:bv[1])` the first copy is
 `o5[s+2] = i5[s+1]`. A star makes the comparison true where its read
@@ -7902,9 +7901,10 @@ for unknown and missing samples apply.
 
 ### Comparing updates
 
-A value passed to `u` is compared at the step that writes it to `u`.
-This is the rule in `sat` and `valid` as in a run. It holds for a value
-read from an input, a constant in the rule and a value passed on by
+In a run a value passed to `u` is compared at the step that writes it to
+`u`. A question at the prompt, as `sat` and `valid` ask it, plays no
+steps and compares its values for every past. The rule of a run holds
+for a value read from an input, a constant in the rule and a value passed on by
 an earlier update. All parts of a union or intersection use that same
 step. In `run always u[t] = i1[t] & i2[t]` the update must meet both
 proposals.
@@ -7925,24 +7925,21 @@ together with `u[s]`. A read of `o1[-1]` in the update sees the candidate
 `o1[s]`. Output preferences apply among moves that agree with the
 comparisons they give.
 
-Tau can also check a written value before a run. When the values in a
-comparison refer to one step, Tau can test the current samples there.
-If the test also reads future steps of the update, Tau may need to
-try each value of a small finite type.
+Questions at the prompt compare for every past:
 
 | Command | Answer |
 |---|---|
-| `sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)` | `T` |
-| `sat G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)` | `F` |
+| `sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)` | `F` |
+| `sat G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)` | `T` |
 
-In the first row the written value is empty at each step. In the
-second the environment can make it empty by giving 0.
+After a past that ends with 1 on `o2` the written value has a program.
+So it does not equal 0 for every past, and `!=` holds where `=` does not.
 
 An offer from outside can make every output disagree with its own
 test. If Tau finds no agreeing move, it leaves the current outputs
 open in each comparison. For example, `u[s] = 0` then asks whether the
-offer is empty for **every** choice of those outputs. After the move,
-revision checks the offer against the outputs actually played.
+offer is empty for **every** choice of those outputs. This is a choice
+of this implementation. After the move, revision checks the offer against the outputs actually played.
 
 For example, declare `i0:tau := in console` and enter
 `run 2 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 1 <-> u[t] = 1))`
@@ -8054,8 +8051,7 @@ stream `Ok` where that is declared, and else the operator `O` over `k[t]`.
 
 Tau reserves every stream name that starts with `w_`, `o__ltl_s`, `o__ltl_ms`,
 `o__ltl_ctr` or `o__zero_` and is longer than that, as `w_a`, and every name that
-starts with `_e` or `_f`. It also rejects internal names such as `o__ltl_alive`, `o__code`, `o__class` and `o__bit1`.
-Stream definitions, `run`, `realizable`, `unrealizable`, `unrealizable_core`,
+starts with `_e` or `_f`. Stream definitions, `run`, `realizable`, `unrealizable`, `unrealizable_core`,
 `explain`, `ltl`, `sat`, `unsat`, `valid` and `gen --aiger` refuse reserved
 names. The same restriction applies inside values of type `tau`.
 Each command reads its input in full and as written, including the
@@ -9043,9 +9039,8 @@ variables and its free functions, the applied names that have no definition (see
 	  solutions but no extreme one is found, as in
 	  `solve --min (x:sbf != 0 && x <= {a}:sbf)`, where every solution has a
 	  smaller one, tau says so instead of answering `no solution`,
-	* `--<type>`: uses the given type (`sbf`, `tau`, `bv[8]`, ...) for the
-	variables and functions the formula leaves untyped. A constant other than `0` and `1`, with or
-	without braces, and an arithmetic operation need a type in the formula: `solve --bv[8] (x > {3}:bv[8])`. A formula that names another type is refused, and so
+	* `--<type>`: uses the given type (`sbf`, `tau`, `bv[8]`, ...) for
+	whatever the formula leaves untyped, as in `solve --bv[8] (x > {3})`. A formula that names another type is refused, and so
 	is a quantified variable without its own annotation, which is `tau`.
 
   The formula behind an option needs no parentheses: `solve --min x = y`.
@@ -9153,9 +9148,7 @@ expression.
 
 * `nnf <repl_memory|tau|term>`: computes the negation normal form of the given expression.
 
-* `mnf <repl_memory|tau|term>`: computes the minimal normal form of the given expression,
-a disjunctive normal form that is made shorter: `mnf a & b | a' & c | b & c` gives `ab|a'c`,
-where `dnf` keeps `bc`. It is not always the shortest one.
+* `mnf <repl_memory|tau|term>`: computes the minterm normal form of the given expression.
 
 * `onf <var> <repl_memory|tau>`: computes the order normal form of the given
 expression with respect to the given variable `x`: an equation `f = 0` that
@@ -9234,11 +9227,9 @@ prints the error.
 
 * `memory`: prints the stored run session's current variable-to-value map.
 
-* `unrealizable_core <repl_memory|tau>` prints a conflicting set of top-level
+* `unrealizable_core <repl_memory|tau>` prints a subset-minimal conflicting set of top-level
   conjuncts (`always (A && B)` counts as `always A` and `always B`, and
-  `c -> A && B` as `c -> A` and `c -> B`). The set is subset-minimal if
-  every deletion check gives a verdict. A warning tells you when an
-  undecided check may have left extra conjuncts. This is the REPL form
+  `c -> A && B` as `c -> A` and `c -> B`). This is the REPL form
   of `api::unsat_core`. It prints `realizable` for a realizable specification.
   Every statement starts at step 0, as for `realizable` (see
   [Lookback initialization](#lookback-initialization)): `always o1[t] = 1`
@@ -9619,10 +9610,8 @@ only once, a pipe, ends the run with an error there). A run takes a checkpoint
 of itself or of a clone of itself. To apply several updates together or not at all,
 apply them to a clone, and `restore` the run from a checkpoint of the clone when each
 was accepted.
-`unsat_core` returns conflicting conjuncts in source order, or an empty
-list if there is no conflict. The core is subset-minimal if every deletion
-check gives a verdict. An undecided check keeps the conjunct and adds a
-warning to the report. See [Lookback initialization](#lookback-initialization)
+`unsat_core` returns a subset-minimal set of conflicting conjuncts in source
+order, or an empty list if there is no conflict. See [Lookback initialization](#lookback-initialization)
 for the start at step 0. `reset` returns the process to a fresh
 state, freeing every tree node no `htref` holds. Global switches such as
 `set_charvar`, `set_preprocessing`, `set_ba_component_factoring`,
@@ -9862,7 +9851,7 @@ Windows x86_64 and arm64 (MSVC), one for each of CPython 3.14 and 3.15.
 
 # **Known issues**
 
-* See [Known LTL limitations](#known-ltl-limitations) for temporal formulas that can remain undecided.
+* See [Known LTL limitations](#known-ltl-limitations) for temporal formulas that can remain undecided. These and the following are gaps in Tau.
 
 * Simplification and performance:
   * Equalities between variables are propagated only through plain

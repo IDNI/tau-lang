@@ -10,7 +10,14 @@ give it a different meaning.
 
 ### Known faults
 
-- `sat` and `valid` can compare a value written for `u` over every past instead of at the step that writes `u`. For example, `sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)` gives F. It should give T. The same fault can affect `realizable`, `ltl`, `explain` and `unrealizable_core`.
+- A question at the prompt compares a value written for `u` over every past, a run with the steps it has played. README says so: `sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)` gives F. Some questions of the suite want the prompt to compare as the run does. They count as known faults until this is settled.
+- `run` has no program for some satisfiable specifications, although README says that each can be run. `run 2 steps all x:sbf F (o1[t]:sbf = x)` ends with `not executable: it is realizable`.
+- An update can use a step that the run no longer keeps while a running rule still holds that sample, although README says that such an update is refused (`push_union_reads_a_sample_still_needed_by_the_run` in [updates.txt](tests/repl/regressions/updates.txt)).
+- Where a run compares an offer and an output of the same step, it can write another value than the comparison over every past gives (`only_the_offers_without_an_agreeing_move_leave_outputs_open` in [moves_and_updates.txt](tests/repl/regressions/moves_and_updates.txt)).
+- `solve --<type>` does not give its type to a constant: `solve --bv[8] (x > {3})` is refused. Write `{3}:bv[8]`.
+- `mnf` returns a disjunctive normal form that is made shorter and not the minterms: `mnf a & b | a' & c | b & c` gives `ab|a'c`.
+- Some stream names that README leaves to the user are refused: `o__ltl_alive`, `o__code<n>`, `o__class`, `o__bit<n>` and `i__written<n>`.
+- A constant operator to functions is refused when its argument may have no value, as in `sat <:r>:hemi<bv[2],bf<bv[2]>[1->1]>({2}:bv[2] / <:d>:bv[2]) = 0` under `overflow off`, and an operator is refused when its result is a function with functions as values, as in `sat ex h:hemi<sbf,bf<bf<sbf>[1->1]>[1->1]> h(0) = 0`. Both should give T.
 - A run can miss an input named only inside a copied update (`the_input_named_only_by_the_copy_must_be_played_before_revision` in [sets_by_reading.txt](tests/repl/regressions/sets_by_reading.txt)).
 - Even with the clock `run`, comparing offers can require one bit to account for two different tests of an output before it existed (`two_different_open_comparisons_in_a_stretch_have_their_own_truths` in [moves_and_updates.txt](tests/repl/regressions/moves_and_updates.txt)).
 - A later update can lose an alternative of a union when a goal shares an output with that alternative (`the_other_side_beside_a_goal_on_its_own_output` in [choices_of_an_update.txt](tests/repl/regressions/choices_of_an_update.txt)).
@@ -41,7 +48,6 @@ give it a different meaning.
   - Two reads of a step that a finite trace does not have count as equal in the head of a definition. After `set ltl-semantics finite`, `h(x,x) := F` and `h(x,y) := T`, `sat G h(o1[t+1]:sbf,o1[t+1]')` gives T and should be refused.
   - `solve --min` and `solve --max` can take the unknowns in another order when a recurrence stands first. After `p[0](x:bv[1]) := x = x` and `p[n](x:bv[1]) := p[n-1](x)`, `solve --min (p(a:bv[1]) && b:bv[1] != a)` should give a = 0 and b = 1. Write `a:bv[1] = a &&` in front.
   - A rational constant whose name begins with `_w_ps` is taken for a value of Tau's own. `valid -(G o1[t-1]:qlt != {_w_ps_d_1_o1}:qlt)` gives T and should give F. Choose another name.
-  - An update that reads an input more than 32 steps back is refused although a running rule still holds that input. Set `revision-history-steps` higher before the run.
 - `normalize` and a value typed without braces for a stream of type `tau` add an `always` to a text without a temporal operator. `n o1[t] = 0` prints `always o1[t]:tau = 0`, and a run takes the value `o1[t] = 1` for `always o1[t] = 1`. Both should be refused as too open. Write the temporal operator.
 - Over finite traces two sets in braces that name no stream count as everything together when each trace is in one of them, although a program whose input decides the length is in neither. After `set ltl-semantics finite`, `sat { !(F [t >= 1]) }:tau | { F [t >= 1] }:tau = 1` gives T and should give F.
 - Goals inside goals, `until` nested four deep and reads thousands of steps back can take very long. So can runs of a thousand steps with a counter or with updates, the least value of a wide output between two bounds, products of twenty sums, and a call that recurs twenty times inside a temporal formula.

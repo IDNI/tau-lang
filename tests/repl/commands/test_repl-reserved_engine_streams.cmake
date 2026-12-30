@@ -1,10 +1,11 @@
-# The hidden streams Tau makes for itself are reserved (src/engine_streams.h):
-# the hidden streams `w_ps...` of a compiled value of type tau (the universe
-# inputs `w_ps_u<j>`, predictions, selectors and memberships among them),
-# `o__ltl_alive`, the data game's `o__code<n>`, `o__class`,
-# `o__dg_before...` and `i__written<n>`, and the direct route's `o__bit<n>`. The parse refuses a text that declares one or reads
-# one, in a specification or in the body of a constant, before the types
-# are inferred. A `w_ps` stream read in a specification is refused by `run`
+# README reserves the names that start with `w_`, `o__ltl_s`, `o__ltl_ms`,
+# `o__ltl_ctr`, `o__zero_`, `_e` or `_f`. Among them are the hidden streams
+# `w_ps...` of a compiled value of type tau (the universe inputs `w_ps_u<j>`,
+# predictions, selectors and memberships). The parse refuses a text that
+# declares one or reads one, in a specification or in the body of a constant,
+# before the types are inferred. It refuses `o__ltl_alive`, `o__code<n>`,
+# `o__class`, `o__bit<n>` and `i__written<n>` too, which README leaves to the
+# user (free_case). A `w_ps` stream read in a specification is refused by `run`
 # and the verdicts as before (test_repl-refuses_like_run.cmake).
 # The streams that values Tau prints name, the split streams `o__split<n>`
 # of a value of type tau and the self-check's `o__chk<n>`, are ordinary
@@ -26,20 +27,31 @@ function(reserved_case name cmd stream)
 		FAIL_REGEX "${_res_fail}" ${ARGN})
 endfunction()
 
+# free_case(<name> <command> <answer> [REQUIRES ...]): README does not reserve
+# the name, so the command is answered. Tau still refuses it: a known fault.
+function(free_case name cmd answer)
+	add_repl_test(reserved_engine_streams-${name} "${cmd}" "${answer}" ${ARGN})
+	tau_repl_open(reserved_engine_streams-${name})
+endfunction()
+
 # --- declarations ------------------------------------------------------------
 reserved_case(declare_universe_input "w_ps_u0:sbf := in console." w_ps_u0 REQUIRES sbf)
 reserved_case(declare_selector_output "w_ps0_b:sbf := out console." w_ps0_b REQUIRES sbf)
 reserved_case(declare_update_selector_output "w_psup1_0_b:sbf := out console." w_psup1_0_b REQUIRES sbf)
-reserved_case(declare_alive_output "o__ltl_alive:sbf := out console." o__ltl_alive REQUIRES sbf)
-reserved_case(declare_code_output "o__code2:sbf := out console." o__code2 REQUIRES sbf)
-reserved_case(declare_bit_output "o__bit0:bv[1] := out console." o__bit0 REQUIRES bv)
-reserved_case(declare_written_value_input "i__written0:sbf := in console." i__written0 REQUIRES sbf)
+free_case(declare_alive_output "o__ltl_alive:sbf := out console. defs"
+	"IO variables:[ \t\r\n]*o__ltl_alive:sbf := out console" REQUIRES sbf)
+free_case(declare_code_output "o__code2:sbf := out console. defs"
+	"IO variables:[ \t\r\n]*o__code2:sbf := out console" REQUIRES sbf)
+free_case(declare_bit_output "o__bit0:bv[1] := out console. defs"
+	"IO variables:[ \t\r\n]*o__bit0:bv\\[1\\] := out console" REQUIRES bv)
+free_case(declare_written_value_input "i__written0:sbf := in console. defs"
+	"IO variables:[ \t\r\n]*i__written0:sbf := in console" REQUIRES sbf)
 # a refused declaration declares nothing
 add_multiline_repl_test(reserved_engine_streams-refused_declaration_leaves_no_stream
-	"${_res_words}[^\n]*name=o__code3"
-	"o__code3:sbf := out console."
+	"${_res_words}[^\n]*name=w_ps0_c"
+	"w_ps0_c:sbf := out console."
 	"defs"
-	FAIL_REGEX "\\] o__code3:sbf := out|ssert|Segmentation|Aborted" REQUIRES sbf)
+	FAIL_REGEX "\\] w_ps0_c:sbf := out|ssert|Segmentation|Aborted" REQUIRES sbf)
 # the streams of printed values are ordinary streams: declared as written
 add_repl_test(reserved_engine_streams-declare_split_output_accepted
 	"o__split1:sbf := out console. defs" "IO variables:[ \t\r\n]*o__split1:sbf := out console"
@@ -49,10 +61,10 @@ add_repl_test(reserved_engine_streams-declare_self_check_input_accepted
 	FAIL_REGEX "reserved|ssert|Segmentation|Aborted" REQUIRES sbf)
 
 # --- reads in a specification ------------------------------------------------
-reserved_case(data_game_stream_in_spec "realizable G o__code0[t]:sbf = i1[t]:sbf" o__code0 REQUIRES sbf)
-reserved_case(class_stream_in_spec "sat G o__class[t]:sbf = 1" o__class REQUIRES sbf)
-reserved_case(bit_stream_in_spec "sat G o__bit3[t]:bv[1] = 1" o__bit3 REQUIRES bv)
-reserved_case(alive_stream_in_spec "sat G o__ltl_alive[t]:sbf = 1" o__ltl_alive REQUIRES sbf)
+free_case(data_game_stream_in_spec "realizable G o__code0[t]:sbf = i1[t]:sbf" "%1: T[\r\n]" REQUIRES sbf)
+free_case(class_stream_in_spec "sat G o__class[t]:sbf = 1" "%1: T[\r\n]" REQUIRES sbf)
+free_case(bit_stream_in_spec "sat G o__bit3[t]:bv[1] = 1" "%1: T[\r\n]" REQUIRES bv)
+free_case(alive_stream_in_spec "sat G o__ltl_alive[t]:sbf = 1" "%1: T[\r\n]" REQUIRES sbf)
 # an output nothing else constrains: realizable, sat
 add_repl_test(reserved_engine_streams-split_stream_in_spec_accepted
 	"realizable G o__split1[t]:sbf = 0" "%1: T[\r\n]"
@@ -67,8 +79,8 @@ add_repl_test(reserved_engine_streams-self_check_stream_in_spec_accepted
 reserved_case(universe_input_in_constant "normalize {always o1[t]:sbf = w_ps_u0[t]:sbf}:tau = 0" w_ps_u0 REQUIRES sbf)
 reserved_case(prediction_in_constant "sat {always o1[t]:sbf = w_ps0_d_i1[t]:sbf}:tau != 0" w_ps0_d_i1 REQUIRES sbf)
 reserved_case(selector_in_nested_constant "normalize {G o2[t]:tau = {G w_ps0_b[t]:sbf = 0}:tau}:tau = 0" w_ps0_b REQUIRES sbf)
-reserved_case(class_stream_in_constant "normalize {always o__class[t]:sbf = 0}:tau = 0" o__class REQUIRES sbf)
-reserved_case(alive_stream_in_constant "sat {always o__ltl_alive[t]:sbf = 1}:tau != 0" o__ltl_alive REQUIRES sbf)
+free_case(class_stream_in_constant "normalize {always o__class[t]:sbf = 0}:tau = 0" "%1: F[\r\n]" REQUIRES sbf)
+free_case(alive_stream_in_constant "sat {always o__ltl_alive[t]:sbf = 1}:tau != 0" "%1: T[\r\n]" REQUIRES sbf)
 # the printed split guard, typed back: realizable (some program writes 0 on
 # o__split1), so not 0
 add_repl_test(reserved_engine_streams-split_stream_in_constant_accepted

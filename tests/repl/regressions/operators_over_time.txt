@@ -637,11 +637,11 @@ hemi_of_a_zero_table_cannot_be_nonzero
 	right F
 	> sat ex h:hemi<bf<bf<sbf>[1->1]>[1->1],sbf> ex f:bf<bf<sbf>[1->1]>[1->1] (f = 0 && h(f) != 0)
 
-# The result of a map has one argument list. The corresponding
-# binary function has the same four rows, all zero for h(0).
+# Every hemimorphism sends 0 to 0. Tau refuses a result that is a function with
+# functions as values.
 nested_function_result_needs_a_single_table
-	right refused
-	right text Write one table with the outer arguments first
+	open
+	right T
 	> sat ex h:hemi<sbf,bf<bf<sbf>[1->1]>[1->1]> h(0) = 0
 
 # All rows belong to one table, even when the second comparison is negated.
@@ -713,11 +713,11 @@ second_term_round_uses_the_value_of_the_first_block
 	> r[n](x:bv[2]) := hemi({#b01}:bv[2] -> {#b10}:bv[2])(r[n-1](x))
 	> valid all x:bv[2] r[1](x) = 0
 
-# A partial argument would require a domain test for the whole table.
-# With the argument given, every row of the image of zero is zero.
+# With 1 for the constant d the argument has a value, and the map that sends
+# everything to zero meets the equation. Tau refuses the division.
 constant_map_returning_a_table_needs_a_total_argument
-	right refused
-	right text put the division or cast in a separate comparison
+	open
+	right T
 	> overflow off
 	> sat <:r>:hemi<bv[2],bf<bv[2]>[1->1]>({2}:bv[2] / <:d>:bv[2]) = 0
 

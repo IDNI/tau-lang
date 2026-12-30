@@ -1321,28 +1321,26 @@ input_that_tells_nothing_the_play_goes_by
 	right o1 1 1 1
 	> run 3 steps (o1[t]:bv[1] = 1) W (O (G (i1[t]:bv[1] = 1)))
 
-# A verdict for unbounded enumeration need not give an executable strategy.
-# Here realizable gives T and run cannot build a program.
+# A satisfiable specification can be run. Tau has a verdict for this one and no
+# program: a run would have to write every value of the algebra at some step.
 run_without_a_program_of_a_realizable_formula
-	right refused
-	right text not executable: it is realizable
-	right no o1\[0\] :=
-	right no no rule decides
-	right no whether the Tau specification is realizable could not be decided
+	open
+	right text o1\[1\]
+	right no not executable
 	> run 2 steps all x:sbf sometimes o1[t]:sbf = x
 
-# The same with an uninterpreted constant, whose value the run cannot choose either.
+# The same with an uninterpreted constant.
 run_without_a_program_beside_a_constant
-	right refused
-	right text not executable: it is realizable
-	right no no rule decides|UNKNOWN
+	open
+	right text o1\[1\]
+	right no not executable
 	> run 2 steps (all x:sbf sometimes o1[t]:sbf = x) && G(o2[t]:sbf = <:c>:sbf)
 
-# A run with updates plays what was written, for which there is no program.
+# The same in a run with updates.
 run_with_updates_without_a_program_of_a_realizable_formula
-	right refused
-	right text not executable: it is realizable
-	right no no rule decides
+	open
+	right text o1\[0\]
+	right no not executable
 	> i1:tau := in console
 	> run 2 steps always (u[t] = i1[t]) && (all x:sbf sometimes o1[t]:sbf = x)
 
@@ -1367,11 +1365,11 @@ run_of_a_quantifier_beside_a_rule_against_it
 	right no no rule decides
 	> run 2 steps (all x:sbf sometimes o1[t]:sbf = x) && (always o1[t]:sbf = 0)
 
-# A list in which every value comes back without end meets it, and needs a memory without an end.
+# Here every value has to come back without end.
 run_without_a_program_of_values_that_come_back
-	right refused
-	right text not executable: it is realizable
-	right no no rule decides
+	open
+	right text o1\[1\]
+	right no not executable
 	> run 2 steps G(all x:sbf F(o1[t]:sbf = x))
 
 # For this one no rule gives an answer, since o1 is bound to its last value, and the run says so.

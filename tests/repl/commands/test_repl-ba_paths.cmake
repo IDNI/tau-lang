@@ -332,7 +332,7 @@ add_repl_test(ba_paths-bv_width_missing
 # an hsb constant prints with the digits of its exact value; the two
 # conjuncts may print in either order
 add_repl_test(ba_paths-hsb_constant_prints_every_digit
-	"n o1[t]:hsb = {x[0] < 1.0000001}:hsb && o2[t]:hsb = {x[0] < 1.0000002}:hsb"
+	"n G (o1[t]:hsb = {x[0] < 1.0000001}:hsb && o2[t]:hsb = {x[0] < 1.0000002}:hsb)"
 	"x\\[0\\] - 1\\.0000001 < 0 .*x\\[0\\] - 1\\.0000002 < 0|x\\[0\\] - 1\\.0000002 < 0 .*x\\[0\\] - 1\\.0000001 < 0" NO_TRACE)
 
 # the all-ones constant, which the hooks print as 1, is a divisor like any

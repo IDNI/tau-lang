@@ -102,7 +102,7 @@ add_repl_test(functional_quantifiers-fex_left_of_addition_false
 
 # the t of a stream offset is not taken for a binder named t
 add_repl_test(functional_quantifiers-offset_not_renamed
-	"normalize (fex t (o1[t] & t)) = 0 && o2[t] = 0"
+	"normalize G ((fex t (o1[t] & t)) = 0 && o2[t] = 0)"
 	"always \\(o1\\[t\\]:tau = 0 && o2\\[t\\]:tau = 0\\)")
 
 # n and mnf expand fex and fall before their passes read one as an atom, which

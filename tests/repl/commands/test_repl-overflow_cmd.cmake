@@ -1691,7 +1691,7 @@ add_repl_test(overflow_cmd-fraction_beside_a_variable
 	"%1: x < \\{ 1/2 \\}:qlt[\r\n].*%2: F[\r\n].*%3: T[\r\n]"
 	FAIL_REGEX "is not determined|Error" REQUIRES bv qlt)
 add_repl_test(overflow_cmd-fraction_beside_a_stream
-	"overflow off. n o1[t]:qlt < {1/2}. sat G(o1[t]:qlt > {1/2} && o1[t] < {3/4}). sat G(o1[t]:qlt > {3/4} && o1[t] < {1/2})"
+	"overflow off. n G (o1[t]:qlt < {1/2}). sat G(o1[t]:qlt > {1/2} && o1[t] < {3/4}). sat G(o1[t]:qlt > {3/4} && o1[t] < {1/2})"
 	"%1: always o1\\[t\\]:qlt < \\{ 1/2 \\}:qlt[\r\n].*%2: T[\r\n].*%3: F[\r\n]"
 	FAIL_REGEX "is not determined|Error" REQUIRES bv qlt)
 add_repl_test(overflow_cmd-fraction_beside_a_sum

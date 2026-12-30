@@ -30,7 +30,7 @@ add_repl_test(normalize_cmd_wff_mem_abs "T. normalize %1" "%1[^:]*: T.*%[0-9]+[^
 
 # bv[1] has two values, so pinning a variable to both is a tautology
 add_repl_test(normalize_cmd-bv1_excluded_middle "normalize x:bv[1] = 1 || x:bv[1] = 0" ": T")
-add_repl_test(normalize_cmd-bv1_excluded_middle_stream "normalize o1[t]:bv[1] = 0 || o1[t]:bv[1] = 1" ": T")
+add_repl_test(normalize_cmd-bv1_excluded_middle_stream "normalize G (o1[t]:bv[1] = 0 || o1[t]:bv[1] = 1)" ": T")
 add_repl_test(normalize_cmd-bv1_excluded_middle_dual "normalize x:bv[1] != 1 && x:bv[1] != 0" ": F")
 
 # at width 1 `x >> y` is `x & y'`, so the quantifier over x is eliminated
