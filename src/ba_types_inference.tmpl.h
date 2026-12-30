@@ -1492,9 +1492,9 @@ std::variant<typeables_type_id_map<node>, inference_error> get_scope_typeables(t
 		todo.pop_back();
 		const auto& t = tau::get(x);
 		if (t.is(tau::offset) || !met.insert(x).second) continue;
-		// Exact min and max compute a width from their operands. Only
-		// the result shares the type of the function.
-		if (arith_overflow_off && (t.is(tau::bf_min) || t.is(tau::bf_max)))
+		// In an indexed definition only the result of an exact
+		// minimum or maximum shares the type of the family.
+		if (arith_overflow_off && arithmetic_of<tau>(t.get_type()) == arithmetic_op::c_max)
 			continue;
 		if (is_typeable<node>(x) || t.is(tau::bf_cast)) found.push_back(x);
 		for (size_t i = t.children_size(); i > 0; --i)
@@ -3682,7 +3682,7 @@ struct inference_walk {
 			tref args = nullptr, bool infer = true) {
 		const auto& t = tau::get(where);
 		const bool atom = inference_atom<node>(t.get_type());
-		ty.standalone = !atom && !args && !ty.function_body;
+		ty.standalone = !atom && !args && !ty.function_head;
 		auto [typed, ok] = atom ? ty.type_atom(where)
 			: ty.type_term(args ? t.first() : where, required, infer);
 		if (ty.err) {
@@ -3691,7 +3691,7 @@ struct inference_walk {
 		}
 		if (!ok) { unresolved(ty, where); return nullptr; }
 		// A function's casts stay in its body until the call.
-		if (!args && (ty.wrapping || ty.function_body)) return typed;
+		if (!args && (ty.wrapping || ty.function_head)) return typed;
 		if (tref guards_for = atom ? where : args) {
 			if (ty.guards_out.empty()) return typed;
 			auto& gs = state.guards[tau::trim_right_sibling(guards_for)];
@@ -3753,7 +3753,7 @@ struct inference_walk {
 				tref head = unwrap_to_ref<node>(tau::get(relation).first());
 				DBG(assert(head);)
 				if (head) required = resolver.type_id_of(canonize<node>(head));
-				ty.function_body = true;
+				ty.function_head = head;
 			}
 			tref typed = solve(ty, x, required);
 			return typed ? typed : x;
@@ -3838,14 +3838,32 @@ struct inference_walk {
 			// comparison. Only the result is constrained by a head type.
 			// A stored definition keeps its signature in either mode.
 			if (state.computed.contains(sig)) {
-				// An open parameter can still inherit a common parameter
-				// type, or the head type when no parameter gives one.
+				// A parameter can be annotated in the body. Only a
+				// parameter left open inherits the common parameter type
+				// or, when none gives one, the type of the result position.
 				auto& params = names[tau::variable];
-				if (std::ranges::any_of(params, [](const auto& p) { return !p.second; })) {
+				auto missing = std::ranges::count_if(params, [](const auto& p) { return !p.second; });
+				if (missing) {
+					const trefs body_names = t[1].get_free_vars();
+					for (tref v : body_names) {
+						const size_t own = get_effective_ba_type<node>(v);
+						if (!complete_type<node>(own)) continue;
+						auto it = params.find(canonize<node>(v));
+						if (it == params.end() || it->second) continue;
+						it->second = own;
+						if (!--missing) break;
+					}
+				}
+				if (missing) {
 					auto args = unify<node>(names, untyped_type_id<node>());
 					if (take_error(error, args)) return;
-					const size_t common = std::get<size_t>(args);
-					for (auto& [_, p] : params) if (!p) p = common ? common : type;
+					size_t common = std::get<size_t>(args);
+					if (!common) common = type;
+					// The outer operation can already carry a written
+					// type (a cast target) before its bf wrapper does.
+					if (!common && t[1].is(tau::bf) && t[1].has_child())
+						common = get_effective_ba_type<node>(t[1].first());
+					for (auto& [_, p] : params) if (!p) p = common;
 				}
 				const tref head = canonize<node>(unwrap_to_ref<node>(binder));
 				names[tau::ref].emplace(head, type);

@@ -438,6 +438,42 @@ TEST_SUITE("TauSpecRedefinition") {
 	}
 #endif
 
+	TEST_CASE("a minimum returns the wider type even when the smaller word wins") {
+		// 3 < 4. The value comes from a, the width from b.
+		tref fm = get_spec_multiline<node_t>({ "overflow off.",
+			"f(a:bv[2],b:bv[3]) := min(a,b).",
+			"f({3}:bv[2],{4}:bv[3]) = {3}:bv[3]." });
+		REQUIRE( fm != nullptr );
+		tref rel = tt(fm) | tau::definitions | tau::rec_relation | tt::ref;
+		REQUIRE( rel != nullptr );
+		const auto& rule = tau::get(rel);
+		const auto params = off_head_params<node_t>(rule.first());
+		REQUIRE( params.size() == 2 );
+		CHECK( params[0] == bv_type_id<node_t>(2) );
+		CHECK( params[1] == bv_type_id<node_t>(3) );
+		CHECK( rule[0].get_ba_type() == bv_type_id<node_t>(3) );
+		CHECK( rule[1].get_ba_type() == bv_type_id<node_t>(3) );
+	}
+
+	TEST_CASE("an earlier alias takes the result width of a cast across directives") {
+		// The low four bits of the eight-bit word 20 are 4.
+		tref fm = get_spec_multiline<node_t>({ "overflow on.",
+			"h(x:bv[8]) := f(x).", "overflow off.", "f(a:bv[8]) := (bv[4]) a.",
+			"overflow on.", "h({20}:bv[8]) = {4}:bv[4]." });
+		REQUIRE( fm != nullptr );
+		const trefs rels = tt(fm) | tau::definitions || tau::rec_relation
+			|| tt::refs;
+		REQUIRE( rels.size() == 2 );
+		for (tref rel : rels) {
+			const auto& rule = tau::get(rel);
+			const auto params = off_head_params<node_t>(rule.first());
+			REQUIRE( params.size() == 1 );
+			CHECK( params[0] == bv_type_id<node_t>(8) );
+			CHECK( rule[0].get_ba_type() == bv_type_id<node_t>(4) );
+			CHECK( rule[1].get_ba_type() == bv_type_id<node_t>(4) );
+		}
+	}
+
 	TEST_CASE("an alias before a sum takes the result width of the sum") {
 		// The alias returns the sum unchanged, including its carry.
 		tref fm = get_spec_multiline<node_t>({ "overflow off.",

@@ -108,31 +108,6 @@ push_elimination_with_an_independent_hemi_column
 	right T
 	> qelim all x:bv[1] ((<:r>:hemi<bv[1],bv[1]>(x) & x') = 0)
 
-# README, Typed widths. The maximum uses max(2,3) = 3 bits and is 4.
-push_maximum_gets_its_result_width_from_both_parameters
-	open
-	right ends
-	right text z *:= *\{ *4 *\}:bv\[3\]
-	> overflow off
-	> f(a:bv[2],b:bv[3]) := max(a,b)
-	> solve z:bv[3] = f({3}:bv[2],{4}:bv[3])
-
-# The minimum of 3 and 4 is 3 in three bits. No program can make it 4.
-push_minimum_inside_a_set_keeps_the_wider_width
-	open
-	right F
-	> overflow off
-	> sat f(a:bv[2],b:bv[3]) := min(a,b). { f({3}:bv[2],{4}:bv[3]) = {4}:bv[3] }:tau != 0
-
-# The lifted rule returns 4 in three bits starting after the first move.
-push_maximum_below_u_keeps_the_wider_width
-	open
-	needs ltlsynt
-	right o2 x 4 4
-	> overflow off
-	> run 3 steps f(a:bv[2],b:bv[3]) := max(a,b). G (o1[t]:bv[1] = 1 && u[t] = { G (o2[t]:bv[3] = f({3}:bv[2],{4}:bv[3])) }:tau)
-	> q
-
 # b is declared in the body. The call agrees. A product has width
 # 2 + 3 = 5, and the unsigned product of 3 and 7 is 21.
 push_product_takes_an_open_parameters_width_from_the_body

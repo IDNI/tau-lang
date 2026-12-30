@@ -208,6 +208,81 @@ resumed_run_keeps_its_tuple_declaration_for_stream_values
 
 # ---- the working width of min and max and the order of definitions ----
 
+# README, Typed widths. The maximum uses max(2, 3) = 3 bits and is 4.
+maximum_gets_its_result_width_from_both_parameters
+	right ends
+	right text z *:= *\{ *4 *\}:bv\[3\]
+	> overflow off
+	> f(a:bv[2],b:bv[3]) := max(a,b)
+	> solve z:bv[3] = f({3}:bv[2],{4}:bv[3])
+
+# The minimum of 3 and 4 is 3 in three bits. No program can make it 4.
+minimum_inside_a_set_keeps_the_wider_width
+	right F
+	> overflow off
+	> sat f(a:bv[2],b:bv[3]) := min(a,b). { f({3}:bv[2],{4}:bv[3]) = {4}:bv[3] }:tau != 0
+
+# The update requires the three-bit maximum 4 starting at the second step.
+maximum_below_u_keeps_the_wider_width
+	needs ltlsynt
+	right o2 x 4 4
+	> overflow off
+	> run 3 steps f(a:bv[2],b:bv[3]) := max(a,b). G (o1[t]:bv[1] = 1 && u[t] = { G (o2[t]:bv[3] = f({3}:bv[2],{4}:bv[3])) }:tau)
+	> q
+
+# The narrower signed operand is the smaller one. Extending -4 from
+# three to five bits preserves its value, also after changing modes.
+minimum_extends_the_smaller_signed_operand_after_overflow_on
+	right T
+	> overflow off
+	> f(a:int[5],b:int[3]) := min(a,b)
+	> overflow on
+	> sat f({7}:int[5],{-4}:int[3]) = {-4}:int[5]
+
+# The body gives b three bits. Its value 4 exceeds the two-bit 3.
+maximum_uses_the_parameter_width_written_in_the_body
+	right T
+	> overflow off
+	> sat f(a:bv[2],b) := max(a,b:bv[3]). f({3}:bv[2],{4}:bv[3]) = {4}:bv[3]
+
+# The result position has eight bits. Its bare number 200 fits there
+# even though the other operand is only four bits wide.
+maximum_types_a_bare_number_at_the_declared_result_width
+	right T
+	> overflow off
+	> f(x:bv[4]):bv[8] := max(x, {200})
+	> sat f({15}:bv[4]) = {200}:bv[8]
+
+# The widening cast supplies eight bits at the maximum. Its bare
+# operand 200 is larger than every four-bit word.
+maximum_types_a_bare_number_beside_a_widened_parameter
+	right T
+	> overflow off
+	> f(x:bv[4]) := max((bv[8]) x, {200})
+	> sat f({15}:bv[4]) = {200}:bv[8]
+
+# README, Typed widths. An explicit widening cast zero-extends 255.
+widening_cast_in_a_function_returns_the_target_width
+	right T
+	> overflow off
+	> f(x:bv[8]) := (bv[16]) x
+	> sat f({255}:bv[8]) = {255}:bv[16]
+
+# A narrowing cast keeps the four low bits of 20, which are 4.
+narrowing_cast_in_a_function_keeps_its_width_after_overflow_on
+	right T
+	> overflow off
+	> f(x:bv[8]) := (bv[4]) x
+	> overflow on
+	> sat f({20}:bv[8]) = {4}:bv[4]
+
+# The annotation on the use of x supplies the source width, while
+# the cast gives the result eight bits. Zero extension keeps 15.
+cast_in_a_function_keeps_the_source_type_written_in_the_body
+	right T
+	> overflow off
+	> sat f(x):bv[8] := (bv[8]) x:bv[4]. f({15}:bv[4]) = {15}:bv[8]
+
 # README, Typed widths. min and max work at max(W(a), W(b)). A bare
 # number can use that position's eight bits. The lesser of 200 and 100 is 100.
 minimum_in_a_function_types_its_bare_number

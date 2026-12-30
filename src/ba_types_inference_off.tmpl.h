@@ -523,8 +523,12 @@ void term_typing_state<node>::mark_results(const trefs& relations,
 		if (computed.contains(sig) || (t[0].is(tau::bf) && distinct(sig))
 			|| t[1].find_top([&](tref x) {
 				const auto& op = tau::get(x);
+				// A written cast already carries its target, even before
+				// inference. Min and max also compute a result width,
+				// although neither can overflow.
+				if (op.is(tau::bf_cast)) return !wrap;
 				if (op.get_ba_type() ? !op.value.ext : wrap) return false;
-				return can_wrap(arithmetic_of<tau>(op.get_type()));
+				return arithmetic_of<tau>(op.get_type()) != arithmetic_op::c_none;
 			})) todo.push_back(sig);
 		for (const auto& called : calls_in<node>(t.second())) {
 			if (distinct(called)) todo.push_back(sig);
@@ -681,7 +685,8 @@ struct term_typer {
 	const std::map<rr_sig, size_t>& fsyms;
 	term_typing_state<node>& st;
 	const bool wrapping = st.wrapping;
-	bool function_body = false;
+	/// The head when typing a function body, for literal types and cast guards.
+	tref function_head = nullptr;
 	/// A speculative read of a summand leaves the resolver untouched.
 	bool read_only = false;
 
@@ -1853,6 +1858,39 @@ struct term_typer {
 		if (itm(c.item).opposite())
 			for (size_t x : { r, a, b })
 				if (is_tau_type<node>(segs[x].type)) return one_type_step(c);
+		const auto& args = itm(c.item).ch;
+		bool changed = false;
+		// A literal in min or max can use the selection's working
+		// type. At the result of a function the common parameter type
+		// can still supply the literal when the result is open. It
+		// never constrains a typed operand or the result itself.
+		if (function_head && c.k == c_max) {
+			// A bare zero needs no bits unless the entire selection
+			// depends on the function for its type.
+			const bool untyped = !segs[r].type && !segs[a].type && !segs[b].type;
+			size_t position = segs[r].type;
+			for (int i : args) {
+				const auto& operand = itm(i);
+				if (operand.kind != i_const && operand.kind != i_top
+					&& !(untyped && operand.kind == i_bottom)) continue;
+				if (resolved(operand.seg) || has_ba_type<node>(operand.inner)) continue;
+				if (!complete_type<node>(position) && r == find(top_seg)) {
+					const auto sig = get_rr_sig<node>(function_head);
+					if (auto ps = find_definition_parameters(st.params, sig))
+						position = unify<node>(*ps, untyped_type_id<node>()).value_or(0);
+					// A conversion can already have widened the other
+					// operand. Keep the two operands in one family.
+					const size_t other = segs[i == args.front() ? b : a].type;
+					if (complete_type<node>(position) && complete_type<node>(other))
+						position = family_of(position) == family_of(other)
+							? common_type(position, other) : other;
+				}
+				if (!complete_type<node>(position)) continue;
+				set_type(operand.seg, position, operand.inner);
+				if (err) return false;
+				changed = true;
+			}
+		}
 		size_t like = 0;
 		for (size_t x : { r, a, b }) {
 			const size_t t = segs[x].type;
@@ -1890,21 +1928,6 @@ struct term_typer {
 			return c.k != c_sub && segs[x].type && !reads_signed(segs[x].type);
 		};
 		const bool of_result = one_reading || !reads_signed(t);
-		bool changed = false;
-		const auto& args = itm(c.item).ch;
-		// Min and max select one operand at the common working width.
-		// A bare literal in that position can use the function's result
-		// type. A variable or a computed operand keeps its own width.
-		if (function_body && c.k == c_max && complete_type<node>(t))
-			for (int i : args) {
-				const auto& operand = itm(i);
-				if ((operand.kind == i_const || operand.kind == i_top)
-					&& !resolved(operand.seg) && !has_ba_type<node>(operand.inner)) {
-					set_type(operand.seg, t, operand.inner);
-					if (err) return false;
-					changed = true;
-				}
-			}
 		if (of_result || unsigned_beside(b)) changed |= give_family(t, a);
 		if (of_result || unsigned_beside(a) || segs[b].behind_minus)
 			changed |= give_family(t, b);
@@ -2246,7 +2269,7 @@ struct term_typer {
 			tref op = f.got[0];
 			if (!wrapping && tau::get(it.inner).value.data == cast_written)
 				if (tref guard = pack_cast_guard<node>(op, t); guard) {
-					if (function_body)
+					if (function_head)
 						return wrap(tau::get(node(tau::bf_cast,
 							cast_partial, 1, t), op), t);
 					partial_cast = true;
