@@ -31,8 +31,8 @@
  * the function it applies: `ex Gun Gun = 1` and `ex Gun Gun(0) = 1` speak of Gun
  * (@ref declared_names_detail::mark_variables, @ref mark_names).
  *
- * And in a text with a conditional the ':' before the name of a type, one of an
- * algebra or a declared one, is that of the type (@ref declared_names_detail::mark_variables).
+ * In a conditional the ':' before a type name can also introduce the last
+ * operand (@ref declared_names_detail::conditional_colons).
  */
 
 #ifndef __IDNI__TAU__DECLARED_NAMES_H__
@@ -269,23 +269,27 @@ inline size_t past_type(const std::string& text, size_t colon, bool comments) {
 	return end == text.npos ? text.size() : past(text, end + 1, blank);
 }
 
+/// The commas between these names belong to the binder even inside a call.
+inline size_t past_binders(const std::string& text, size_t at, declared_name_set* names = nullptr) {
+	for (;;) {
+		size_t end = past(text, at, is_space);
+		auto name = word(text, end);
+		if (name.empty() || quantifier_word(name)) return at; // ex ex x
+		if (names) names->emplace(name);
+		at = end;
+		end = past(text, end, is_space);
+		if (text[end] == ':') end = past_type(text, end, false);
+		if (text[end] != ',') return at;
+		at = end + 1;
+	}
+}
+
 /// The names that quantifiers bind, `x` and `Gun` in `ex x:bv[8], Gun x = Gun`.
 inline declared_name_set bound_names_in(const std::string& text) {
 	declared_name_set out;
 	for (size_t at = 0; at < text.size(); ) {
 		if (!in_word(text[at])) { ++at; continue; }
-		if (!quantifier_word(word(text, at))) continue;
-		for (;;) {
-			size_t end = past(text, at, is_space);
-			auto name = word(text, end);
-			if (name.empty() || quantifier_word(name)) break; // ex ex x
-			out.emplace(name);
-			at = end;
-			end = past(text, end, is_space);
-			if (text[end] == ':') end = past_type(text, end, false);
-			if (text[end] != ',') break;
-			at = end + 1;
-		}
+		if (quantifier_word(word(text, at))) at = past_binders(text, at, &out);
 	}
 	return out;
 }
@@ -319,6 +323,61 @@ inline bool in_constant_name(const std::string& text, size_t colon, size_t right
 	return at && text[at - 1] == '<';
 }
 
+/// A marked colon can only introduce a type. Keep a separator for each
+/// '?' at its own depth. If even one is missing, let the grammar decide
+/// among the remaining colons, where a type name can begin a formula too.
+inline std::vector<bool> conditional_colons(const std::string& text,
+	std::string& out, const declared_name_set& types)
+{
+	// Of the separators still pending, @c unsure many can be a colon that
+	// also reads as that of a constant, `F ? x < y : z > w`.
+	struct group { size_t pending = 0, unsure = 0; std::vector<size_t> possible; };
+	std::vector<group> stack(1);
+	std::vector<bool> branch(text.size());
+	auto finish = [&] {
+		const auto& g = stack.back();
+		if (g.pending > g.unsure) for (size_t i : g.possible) {
+			out[i] = ':';
+			branch[i] = true;
+		}
+		stack.pop_back();
+	};
+	for (size_t i = 0; i < text.size(); ++i) {
+		const char c = text[i];
+		if (c == '(' || c == '[') { stack.emplace_back(); continue; }
+		if (c == ')' || c == ']') {
+			if (stack.size() > 1) finish();
+			continue;
+		}
+		if (c == '.' && (blank(text[i+1]) || (i && blank(text[i-1])))) {
+			finish();
+			stack.emplace_back();
+			continue;
+		}
+		auto& g = stack.back();
+		if (c == '?') ++g.pending;
+		if (c != ':' || text[i+1] == '=') continue;
+		size_t end = past(text, i+1, is_space);
+		const bool tight = end == i+1;
+		const auto name = word(text, end);
+		if (in_constant_name(text, i, past(text, end, is_space))) {
+			const size_t left = back(text, i, is_space);
+			g.unsure += left && in_word(text[left - 1]);
+			continue;
+		}
+		if (tight && types.contains(name)) {
+			// In r = {2}:bv[2] : r = {3}, bv[2] is no stream.
+			out[i] = type_colon;
+			if (g.pending) g.possible.push_back(i);
+		} else if (g.pending) {
+			branch[i] = true;
+			if (!--g.pending) g.possible.clear();
+		}
+	}
+	while (!stack.empty()) finish();
+	return branch;
+}
+
 /// Puts a mark into @p out for the first
 /// letter of each variable that the grammar would read as an operator: a name
 /// that a quantifier of the text binds, and an operator with a number right
@@ -333,6 +392,7 @@ inline void mark_variables(const std::string& text, std::string& out,
 	const declared_name_set& bound, const declared_name_set& types,
 	bool conditional)
 {
+	const auto branch = conditional ? conditional_colons(text, out, types) : std::vector<bool>{};
 	std::string_view before; // the word before
 	for (size_t from = 0, end = 0; from < text.size(); from = end) {
 		if (!in_word(text[from])) {
@@ -341,13 +401,6 @@ inline void mark_variables(const std::string& text, std::string& out,
 		}
 		end = from;
 		const auto previous = std::exchange(before, word(text, end));
-		// In a conditional a colon directly before a known type belongs
-		// to it, except in a constant name such as <a:sbf>. Without the
-		// mark `a ? r = {2}:bv[2] : r = {3}` could be read with the stream
-		// `bv` at step 2, of a type `r`, as its last part.
-		if (conditional && from && text[from - 1] == ':' && types.contains(before)
-			&& !in_constant_name(text, from - 1, past(text, end, is_space)))
-			out[from - 1] = type_colon;
 		// A decimal point follows a whole number, not x5 or the 2 in 1.2.3.
 		if (text[end] == '.' && digit(text[end + 1])
 			&& (!from || out[from - 1] != decimal_point)
@@ -355,10 +408,8 @@ inline void mark_variables(const std::string& text, std::string& out,
 		if (previous == "type" || text[end] == '[' || text[end] == '(') continue;
 		const size_t left = back(text, from, is_space);
 		const char ahead = left ? text[left - 1] : '\0';
-		// `x:G2` and `<:G2>`, but the last part of a conditional in
-		// `a ? b : G2 = 1` and `a ? b: G2 = 1`
 		const bool names_type = ahead == ':' && (!conditional
-			|| (left == from && left > 1 && !is_space(text[left - 2])));
+			|| (left == from && left > 1 && !is_space(text[left - 2]) && !branch[left - 1]));
 		if (names_type || ahead == '<'
 			|| (ahead == '[' && !opens_replacement(text, left - 1))
 			|| (left == from && (ahead == '.' || ahead == '$'))) continue;
@@ -438,7 +489,7 @@ namespace declared_names_detail {
 /// Calls @p found for each call in @p text of a name that @p named accepts, with
 /// the place of the name, the name, its number of arguments and whether `:=`
 /// follows, so that it is the head of a definition. Report groups as they
-/// close. Each comma belongs to just the innermost open group.
+/// close. Count only the commas of the innermost group outside binders.
 inline void named_calls(const std::string& text, auto named, auto found,
 	size_t until = std::string::npos) {
 	if (std::string_view(text).substr(0, until).find('(') == text.npos) return;
@@ -467,6 +518,10 @@ inline void named_calls(const std::string& text, auto named, auto found,
 				states_word(text, past(text, i + 1, blank)));
 		} else if (c == ',') ++stack.back().parts;
 		else if (!stack.back().parts && !blank(c)) stack.back().parts = 1;
+		if (i && letter(c) && !in_word(text[i - 1])) {
+			size_t end = i;
+			if (quantifier_word(word(text, end))) i = past_binders(text, end) - 1;
+		}
 	}
 }
 
