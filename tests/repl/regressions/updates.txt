@@ -7839,6 +7839,59 @@ two_missing_comparisons_coincide_only_after_substituting_a_played_zero
 	> G (o1[t]:bv[1] = 1) && G ([t > 0] || ((o1[t-2]:bv[1] = o1[t-1]:bv[1]) <-> (o1[t-2]:bv[1] = 0)) || o2[t]:bv[1] = 1)
 	> F
 
+# The offer starts at run step one. Its step -2 precedes the run.
+# The single comparison can be T or F even with identical operands,
+# so the run must report dependence on that step. A folded F is silent.
+found_folded_zero_hides_a_missing_comparison
+	right text the update reads o9 at step -1
+	right text no update was performed
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> o9[-2]:bv[1] != o9[-2]:bv[1]
+	> F
+
+# The first side requires x = 0. On the trace with o1 = 1 and o2 = 0
+# throughout, membership therefore depends on the one missing comparison.
+# Reusing one free truth in both tests for dependence hides the difference.
+found_union_reuses_a_missing_truth_between_tests
+	right text no update was performed
+	right o1 0 0
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+	> { (ex x:bv[1] (x = 0 && (x = 0 <-> o9[-2]:bv[1] = 0))) && G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1) }:tau
+	> F
+
+# This time x is free to match the truth of the missing comparison.
+# Only step zero asks it. Choose x = 0 for T and x = 1 for F. Either
+# way the union admits both constant choices of o2 and requires o1 = 1.
+found_union_splits_one_truth_inside_a_quantifier
+	right no no update was performed
+	right o1 0 1
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+	> { (ex x:bv[1] G ([t = 0] -> (x = 0 <-> o9[-2]:bv[1] = 0))) && G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1) }:tau
+	> F
+
+# On a trace of ones, x must be zero and the comparison decides
+# membership. Complementing the quotation reverses those answers.
+complement_preserves_dependence_under_a_quantifier
+	right text no update was performed
+	right o1 0 0
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+	> { (ex x:bv[1] (x = 0 && (x = 0 <-> o9[-2]:bv[1] = 0))) && G (o1[t]:bv[1] = 1) }:tau'
+	> F
+
+# The second quotation rules out constant ones on o2. A trace with
+# o1 = 1 and o2 = 0 still distinguishes the two readings of the first.
+intersection_preserves_a_missing_truth_that_its_other_side_allows
+	right text no update was performed
+	right o1 0 0
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+	> { (ex x:bv[1] (x = 0 && (x = 0 <-> o9[-2]:bv[1] = 0))) && G (o1[t]:bv[1] = 1) }:tau & { G (o2[t]:bv[1] = 1) }:tau'
+	> F
+
 # o9[-1] had no value, so the comparison with itself is true or false there, and with it the
 # first text allows each o2 or nothing. The update depends on that.
 missing_step_in_a_union_of_two_texts
@@ -8245,6 +8298,57 @@ once_forgets_that_its_fixed_read_is_the_first_output_of_the_update
 	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> G (o1[t]:bv[1] = 1) && (O (o1[t]:bv[1] = 0 && o1[0]:bv[1] = 1) || O (o1[t]:bv[1] = 0 && o9[t]:bv[2] = o9[t]:bv[2]))
 	> F
+
+# README, Steps without a value. The run did not ask i2 at step zero.
+# The first output of the next program would have to equal both possible
+# values of that one bit. A different program for each bit cannot do it.
+found_unread_input_needs_one_program
+	right o3 1
+	input i2 0
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> G (o2[t]:bv[1] = i2[t-1]:bv[1])
+
+# The first disjunct holds by the input the run did read. Whatever the
+# unread i2 was, every continuation works. Reopening the entire past
+# would allow i1 and i2 both to have been zero.
+found_unread_input_does_not_erase_a_played_one
+	right o1 1
+	right o3 1
+	input i1 1
+	input i2 0
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = i1[t]:bv[1] && (o3[t]:bv[1] = 1 <-> u[t] = 1))
+	> i1[-1]:bv[1] = 1 || i2[-1]:bv[1] = 1
+
+# The two streams need not have carried the same bit. The first
+# output cannot say both that they agreed and that they disagreed.
+two_unread_inputs_need_one_output_for_all_four_pairs
+	right o3 1
+	input i2 0
+	input i3 0
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> G ([t = 0] -> (o2[t]:bv[1] = 1 <-> i2[-1]:bv[1] = i3[-1]:bv[1]))
+
+# One comparison uses the fixed name of the unread bit and the other
+# its moving name. Both refer to step zero. With the played i1 = 1,
+# every program passes the test for each of the two values of that bit.
+fixed_and_moving_reads_of_the_same_unread_input_agree
+	right o1 1
+	right o3 1
+	input i1 1
+	input i2 0
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = i1[t]:bv[1] && (o3[t]:bv[1] = 1 <-> u[t] = 1))
+	> G ([t = 0] -> (i1[-1]:bv[1] = 1 && (i2[-1]:bv[1] = 0 || i2[t-1]:bv[1] = 1)))
 
 # An input had a value at a step that did not read it, and nobody knows it now. An update is taken
 # where one output fits every value, and refused where none does (README, Past operators). Here o2 = 0
@@ -9776,107 +9880,3 @@ proposal_is_not_below_a_guard_on_the_past_after_the_guard_is_met
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? (u[t] = i1[t] && o3[t]:bv[1] = 1) : (u[t] = 0 && o3[t]:bv[1] = 0)))
 	> G (o2[t]:bv[1] = 0)
-
-# The first side requires x = 0. On the trace with o1 = 1 and o2 = 0
-# throughout, membership therefore depends on the one missing comparison.
-# Reusing one free truth in both tests for dependence hides the difference.
-found_union_reuses_a_missing_truth_between_tests
-	right text no update was performed
-	right o1 0 0
-	> i0:tau := in console
-	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
-	> { (ex x:bv[1] (x = 0 && (x = 0 <-> o9[-2]:bv[1] = 0))) && G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1) }:tau
-	> F
-
-# This time x is free to match the truth of the missing comparison.
-# Only step zero asks it. Choose x = 0 for T and x = 1 for F. Either
-# way the union admits both constant choices of o2 and requires o1 = 1.
-found_union_splits_one_truth_inside_a_quantifier
-	right no no update was performed
-	right o1 0 1
-	> i0:tau := in console
-	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
-	> { (ex x:bv[1] G ([t = 0] -> (x = 0 <-> o9[-2]:bv[1] = 0))) && G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0) }:tau | { G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1) }:tau
-	> F
-
-# On a trace of ones, x must be zero and the comparison decides
-# membership. Complementing the quotation reverses those answers.
-complement_preserves_dependence_under_a_quantifier
-	right text no update was performed
-	right o1 0 0
-	> i0:tau := in console
-	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
-	> { (ex x:bv[1] (x = 0 && (x = 0 <-> o9[-2]:bv[1] = 0))) && G (o1[t]:bv[1] = 1) }:tau'
-	> F
-
-# The second quotation rules out constant ones on o2. A trace with
-# o1 = 1 and o2 = 0 still distinguishes the two readings of the first.
-intersection_preserves_a_missing_truth_that_its_other_side_allows
-	right text no update was performed
-	right o1 0 0
-	> i0:tau := in console
-	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
-	> { (ex x:bv[1] (x = 0 && (x = 0 <-> o9[-2]:bv[1] = 0))) && G (o1[t]:bv[1] = 1) }:tau & { G (o2[t]:bv[1] = 1) }:tau'
-	> F
-
-# The offer starts at run step one. Its step -2 precedes the run.
-# The single comparison can be T or F even with identical operands,
-# so the run must report dependence on that step. A folded F is silent.
-found_folded_zero_hides_a_missing_comparison
-	right text the update reads o9 at step -1
-	right text no update was performed
-	> i0:tau := in console
-	> run 2 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
-	> o9[-2]:bv[1] != o9[-2]:bv[1]
-	> F
-
-# README, Steps without a value. The run did not ask i2 at step zero.
-# The first output of the next program would have to equal both possible
-# values of that one bit. A different program for each bit cannot do it.
-found_unread_input_needs_one_program
-	right o3 1
-	input i2 0
-	> i2:bv[1] := in file("i2")
-	> i0:tau := in console
-	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
-	> G (o2[t]:bv[1] = i2[t-1]:bv[1])
-
-# The first disjunct holds by the input the run did read. Whatever the
-# unread i2 was, every continuation works. Reopening the entire past
-# would allow i1 and i2 both to have been zero.
-found_unread_input_does_not_erase_a_played_one
-	right o1 1
-	right o3 1
-	input i1 1
-	input i2 0
-	> i1:bv[1] := in file("i1")
-	> i2:bv[1] := in file("i2")
-	> i0:tau := in console
-	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = i1[t]:bv[1] && (o3[t]:bv[1] = 1 <-> u[t] = 1))
-	> i1[-1]:bv[1] = 1 || i2[-1]:bv[1] = 1
-
-# The two streams need not have carried the same bit. The first
-# output cannot say both that they agreed and that they disagreed.
-two_unread_inputs_need_one_output_for_all_four_pairs
-	right o3 1
-	input i2 0
-	input i3 0
-	> i2:bv[1] := in file("i2")
-	> i3:bv[1] := in file("i3")
-	> i0:tau := in console
-	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
-	> G ([t = 0] -> (o2[t]:bv[1] = 1 <-> i2[-1]:bv[1] = i3[-1]:bv[1]))
-
-# One comparison uses the fixed name of the unread bit and the other
-# its moving name. Both refer to step zero. With the played i1 = 1,
-# every program passes the test for each of the two values of that bit.
-fixed_and_moving_reads_of_the_same_unread_input_agree
-	right o1 1
-	right o3 1
-	input i1 1
-	input i2 0
-	> i1:bv[1] := in file("i1")
-	> i2:bv[1] := in file("i2")
-	> i0:tau := in console
-	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = i1[t]:bv[1] && (o3[t]:bv[1] = 1 <-> u[t] = 1))
-	> G ([t = 0] -> (i1[-1]:bv[1] = 1 && (i2[-1]:bv[1] = 0 || i2[t-1]:bv[1] = 1)))

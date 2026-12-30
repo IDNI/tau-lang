@@ -2510,11 +2510,11 @@ result<std::vector<std::pair<std::string, tref>>> preferred_outputs(
 	return r.with_value(std::move(wishes));
 }
 
-// preferred_outputs of the outputs free in `fm` at `step`, as the atoms
-// `o[step] = value`. `memory` keys its streams `offset` steps later than `fm`.
+// The wishes as equalities, in option order. At a proposed move all
+// the outputs of the run count, including those absent from one part.
 template <NodeType node>
 result<trefs> output_preference_atoms(tref fm, int_t step,
-	const assignment<node>& memory, int_t offset)
+	const assignment<node>& memory, int_t offset, bool whole_rule)
 {
 	using tau = tree<node>;
 	result<trefs> r;
@@ -2522,8 +2522,8 @@ result<trefs> output_preference_atoms(tref fm, int_t step,
 		|| step_preferences<node>->empty())) return r.with_value(trefs{});
 	std::vector<std::pair<std::string, size_t>> outs;
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
-		if (tau::get(v).is_input_variable() || !is_io_initial<node>(v)
-			|| get_io_time_point<node>(v) != step) continue;
+		if (tau::get(v).is_input_variable() || (!whole_rule
+			&& (!is_io_initial<node>(v) || get_io_time_point<node>(v) != step))) continue;
 		const std::pair out(get_var_name<node>(v), find_ba_type<node>(v));
 		if (!std::ranges::contains(outs, out)) outs.push_back(out);
 	}
@@ -2537,6 +2537,15 @@ result<trefs> output_preference_atoms(tref fm, int_t step,
 			build_out_var_at_n<node>(name, step, tid), value));
 	}
 	return r.with_value(std::move(atoms));
+}
+
+// Only the outputs free in fm at this step. Memory keys the same streams
+// offset steps later. This is the entry instantiated by the pack.
+template <NodeType node>
+result<trefs> output_preference_atoms(tref fm, int_t step,
+	const assignment<node>& memory, int_t offset)
+{
+	return output_preference_atoms<node>(fm, step, memory, offset, false);
 }
 
 // preferred_outputs of the outputs of `rule`, at each of its steps: `o[t] = value`,
@@ -3289,6 +3298,160 @@ step_missing interpreter<node>::missing_in_update_from(tref var,
 	return {};
 }
 
+// A test of a set at this step divides the possible moves in two.
+// Ask the player in one such part at a time. Its answers are good
+// throughout the part, provided the outputs themselves belong to it.
+// The parts are formulas, even for an infinite algebra.
+template <NodeType node>
+result<std::optional<solution<node>>> interpreter<node>::choose_update_move_() {
+	using answer = std::optional<solution<node>>;
+	result<answer> r;
+	const auto& preferences = *step_preferences<node>;
+	move_tests<node> tests;
+	const std::function<tref(tref)> current = [&](tref v) -> tref {
+		if (tau::get(v).is_input_variable()) return played_value_(v);
+		if (!outputs.contains(canonize<node>(v))) return nullptr;
+		// The brackets distinguish these parameters from written names.
+		const tref c = tau::build_bf_uconst("", get_var_name<node>(v) + "[-1]",
+			tau::get(v).get_ba_type());
+		tests.outputs.emplace(tau::trim(c), tau::get(tau::bf, v));
+		return c;
+	};
+	// A condition at the values of one move. Unconstrained outputs have
+	// the defaults used by the player. A model of the remaining region
+	// only needs to supply the outputs that distinguish it.
+	auto holds = [&](tref f, const solution<node>& values) -> result<bool> {
+		result<bool> r;
+		if (tau::get(f).equals_T() || tau::get(f).equals_F())
+			return r.with_value(tau::get(f).equals_T());
+		const tref given = with_reads<node>(f, [&](tref v) {
+			const auto it = values.find(tau::get(tau::bf, v));
+			return tau::trim(it == values.end()
+				? free_output_value<node>(tau::get(v).get_ba_type()) : it->second);
+		});
+		if (auto yes = normalized_truth<node>(given, r, true)) return r.with_value(*yes);
+		return r.with_error(code::solver_error,
+			"the condition of an update on the outputs was not decided");
+	};
+
+	tref left = tau::_T();
+	subtree_map<node, tref> conditions;
+	const std::function<tref(tref)> literal = [&](tref f) {
+		return update_literal_at_step(f, current); };
+	const scoped_value asking{ update_at_step<node>, &literal };
+	const scoped_value comparing{ move_tests<node>::active, &tests };
+	solution<node> sample;
+	answer best;
+	std::vector<bool> kept;
+	std::function<void()> resume;
+	for (;;) {
+		poll_limits();
+		tref part = tau::_T();
+		subtree_map<node, bool> answers;
+		tests.empty = [&](tref question) -> result<bool> {
+			result<bool> r;
+			if (auto it = answers.find(question); it != answers.end())
+				return r.with_value(it->second);
+			// A witness of the test chooses its own constants once.
+			// Keep just the parameters of this move free.
+			tref f = question;
+			if (auto it = conditions.find(question); it != conditions.end())
+				f = it->second;
+			else {
+				if (has_temporal<node>(f) || tau::get(f).find_top(
+					is_child<node, tau::io_var>)) {
+					TAU_TRY(f, ltl_constants_condition<node>(f));
+					if (!f) return r.with_error(code::solver_error,
+						"the game of the update gave no condition on the outputs");
+				}
+				f = close_over_constants<node>(bind_parameters<node>(f, tests.outputs), true);
+				conditions.emplace(question, f);
+			}
+			TAU_TRY(const bool some, holds(f, sample));
+			part = tau::build_wff_and(part, some ? f : tau::build_wff_neg(f));
+			answers.emplace(question, !some);
+			return r.with_value(!some);
+		};
+
+		auto back = provider_->place();
+		auto play = [&] { return provider_->produce({}, memory, time_point, formula_time_point); };
+		TAU_TRY(auto move, play());
+		if (tests.outputs.empty()) return r.with_value(std::move(move));
+		bool fits = false;
+		if (move) { TAU_TRY(fits, holds(part, *move)); }
+		if (!fits) {
+			if (back) back();
+			back = provider_->place();
+			// A strategy can project its choices onto one output at a
+			// time. Join the rules of the step before that projection.
+			// The player still checks the winning continuation, including
+			// the obligations of goals and its own hidden streams.
+			trefs statements, now;
+			visit_written_clauses<node>(current_spec_fm(), true,
+				[&](tref s, bool, const auto&) {
+					if (!has_temporal<node>(s)) statements.push_back(s);
+					return true;
+				});
+			for (tref s : statements) {
+				s = constraints_at<node>(s, time_point);
+				TAU_TRY(tref at, fm_at_time_point<node>(s,
+					tau::get(s).select_top(is_child<node, tau::io_var>), time_point));
+				at = with_played_values(at);
+				if (!any_read<node>(at, [&](tref v) {
+					return tau::get(v).is_input_variable()
+						|| get_io_time_point<node>(v) != time_point; })) now.push_back(at);
+			}
+			now.push_back(part);
+			TAU_TRY(auto together, solve_step_outputs<node>(build_wff_and<node>(now),
+				time_point, memory, 0));
+			if (together) {
+				std::vector<run_preference> choices;
+				for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>)) {
+					const auto it = together->find(tau::get(tau::bf, v));
+					const size_t tid = tau::get(v).get_ba_type();
+					choices.push_back({ { get_var_name<node>(v), {} }, tid, nullptr,
+						it == together->end() ? free_output_value<node>(tid) : it->second });
+				}
+				choices.insert(choices.end(), preferences.begin(), preferences.end());
+				const scoped_value trying{ step_preferences<node>, &choices };
+				TAU_TRY(move, play());
+				if (move) { TAU_TRY(fits, holds(part, *move)); }
+			}
+		}
+		if (fits) {
+			// A preference the player could not keep in this part
+			// can still be met in another. Compare in option order.
+			TAU_TRY(const auto wishes, output_preference_atoms<node>(
+				current_spec_fm(), time_point, memory, 0, true));
+			std::vector<bool> rank;
+			for (tref wish : wishes) {
+				TAU_TRY(bool met, holds(wish, *move));
+				rank.push_back(met);
+			}
+			if (std::ranges::find(rank, false) == rank.end())
+				return r.with_value(std::move(move));
+			if (!best || rank > kept) {
+				best = std::move(move);
+				kept = std::move(rank);
+				resume = provider_->place();
+			}
+		}
+		if (back) back();
+		// Remove all moves giving those answers, including every word
+		// between two named points. Never advance a value of a type.
+		left = tau::build_wff_and(left, tau::build_wff_neg(part));
+		if (tau::get(left).equals_F()) break;
+		TAU_TRY(auto next, solve_step_outputs<node>(left, time_point, memory, 0));
+		if (!next) break;
+		TAU_TRY(bool inside, holds(left, *next));
+		if (!inside) return r.with_error(code::solver_error,
+			"the chosen outputs do not satisfy the remaining update conditions");
+		sample = std::move(*next);
+	}
+	if (resume) resume();
+	return r.with_value(std::move(best));
+}
+
 /** @internal @copydoc interpreter::step(const assignment<node>&) @endinternal */
 template <NodeType node>
 result<typename interpreter<node>::step_result>
@@ -3432,85 +3595,8 @@ interpreter<node>::take_step_(const assignment<node>& values,
 	std::optional<solution<node>> produced;
 	{
 		auto sc = r.open("produce_step_solution");
-		auto move = [&] { return provider_->produce({}, memory, time_point, formula_time_point); };
-		// The input has arrived, but an update's step -1 can also read
-		// an output of the very move being chosen. Ask the player with
-		// those choices open first. Only reads that a comparison actually
-		// makes can require another choice, from the same vertex.
-		auto choose = [&]() -> result<std::optional<solution<node>>> {
-			if (!compares_updates_) return move();
-			assignment<node> proposed;
-			std::vector<tref> read;
-			const std::function<tref(tref)> current = [&](tref v) -> tref {
-				if (tau::get(v).is_input_variable()) return played_value_(v);
-				if (!outputs.contains(canonize<node>(v))) return nullptr;
-				const tref key = stream_at_step<node>(get_var_name_node<node>(v),
-					tau::get(v).get_ba_type(), false, time_point);
-				if (auto it = proposed.find(key); it != proposed.end()) return it->second;
-				read.push_back(key);
-				return proposed[key] = pack_first_value<node>(tau::get(v).get_ba_type());
-			};
-			const std::function<tref(tref)> literal = [&](tref f) {
-				return update_literal_at_step(f, current); };
-			const scoped_value asking{ update_at_step<node>, &literal };
-			// A choice can itself change a test. Try the values the
-			// player gives first. On a cycle, try the finite choices of
-			// just the outputs read, preferring each in the move too.
-			std::vector<trefs> tried;
-			std::vector<run_preference> choices;
-			bool listing = false;
-			for (;;) {
-				poll_limits();
-				auto back = provider_->place();
-				const size_t before = read.size();
-				const scoped_value trying{ step_preferences<node>,
-					listing ? &choices : &preferences };
-				auto answer = move();
-				if (!answer.has_value() || read.empty()) return answer;
-				bool agrees = answer.value().has_value();
-				trefs row;
-				if (answer.value()) for (tref key : read) {
-					const auto it = answer.value()->find(key);
-					const tref x = it == answer.value()->end()
-						? pack_zero_constant<node>(tau::get(key).get_ba_type()) : it->second;
-					if (!x) return answer;
-					const tref old = proposed.at(key);
-					if (!old || !tau::subtree_equals(old, x))
-						agrees = false;
-					row.push_back(x);
-				}
-				if (agrees) return answer;
-				if (back) back();
-				if (!listing && !row.empty() && !std::ranges::contains(tried, row)) {
-					for (size_t j = 0; j < read.size(); ++j) proposed[read[j]] = row[j];
-					tried.push_back(std::move(row));
-					continue;
-				}
-				bool next = !listing || before != read.size();
-				if (!next) for (tref key : read) {
-					const size_t type = tau::get(key).get_ba_type();
-					if (!pack_first_value<node>(type)) continue;
-					if (auto x = pack_next_value<node>(type, proposed.at(key)); x && *x) {
-						proposed[key] = *x;
-						next = true;
-						break;
-					}
-					proposed[key] = pack_first_value<node>(type);
-				}
-				if (!next) return result<std::optional<solution<node>>>{}.with_value(std::nullopt);
-				choices.clear();
-				for (tref key : read) {
-					const size_t type = tau::get(key).get_ba_type();
-					if (!listing || before != read.size())
-						if (tref first = pack_first_value<node>(type)) proposed[key] = first;
-					if (proposed.at(key)) choices.push_back({ { get_var_name<node>(key), {} }, type,
-						nullptr, proposed.at(key) });
-				}
-				choices.insert(choices.end(), preferences.begin(), preferences.end());
-				listing = true;
-			}
-		};
-		auto from_provider = r.merge_take(choose());
+		auto from_provider = r.merge_take(compares_updates_ ? choose_update_move_()
+			: provider_->produce({}, memory, time_point, formula_time_point));
 		// a provider that failed (gave up, say) keeps its own error;
 		// only its answer that no solution exists is unsat
 		if (!from_provider) {

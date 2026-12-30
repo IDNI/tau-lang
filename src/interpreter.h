@@ -1605,6 +1605,10 @@ private:
 	tref carried_update(tref var, tref value,
 		std::optional<std::set<std::string>>& carriers) const;
 
+	/// Play from this vertex with each comparison of a carried value
+	/// constrained by the outputs of the same move.
+	result<std::optional<solution<node>>> choose_update_move_();
+
 	/// Both callers have opened whole_or_nothing. Only the stream
 	/// reader has already looked for the specification input.
 	result<step_result> take_step_(const assignment<node>& values,

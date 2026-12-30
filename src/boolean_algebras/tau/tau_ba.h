@@ -277,7 +277,8 @@ struct tau_ba {
 	 * Whether such an update has a program depends on those steps, which
 	 * the element does not know, and the revision decides it with them
 	 * (interpreter::read_history). The step supplies those values
-	 * (update_at_step). Before a step is known it is 0 or 1 only
+	 * (update_at_step), with parameters for the outputs the player
+	 * is choosing (move_tests). Before a step is known it is 0 or 1 only
 	 * where it is so whatever the run played before
 	 * (tau_ba::decide): its normalization removes no part as decided from
 	 * step 0, and its complement keeps the negation in place. The Boolean

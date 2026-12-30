@@ -36,6 +36,16 @@
 
 namespace idni::tau_lang {
 
+// While solving a move, a read of one of its outputs is a parameter
+// of the next program. The step supplies the truth of a test on those
+// parameters and keeps the condition under which that answer holds.
+template <NodeType node>
+struct move_tests {
+	subtree_map<node, tref> outputs; // parameter variable -> output term (bind_parameters)
+	std::function<result<bool>(tref)> empty;
+	static inline thread_local const move_tests* active = nullptr;
+};
+
 // @p update, taken at step @p at of the run, with the clock of the run as its own:
 // `[run < n]` says there what `[t < n - at]` does. Under a past operator it stays, which
 // asks it at the steps that the run played, too, unless @p from_here says that it starts

@@ -18,6 +18,7 @@
 #include "ltl_aba_limits.h"
 #include "program_set.h"
 #include "engine_streams.h"
+#include "unplayed_steps.h"
 #include "boolean_algebras/ba_pack_traits.h"
 #include "backends/bdds/babdd.h"
 #include "backends/bdds/boolean_expr.h"
@@ -1960,14 +1961,60 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 		anti_prenexing::taint<node>();
 		if (const auto* read = update_at_step<node>) {
 			const scoped_value outside{ update_at_step<node>, nullptr };
+			const auto* tests = move_tests<node>::active;
+			result<bool> r;
 			bool complete = true;
 			auto at_step = [&](tref f) {
 				const tref here = (*read)(f);
 				if (!here) complete = false;
-				return here ? here : f;
+				if (!here || !tests || tests->outputs.empty()) return here ? here : f;
+				// A comparison of the move alone has a truth before
+				// any future play. Keep the ordinary decision of the
+				// remaining text, including its set operations.
+				subtree_map<node, tref> known;
+				for (tref a : tau::get(here).select_top(is_read_comparison<node>)) {
+					const auto vars = tau::get(a).select_top(is<node, tau::variable>);
+					if (vars.empty() || !std::ranges::all_of(vars,
+						[&](tref v) { return tests->outputs.contains(v); })) continue;
+					auto empty = r.merge_take(tests->empty(a));
+					if (!empty) break;
+					known.emplace(a, *empty ? tau::_F() : tau::_T());
+				}
+				return known.empty() ? here : rewriter::replace<node>(here, known);
 			};
-			result<bool> r;
 			TAU_TRY(const auto after, tau_ba_detail::with_formulas(*this, at_step));
+			if (r.has_error()) return r;
+			if (complete && tests && !tests->outputs.empty())
+			{
+				// Exactly the same question as below. Keep the outputs
+				// of the move free and ask where a witness exists. For
+				// one, a witness is a program in the complement.
+				auto reads = [&](tref f) {
+					return f && tau::get(f).find_top([&](tref v) {
+						return is_child<node, tau::uconst_name>(v)
+							&& tests->outputs.contains(v); });
+				};
+				const tref main = tau_ba_detail::element_main(after);
+				const tref term = tau_ba_detail::element_term_tree(after);
+				if (tau_ba_detail::has_input_term(after) &&
+					tau_ba_detail::any_literal<BAs...>(term, [&](const auto& e) {
+						return reads(tau_ba_detail::element_main(e)); }))
+				{
+					TAU_TRY(auto set, program_set_of_term<node>(term));
+					if (one) set = program_set_expr<node>::complement(std::move(set));
+					const tau_ba_detail::literal_stream_types_scope<node> own_types(set);
+					tau_ba_detail::floating_literals_scope floating;
+					TAU_TRY(auto compiled, compile_program_set_to_decide<node>(set));
+					return tests->empty(compiled.formula);
+				}
+				if (reads(main)) {
+					TAU_TRY(tref fm, decided_constant<node>(after.nso_rr));
+					TAU_TRY(fm, second_order::operator_domain<node>(fm, one));
+					TAU_TRY(fm, constant_at_step_zero<node>(fm));
+					return tests->empty(one ? inputs_as_outputs<node>(
+						negation_decided<node>(fm)) : fm);
+				}
+			}
 			if (complete) return after.decide(one);
 		}
 		// With the past still unspecified, even a decision of one part

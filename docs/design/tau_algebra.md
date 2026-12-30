@@ -141,7 +141,14 @@ decision that they are equal.
 passed on by another update. For a marked value (`run_update`),
 `tau_ba::decide` reads each literal against the same past and candidate
 move before deciding the set or its complement. At the next step the
-update reads that move as step -1. Only a question with the values
+update reads that move as step -1. While the outputs are open,
+`move_tests` keeps a condition on them for each answer. A witness
+against zero is a realizing program. Against one it is a program in
+the complement, which for one quotation can be shown by a violating
+trace. The same output parameter occurs in all the quotations of a
+test. The run restricts its move to the conditions of the answers it
+uses. Each skipped input has one value per step and the program must
+work for every value of that input. Only a question with the values
 substituted can be reused across steps. Where the history is still
 unspecified, `run_normalizes_to` and `same_after_any_run` can establish
 an answer across histories. See
@@ -157,7 +164,13 @@ such a literal `before_folding` holds its typed text, including inside
 a set expression. This distinguishes the stored texts without deciding
 which programs they denote. When the run has no sample for a written
 read, revision tests dependence on that read for the whole expression
-before choosing a branch or compiling a complement.
+before choosing a branch, compiling a complement or dropping a zero.
+`unplayed_steps::bounds` walks each written occurrence before expanding
+an equivalence. Membership and nonmembership can use different truths
+for it. Each truth stays fixed across a quantifier at that step. Thus
+`ex x:bv[1] (x = 0 <-> o9[-2]:bv[1] = 0)` holds for either truth of a
+missing comparison, since x can match it. Requiring `x = 0` as well
+makes membership depend on the comparison.
 
 **A `-` before a term is that of the term.** `-x = 0` is `(-x) = 0`, and `-(x = 0)` is
 the complement of a specification. The grammar says so (`bf_minus` and `wff_semantic_neg`

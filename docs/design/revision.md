@@ -417,12 +417,29 @@ An update written at step s holds from step s+1, which is its own step 0.
   supplies one such assignment. On the way to `u`, the run marks fixed and
   moving lookbacks, past operators and the clock of the run, including reads
   in definitions (`reads_steps_before`).
-- At step s, `u[s] = 0` means that no program starting at s+1 meets the
-  update after the steps already played. This implementation takes the
-  inputs of s as they arrived and leaves all choices of its outputs open.
-  For each candidate move, step -1 of the update reads that move. The
-  same convention applies to 1, equality and inclusion, and to each part
-  of an expression that flows to `u`. The interpreter uses
+- **The move and its update.** This implementation takes the inputs as
+  they arrived and chooses the outputs and the value of `u` together.
+  At step s, step -1 of the update reads that very move. Thus `u[s] = 0`
+  means that no program starting at s+1 meets the update with that move
+  and the earlier steps fixed. A preference orders only moves that meet
+  the rule with their own update. The same convention applies to 1,
+  equality and inclusion, and to each part of an expression that flows
+  to `u`. An input skipped at a step has one unknown value there, shared
+  by every read of it. One program must work for every such value.
+  All inputs and outputs already played keep their values.
+- `choose_update_move_` gives each output read at step -1 a parameter.
+  For a comparison of such outputs alone, its truth divides the moves
+  into two parts. Where a test also needs a future play, the game gives
+  the condition on those parameters for such a play to exist. Ask the
+  player with the answers of one part. Its move must satisfy those very
+  conditions. If it misses them, solve the step rules together with
+  the conditions and ask the player again with the resulting choices.
+  Only the player can commit a move and advance the strategy. Save the
+  best legal move and its place in the strategy while other parts can
+  improve a preference. Each further question excludes the whole part
+  just asked, even where it contains infinitely many output values.
+  For example, if the offer says `o1[-1] != 0`, one part has zero and
+  the other has every nonzero value of `o1`. The interpreter uses
   `update_literal_at_step` both while choosing the move and when reading
   the committed update. The reader lives only for that question. A window
   in the strategy can omit a step that a proposed value reads, so it
@@ -496,8 +513,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   An input skipped by the run has separate handling
   (`first_steps_written_out`). An update is refused when it depends on a step that
   does not exist ([time.md](time.md)).
-- Whether an update hangs on a step that nobody played is asked once, in the plan, before
-  the update is changed (`unplayed_steps.h`). Each comparison that reads such a step, as it
+- Whether an update hangs on a step that nobody played is asked before
+  discarding an empty update or committing a revision (`unplayed_steps.h`).
+  Each comparison that reads such a step, as it
   was written, is true or false there on its own. The update is refused exactly where two
   choices differ on some trace, as a specification is at its start ([time.md](time.md)). The
   text is written twice, with the choices that make it true most often and with those that
@@ -534,7 +552,12 @@ An update written at step s holds from step s+1, which is its own step 0.
   comparison, and what hangs on it is decided afterwards. For a dropped step the update is
   refused. For an input it is asked for every value, with one output for all of them
   (`for_every_unread_value`), and refused where no output fits. A statement over one step
-  gets a quantifier over the value. A comparison that stands with one sign, and whose inputs
+  gets a quantifier over the value. The comparison of `u` asks the
+  same universal question as revision. Fixed and moving reads are
+  put on the update's clock before gathering the skipped inputs.
+  For example, at the first step `i2[-1]` and `i2[t-1]` name the same
+  value. Copying that unknown bit asks for two different first outputs
+  and so the proposed set is empty. A comparison that stands with one sign, and whose inputs
   nothing else speaks of, has its worse truth for some value, and only that one is asked: what
   holds then holds with the other truth too. A past operator keeps the comparison: after a step
   that did
@@ -586,17 +609,23 @@ An update written at step s holds from step s+1, which is its own step 0.
   comparisons themselves from being folded would make each later pass know them.
 - The text belongs to `u` where the value of `u` is one rule that was offered. Where the
   running rule states outright that `u` is a meet, the texts of all rules that it takes at this
-  step count, also of one whose value is folded to T. In `u = i1 && o1 = i1 | i2` it takes i1
+  step count, including a rule folded to T or F. In `u = i1 && o1 = i1 | i2` it takes i1
   alone, whatever o1 makes of the two (`reads_met_in_update`). An output beside them that is 1
   at the step takes nothing from the meet. The running rule is read with the values of the step,
   so in `i3 = 0 ? u = i1 : u = i2` the update is the one that i3 picked. A past operator there,
   as in `O (i3 = 1) ? u = i1 : u = i2`, has the truth that the steps played give it.
 - A literal that can read a step nobody played keeps its typed text
   (`before_folding`), including a constant in the rule that writes `u`.
-  The normal form alone could have turned `o9[t-1] = o9[t-1]` into T.
+  The normal form alone could have turned `o9[t-1] = o9[t-1]` into T
+  or `o9[-2] != o9[-2]` into F. When the latter reaches `u` at step 0,
+  it reads run step -1. Refuse it and name the read. An empty update
+  independent of every missing comparison still passes silently.
   In a union, meet or complement, vary each missing comparison at the
-  place it was written. Ask whether a program belongs to the largest
-  resulting set and lies outside the smallest. A complement exchanges
+  place it was written. Ask whether the same program can belong to
+  the set for one choice and lie outside it for another. Use independent
+  choices for those two questions. Within either question the same
+  occurrence at the same step has one truth for every value of a bound
+  variable and for both uses made by expanding `<->`. A complement exchanges
   the two bounds and complements each. The union of a variable side
   with a side containing all its possibilities is thus unchanged.
   This is a question about programs. A program outside one side can
