@@ -10349,8 +10349,10 @@ htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) con
 		}
 	}
 	std::set<std::string> ruled_before;
+	// A fixed output already played has no rule left to give way.
 	for (tref o : select_output_vars<node>(running))
-		ruled_before.insert(get_var_name<node>(o));
+		if (!is_io_initial<node>(o) || get_io_time_point<node>(o) >= time_point)
+			ruled_before.insert(get_var_name<node>(o));
 	// A partially replaced rule survives on the complement of the
 	// conflict condition. Put that guard round the original words,
 	// together with the new rule. The normalizer may have combined or
