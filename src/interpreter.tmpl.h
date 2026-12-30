@@ -1891,11 +1891,13 @@ result<tref> run_program<node>::normalize(tref applied, bool from_its_start) {
 			|| fixpoint_route_plays<node>(applied))
 				return result<tref>{}.with_value(applied);
 		// The normal form compares a marked constant for every past, the game at
-		// the step it plays.
+		// the step it plays. Values written for different steps compare nothing.
 		const tref marked = with_updates_marked<node>(applied, nullptr);
 		bool compares = false;
-		if (marked != applied) update_carrying_streams<node>(marked, &compares);
-		if (compares) return result<tref>{}.with_value(marked);
+		const auto carriers = update_carrying_streams<node>(marked, &compares);
+		if (marked != applied && compares
+			&& !disjoint_update_copies<node>(marked, carriers))
+				return result<tref>{}.with_value(marked);
 		applied = marked;
 	}
 	const run_update_scope run_update_reading;
