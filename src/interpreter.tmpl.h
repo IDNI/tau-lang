@@ -5922,6 +5922,10 @@ std::optional<typename unplayed_steps<node>::open_read>
 		return ask.dropped;
 	}
 	if (hangs.value()) return hangs.value();
+	if (decided && !ltl_finite_routing() && ask.refused_by_clocks(reading)) {
+		*decided = tau::_F();
+		return std::nullopt;
+	}
 	// A value lost from the window and a truth that stands for
 	// every value of a binder must both be fixed before normalization.
 	if (decided && !ask.unresolved && (ask.dropped || ask.bound_truth))
@@ -7202,6 +7206,11 @@ result<typename interpreter<node>::update_plan>
 	tref decided = nullptr;
 	if (const auto on = hangs_on_unplayed_(asked, &decided)) {
 		refuse_unplayed_(r.report(), asked, *on);
+		return r;
+	}
+	// `G [run >= 2]` at step 1 has no program, whatever stands beside it.
+	if (decided && tau::get(decided).equals_F()) {
+		r.warning("the updated specification is unsat; no update was performed");
 		return r;
 	}
 	// The written comparisons have now been read. Only now can the

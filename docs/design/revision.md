@@ -606,6 +606,8 @@ An update written at step s holds from step s+1, which is its own step 0.
   `i2 = 1` at the first step of a run where i3 is 0, `O ((i2[t] = 1 || o9[t] = 1) && G (i3[t] =
   0))` says `G (i3[t] = 0)` both times, and nothing hangs on o9. The clock says at which steps
   a comparison misses its read, so the steps before `[t < 1000000000]` ends are one clause.
+- **An update that its clocks refuse is not planned.** `G [run >= 2]` has no program at step 1.
+  Beside a since of recurring goals the revision would play a game to find that out.
 - **A dropped sample has one unknown value.** This is a choice of this
   implementation. A fixed date, a lookback and a past operator all read
   the same value of the same stream at the same run step. Different dates

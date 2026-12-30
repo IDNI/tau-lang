@@ -315,7 +315,6 @@ public:
 		return pre_order<node>(text).apply_unique(first, at_it);
 	}
 
-private:
 	// The first step at which the clocks of @p text alone make it F, where they make it F on
 	// every trace: an always statement is, where they make its body F at some step.
 	static std::optional<size_t> refused_by_clocks(tref text) {
@@ -339,6 +338,7 @@ private:
 		return broken.empty() ? 0 : first;
 	}
 
+private:
 	// Whether what @p text asks at its step @p at alone is F on every trace:
 	// `G (o2[t] != o2[0])` at step 0.
 	static bool cannot_be_at(tref text, size_t at) {
