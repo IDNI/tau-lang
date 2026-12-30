@@ -18,10 +18,13 @@
 #include "../engine_streams.h"
 #include "../heuristics/modular_word.h"
 #include "../ltl_aba_limits.h"
+#include "../natural_bits.h"
 #include "../parse_error_hint.h"
 #include "so_link_terms.h"
 
 namespace idni::tau_lang {
+template <NodeType node> bool nonzero_word(tref word);
+template <NodeType node> constexpr bool inference_atom(size_t nt);
 // The parser and the two readings of a trace finish linking together.
 template <NodeType node>
 result<tref> functions_linked(tref root, bool asks, const std::vector<htref>* heads);
@@ -96,9 +99,9 @@ bool is_operator_variable(tref v) {
 
 namespace detail {
 
-// A deferred application of a constant has all its reads in its
-// arguments, just like a linked application. Walk through it when
-// looking for a call that could hide a read at another step.
+// Both a deferred application and the lexical name of a function
+// constant have all their reads in their arguments. Walk through them
+// when looking for a call that could hide a read at another step.
 enum class refs { all, opaque };
 
 template <NodeType node>
@@ -107,7 +110,8 @@ const std::string* ref_symbol(tref n, refs which = refs::all) {
 	const auto& t = tau::get(n);
 	if (!t.is(tau::ref) || !t.child_is(tau::sym)) return nullptr;
 	const auto& name = t[0].get_string();
-	return which == refs::opaque && is_adjacent_call(name) ? nullptr : &name;
+	return which == refs::opaque && (is_adjacent_call(name)
+		|| function_syntax<node>::constant_name(name)) ? nullptr : &name;
 }
 
 } // namespace detail
@@ -317,13 +321,41 @@ struct operator_syntax : function_syntax<node> {
 		return tau::get(node(tau::type, dict(name)), ch);
 	}
 
-	/// Is there a part of the term @p n that has no value for some of its
-	/// operands under `overflow off`? The mode is not known here.
+	static size_t word_width(tref type) {
+		return type && tau::get(type).get_string() == "bv"
+			? function_syntax<node>::type_parts(type).first.value_or(0) : 0;
+	}
+	// Before inference a literal still holds its source. Afterwards the
+	// arithmetic pass knows the value and any extensions it introduced.
+	static bool nonzero(tref d) {
+		const auto& t = tau::get(d);
+		if (t.child_is(tau::ba_constant) && t[0].child_is(tau::source)) {
+			const size_t width = word_width(annotation(t.first(), t.get_ba_type()));
+			if (!width) return false;
+			const auto value = natural_bits::numeral(t[0][0].get_string());
+			return value && !value->is_zero() && value->bit_width() <= width;
+		}
+		if (t.get_ba_type() && !is_untyped<node>(t.get_ba_type()))
+			return nonzero_word<node>(d);
+		return t.child_is(tau::bf_t) || (t.child_is(tau::bf_or)
+			&& (nonzero(t[0].first()) || nonzero(t[0].second())));
+	}
+	// The overflow mode is not known here. A widening word cast is
+	// total in either mode, even when the operand needs a guard of its own.
+	static bool partial_operation(tref x) {
+		const auto& t = tau::get(x);
+		if (t.is(tau::bf_div) || t.is(tau::bf_mod)) return !nonzero(t.second());
+		if (!t.is(tau::bf_cast)) return false;
+		if (t.value.data != cast_written) return t.value.data == cast_partial;
+		const auto& source = t[0];
+		const size_t from = word_width(annotation(source.first(),
+			source.get_ba_type() ? source.get_ba_type() : source[0].get_ba_type()));
+		return !from || from > word_width(annotation(x, t.get_ba_type()));
+	}
 	static bool can_lack_value(tref n, bool streams = false) {
 		return tau::get(n).find_top([streams](tref x) {
-			const auto& t = tau::get(x);
-			return t.is(tau::bf_div) || t.is(tau::bf_mod) || t.is(tau::bf_cast)
-				|| (streams && t.is(tau::io_var)); }) != nullptr;
+			return partial_operation(x) || (streams && tau::get(x).is(tau::io_var));
+		}) != nullptr;
 	}
 	static const std::string* term_symbol(tref n) {
 		const auto& t = tau::get(n);
@@ -381,17 +413,17 @@ struct operator_definitions : function_syntax<node> {
 	using tau = tree<node>;
 	using function_syntax<node>::name_of;
 	struct effects {
-		bool temporal = false, external = false, missing = false;
+		bool temporal = false, external = false, missing = false, partial = false;
 		trefs constants{};
 	};
 	struct inputs {
-		bool temporal = false, external = false, moving = false;
+		bool temporal = false, external = false, moving = false, partial = false;
 		trefs calls;
 	};
 	// Present each use to the reader with its lexical origin. A reader
 	// can mark a use for the calls enclosing it. A mark cannot reach a
 	// sibling or escape the definition being read.
-	enum class origin { variable, application, definition, time };
+	enum class origin { variable, application, definition, time, partial };
 	static void walk(tref root, tref head, const auto& outside, const auto& read) {
 		std::multiset<std::string> bound;
 		if (head) for (tref v : tau::get(head).select_all(is<node, tau::variable>))
@@ -408,7 +440,8 @@ struct operator_definitions : function_syntax<node> {
 				if (t.child_is(tau::uconst_name)) return false;
 				if (!t.child_is(tau::io_var)) {
 					const auto name = name_of(x);
-					if (bound.contains(name) || outside(name)) return false;
+					if (function_syntax<node>::constant_name(name)
+						|| bound.contains(name) || outside(name)) return false;
 				}
 				return read(x, origin::variable, bound, false);
 			}
@@ -422,13 +455,15 @@ struct operator_definitions : function_syntax<node> {
 			for (tref c : t.children()) below |= self(self, c, t.is(tau::bf_ref));
 			if (const auto* f = ref_symbol<node>(x); f && !f->starts_with('@')) {
 				if (term && plain_call_args<node>(x)) {
-					if (bound.contains(*f)) return below;
+					if (function_syntax<node>::constant_name(*f) || bound.contains(*f)) return below;
 					if (outside(*f)) return read(x, origin::application, bound, below) || below;
 				}
 				return read(x, origin::definition, bound, below) || below;
 			}
 			if (is_temporal_quantifier<node>(x) || t.is(tau::wff_once)
 				|| t.is(tau::wff_historically)) read(x, origin::time, bound, below);
+			if (head && operator_syntax<node>::partial_operation(x))
+				read(x, origin::partial, bound, below);
 			return below;
 		};
 		// A definition whose whole body is f(x) has no term wrapper yet.
@@ -439,6 +474,7 @@ struct operator_definitions : function_syntax<node> {
 		walk(root, head, outside, [&](tref x, origin from, const auto&, bool) {
 			if (from == origin::definition) out.calls.push_back(x);
 			else if (from == origin::time) out.temporal = true;
+			else if (from == origin::partial) out.partial = true;
 			else if (from == origin::variable) {
 				out.external = true;
 				const auto& v = tau::get(x);
@@ -541,7 +577,7 @@ struct operator_definitions : function_syntax<node> {
 
 	/// Read only the rules that take the call (cases_taken). Visit a body
 	/// once, even when it calls its own recurrence.
-	effects of(tref ref) {
+	const effects& of(tref ref) {
 		if (!indexed) index();
 		auto root = this->call_signature(ref);
 		if (auto i = known.find(root); i != known.end()) return i->second;
@@ -564,12 +600,26 @@ struct operator_definitions : function_syntax<node> {
 					[](const std::string&) { return false; });
 				out.temporal |= r.reads->temporal;
 				out.external |= r.reads->external;
+				out.partial |= r.reads->partial;
 				for (tref x : constant_uses(r.body)) out.constants.push_back(x);
 				for (tref c : r.reads->calls) todo.push_back(this->call_signature(c));
 			}
 		}
-		known.emplace(std::move(root), out);
-		return out;
+		return known.emplace(std::move(root), std::move(out)).first->second;
+	}
+
+	// The name of an image is bound before calls expand. Its scope must
+	// include the domain conditions and step reads of the selected bodies.
+	bool needs_guard(tref n, bool* external = nullptr) {
+		return tau::get(n).find_top([&](tref x) {
+			if (operator_syntax<node>::partial_operation(x)) return true;
+			if (external && tau::get(x).is(tau::io_var)) *external = true;
+			const auto* s = ref_symbol<node>(x, refs::opaque);
+			if (!s || s->starts_with('@')) return false;
+			const auto& use = of(x);
+			if (external && use.external) *external = true;
+			return use.partial;
+		}) != nullptr;
 	}
 };
 
@@ -592,6 +642,7 @@ struct constant_operator_pass : operator_syntax<node> {
 		tref range = nullptr;
 		typename base::shape input{}, rows{};
 		size_t atoms = 0;                        // per row of the domain
+		size_t columns_per_row = 0;              // per row of a function result
 		bool moving = false;
 		bool deferred = false;
 		tref step = nullptr, prescribed = nullptr;
@@ -672,6 +723,8 @@ struct constant_operator_pass : operator_syntax<node> {
 		k.range = range;
 		k.input = this->shape_of(shown(name), domain);
 		k.rows = this->result_shape(shown(name), range);
+		// Keep the small graph for a function result at fixed arguments.
+		// read_kinds switches all its calls to columns if an argument varies.
 		k.atoms = k.rows.functions ? 0 : atom_count(k.input);
 		if (held) {
 			if (held->step) {
@@ -859,6 +912,16 @@ struct constant_operator_pass : operator_syntax<node> {
 			// Read all calls of a moving map together, including the
 			// fixed ones. They can agree on a single extremum.
 			auto& k = it->second;
+			if (k.rows.functions && !k.deferred && !k.atoms) {
+				const size_t atoms = atom_count(k.input);
+				if (atoms && t.find_top([&](tref v) {
+					const auto& a = tau::get(v);
+					if (a.is(tau::variable)) return !a.child_is(tau::uconst_name);
+					if (!function_call_name<node>(v)) return false;
+					const auto& use = defs.of(v);
+					return use.missing || use.external;
+				})) k.atoms = atoms;
+			}
 			if (!k.deferred && !k.moving && !k.atoms && k.domain && k.range
 				&& !k.input.functions && !k.rows.functions)
 				k.moving = t.find_top(is<node, tau::io_var>) != nullptr;
@@ -960,7 +1023,7 @@ struct constant_operator_pass : operator_syntax<node> {
 	}
 
 	/// @p n with each constant applied according to its declared type.
-	tref replaced(tref n) {
+	tref replaced(tref n, bool in_graph = false) {
 		const auto& t = tau::get(n);
 		if (!t.has_child()) return n;
 		// A local rule may be reached only inside a value, or never.
@@ -990,7 +1053,7 @@ struct constant_operator_pass : operator_syntax<node> {
 			const bool binder = is_logical_or_functional_quant<node>(n);
 			const auto name = binder ? bound.insert(name_of(t.first()))
 				: bound.end();
-			tref out = map_children<node>(n, [this](tref c) { return replaced(c); });
+			tref out = map_children<node>(n, [&](tref c) { return replaced(c, in_graph); });
 			if (binder) bound.erase(name);
 			return out;
 		}
@@ -999,8 +1062,14 @@ struct constant_operator_pass : operator_syntax<node> {
 		for (; tau::get(call).is(tau::op_comp); ++complements)
 			call = tau::get(call).first();
 		const auto& c = tau::get(call);
+		auto k = c.child_is(tau::uconst_name) ? constants.find(c[0].get_string())
+			: constants.end();
+		// A fixed graph keeps its arguments outside the formula walked by
+		// rigid_map. Name any inner images there before saving the argument.
+		const bool save = k != constants.end() && !k->second.moving
+			&& !k->second.atoms && !k->second.deferred && !k->second.step;
 		trefs ch;
-		for (tref y : c.children()) ch.push_back(replaced(y));
+		for (tref y : c.children()) ch.push_back(replaced(y, in_graph || save));
 		tref y = ch.back();
 		if (!c.child_is(tau::uconst_name)) y = bf(linker<node>::rebuilt(call, ch));
 		else if (auto f = functions.find(c[0].get_string()); f != functions.end()) {
@@ -1010,12 +1079,12 @@ struct constant_operator_pass : operator_syntax<node> {
 			y = bf(tau::get(tau::bf_ref, tau::build_ref(name, ch),
 				variable(name, type ? type : f->second)));
 		}
-		else if (auto k = constants.find(c[0].get_string()); k != constants.end()) {
+		else if (k != constants.end()) {
 			if (ch.size() != (annotation(call) ? 3u : 2u)) {
 				fail("the operator " + shown(k->first) + " takes one argument");
 				return n;
 			}
-			y = value(n, k->first, k->second, y);
+			y = value(n, k->first, k->second, y, in_graph);
 		}
 		else {
 			tref type = annotation(call);
@@ -1064,7 +1133,8 @@ struct constant_operator_pass : operator_syntax<node> {
 		of = image_key(of);
 		// An independent word column can be named before the rules are
 		// expanded. Its key must be the same if a round names it again.
-		if (defer_facts || k.deferred || (k.independent_columns() && !k.input.functions)) {
+		if (!k.rows.functions && (defer_facts || k.deferred
+			|| (k.independent_columns() && !k.input.functions))) {
 			if (!k.atoms && !linker<node>::same_base(k.domain, k.range))
 				of = "@" + base::type_text(k.domain) + ":" + of;
 			of = std::string(k.op) + ":" + of;
@@ -1077,7 +1147,10 @@ struct constant_operator_pass : operator_syntax<node> {
 			}
 			return bf(variable(id, type)); };
 		tref y = nullptr;
-		if (k.rows.functions) {
+		if (k.rows.functions && k.atoms) {
+			y = image(of, k.rows.base);
+			if (k.rows.bits) y = base::bit_row(y);
+		} else if (k.rows.functions) {
 			trefs rows;
 			for (point p(k.rows.n); p; ++p) {
 				poll_limits();
@@ -1097,20 +1170,14 @@ struct constant_operator_pass : operator_syntax<node> {
 		return k.at.back().second;
 	}
 	static size_t atom_count(const typename base::shape& input) {
-		if (input.bits) return 1;
-		tref domain = input.base;
-		if (domain && tau::get(domain).get_string() == "bv")
-			for (tref s : tau::get(domain).children())
-				if (tau::get(s).is(tau::subtype) && tau::get(s).has_child())
-					return tau::get(s)[0].get_num();
-		return 0;
+		return input.bits ? 1 : base::word_width(input.base);
 	}
 	// A step can bind its result in a formula. A term uses the bits
 	// directly, folding only once the search has supplied the arguments.
 	enum class column_form { step, written, round };
 	/// An operator held fixed, with a constant or a bound name per image.
 	static tref at_atoms(constant& k, tref arg, const auto& add,
-		column_form form = column_form::step)
+		column_form form = column_form::step, size_t column = 0)
 	{
 		const bool as_term = form != column_form::step;
 		const bool ring = k.op == apply_xhemi;
@@ -1122,7 +1189,6 @@ struct constant_operator_pass : operator_syntax<node> {
 			else if (as_term) sum = ring ? tau::build_bf_xor(sum, y) : tau::build_bf_or(sum, y);
 			else sum = term(ring ? tau::bf_xor : tau::bf_or, sum, y);
 		};
-		size_t column = 0;
 		for (point a(k.input.n); a; ++a) {
 			tref row = base::at_point(k.input, arg, a);
 			auto applied = [&](const trefs& pairs) {
@@ -1169,8 +1235,19 @@ struct constant_operator_pass : operator_syntax<node> {
 	}
 
 	tref columns(const std::string& name, constant& k, tref arg, column_form form) {
-		return at_atoms(k, arg, [&](tref p, const std::string& bits) {
-			named_value(name, k, p, bits); }, form);
+		if (!k.rows.functions)
+			return at_atoms(k, arg, [&](tref p, const std::string& bits) {
+				named_value(name, k, p, bits); }, form);
+		// Evaluation at each result point is a map to the base algebra.
+		// Each uses the same input atoms and its own fixed images.
+		trefs rows;
+		for (point b(k.rows.n); b; ++b) {
+			rows.push_back(at_atoms(k, arg, [&](tref p, const std::string& bits) {
+				named_value(name, k, p, bits + "," + std::to_string(b.index));
+			}, column_form::step, b.index * k.columns_per_row));
+			if (!k.columns_per_row) k.columns_per_row = k.at.size();
+		}
+		return operator_term<node>::build(term_table, 0, k.rows.n, rows, k.rows.bits);
 	}
 
 	// Once the rules and their caller have been typed together, a map
@@ -1193,10 +1270,10 @@ struct constant_operator_pass : operator_syntax<node> {
 	}
 
 	/// The term @p t, the operator @p k applied to @p arg.
-	tref value(tref t, const std::string& name, constant& k, tref arg) {
+	tref value(tref t, const std::string& name, constant& k, tref arg, bool in_graph = false) {
 		if (k.step) return bf(tau::get(tau::op_call, k.step, arg));
 		// Finite columns already carry both types on their pairs.
-		if (k.deferred && !(k.atoms && !k.input.functions && k.range
+		if (k.deferred && !(k.atoms && !k.input.functions && !k.rows.functions && k.range
 			&& !linker<node>::same_base(k.domain, k.range))) {
 			const bool mixed = !linker<node>::same_base(k.domain, k.range);
 			if (!k.domain || !k.range || k.input.functions || k.rows.functions
@@ -1208,12 +1285,16 @@ struct constant_operator_pass : operator_syntax<node> {
 			}
 			return deferred_call(name, k, arg);
 		}
-		if (k.moving) return base::call("@" + name, { arg });
+		if (k.moving && !in_graph) return base::call("@" + name, { arg });
 		auto finite = [&] { return "unless the arguments have a finite domain "
-			"such as bv[4] or sbf[2] and the values are elements, as in "
+			"such as bv[4] or sbf[2], as in "
 			+ shown(name) + ":hemi<bv[4],sbf>(x)"; };
-		if ((k.rows.functions || (k.domain && linker<node>::is_function_type(k.domain)))
-			&& base::can_lack_value(arg)) {
+		const bool tables = k.rows.functions || k.input.functions;
+		// The division in the body of a definition can have a value at
+		// the arguments of this call: on tables only the written one counts.
+		const bool partial = tables ? base::can_lack_value(arg)
+			: !k.atoms && defs.needs_guard(arg);
+		if (tables && partial) {
 			fail("a constant operator on tables needs a total argument. "
 				"Give the rows as elements and put the division or cast "
 				"in a separate comparison");
@@ -1224,7 +1305,8 @@ struct constant_operator_pass : operator_syntax<node> {
 		if (tref v = tau::get(arg).find_top([this](tref x) {
 			const auto& y = tau::get(x);
 			const auto* f = base::local_call(x);
-			return (y.is(tau::variable) && !y.child_is(tau::uconst_name))
+			return (y.is(tau::variable) && !y.child_is(tau::uconst_name)
+					&& !base::constant_name(name_of(x)))
 				|| (f && bound.contains(*f)); }))
 		{
 			const auto* f = base::local_call(v);
@@ -1247,7 +1329,7 @@ struct constant_operator_pass : operator_syntax<node> {
 		// Encoding its text in the image name would hide it from the
 		// caller, and create a fresh constant for every uncovered index.
 		if (tref call = tau::get(arg).find_top([&](tref x) {
-			const auto* f = ref_symbol<node>(x);
+			const auto* f = ref_symbol<node>(x, refs::opaque);
 			return f && !f->starts_with('@') && (defer_facts || defs.of(x).external); })) {
 			if (defer_facts) {
 				fail("no definition applies to " + text(call)
@@ -1267,7 +1349,7 @@ struct constant_operator_pass : operator_syntax<node> {
 			break;
 		}
 		if (!image) image = named_value(name, k, arg, TAU_TO_STR(arg));
-		if (!base::can_lack_value(arg)) return image;
+		if (!partial) return image;
 		// The written step returns the image even at 0. Its test reads
 		// the argument, so its domain guards stay at the using atom.
 		tref one = base::bit_term(true, k.domain);
@@ -1291,7 +1373,8 @@ struct constant_operator_pass : operator_syntax<node> {
 	}
 	/// What is true of the values of the constant @p k: an operator, here called
 	/// @p some, has them.
-	static tref graph(const constant& k, const std::string& some, bool upper = false) {
+	static tref graph(const constant& k, const std::string& some, bool upper = false,
+		operator_definitions<node>* definitions = nullptr) {
 		tref all = nullptr;
 		for (const auto& [t, y] : k.at) {
 			const tref value = base::call(some, { t });
@@ -1299,25 +1382,32 @@ struct constant_operator_pass : operator_syntax<node> {
 				term(tau::bf_and, value, bf(tau::get(tau::bf_neg, y))), base::bit_term(false))
 				: make(tau::bf_eq, value, y);
 			// Where t has no value there is no pair to extend.
-			if (base::can_lack_value(t)) pair = make(tau::wff_imply,
-				make(tau::bf_eq, t, t), pair);
+			if (definitions ? definitions->needs_guard(t) : base::can_lack_value(t))
+				pair = make(tau::wff_imply, make(tau::bf_eq, t, t), pair);
 			all = both(all, pair);
 		}
 		return all;
 	}
-	static tref fact(const constant& k, const std::string& some, tref prescribed = nullptr) {
+	static tref fact(const constant& k, const std::string& some, tref prescribed = nullptr,
+		operator_definitions<node>* definitions = nullptr) {
 		// any values at the atoms are those of a hemi or an xhemi
 		if (k.independent_columns()) return nullptr;
-		if (k.atoms) return base::partition(nullptr,
-			k.at.size(), [&](size_t i) { return k.at[i].second; }, true);
-		tref all = graph(k, some);
+		if (k.atoms) {
+			// A hom partitions one separately at every output point.
+			tref says = nullptr;
+			const size_t count = k.columns_per_row ? k.columns_per_row : k.at.size();
+			for (size_t j = 0; j < k.at.size(); j += count)
+				says = base::partition(says, count, [&](size_t i) { return k.at[j+i].second; }, true);
+			return says;
+		}
+		tref all = graph(k, some, false, definitions);
 		if (!all) return nullptr;
 		const tref h = variable(some, k.type);
 		if (!prescribed) return make(tau::wff_ex, h, all);
 		// The images must be attained together and dominate the images
 		// of every extension of the graph fixed before the first move.
 		return both(make(tau::wff_ex, h, both(prescribed, all)),
-			make(tau::wff_all, h, make(tau::wff_imply, prescribed, graph(k, some, true))));
+			make(tau::wff_all, h, make(tau::wff_imply, prescribed, graph(k, some, true, definitions))));
 	}
 	static bool takes_facts(tref n) {
 		const auto& t = tau::get(n);
@@ -1377,7 +1467,7 @@ struct constant_operator_pass : operator_syntax<node> {
 						x = body;
 					}
 					if (!defer_facts && !k.deferred)
-						if (tref f = fact(k, some)) facts = both(facts, f);
+						if (tref f = fact(k, some, nullptr, &defs)) facts = both(facts, f);
 				}
 				if (!facts) return x;
 				if (!t.find_top(is_semantic_operator<node>)) return make(premise
@@ -1443,7 +1533,8 @@ struct constant_operator_pass : operator_syntax<node> {
 		if ((t.is(tau::normalize_cmd) || t.is(tau::qelim_cmd)) && t.find_top(is<node, tau::wff>)
 			&& std::ranges::all_of(constants, [](const auto& entry) {
 				const auto& k = entry.second;
-				return k.independent_columns() || (k.atoms && !k.input.functions && k.range);
+				return k.independent_columns()
+					|| (k.atoms && !k.input.functions && !k.rows.functions && k.range);
 			})) {
 			for (auto& [_, k] : constants)
 				if (k.op == apply_hom) k.deferred = true;
@@ -1755,7 +1846,7 @@ struct rigid_map : operator_syntax<node> {
 	using visible = std::function<bool(const std::string&)>;
 	add_image add;
 	visible outside;
-	std::multiset<std::string> inner;
+	std::multimap<std::string, size_t> inner; // binder name and depth
 	bool ordered;
 	enum class witness { zero, greatest, identity, block, projection };
 	std::optional<witness> chosen{};
@@ -1842,7 +1933,7 @@ struct rigid_map : operator_syntax<node> {
 			if (v.child_is(tau::io_var)) return !step_zero || v[0].children_size() < 2
 				|| !is_io_initial<node>(y) || get_io_time_point<node>(y) != 0;
 			const auto s = name_of(y);
-			return bound.contains(s) || !available(s);
+			return !base::constant_name(s) && (bound.contains(s) || !available(s));
 		});
 	}
 	bool fixed(tref a) const {
@@ -1869,17 +1960,17 @@ struct rigid_map : operator_syntax<node> {
 
 	/// When this side matters, the other side must have the given truth
 	/// value. A disjunction covers the argument only if BOTH alternatives do.
-	struct guard { tref test; bool holds; const guard* next; };
+	struct guard { tref test; bool holds; const guard* next; size_t depth; };
 	// The parts of a guard that hold at each later step too.
-	static void lasting(tref x, bool holds, std::deque<guard>& out) {
+	static void lasting(tref x, bool holds, size_t depth, std::deque<guard>& out) {
 		const auto& t = tau::get(x);
 		if (t.is(tau::wff) || t.is(tau::wff_neg))
-			lasting(t.first(), holds != t.is(tau::wff_neg), out);
+			lasting(t.first(), holds != t.is(tau::wff_neg), depth, out);
 		else if (t.is(holds ? tau::wff_and : tau::wff_or)) {
-			lasting(t.first(), holds, out);
-			lasting(t.second(), holds, out);
+			lasting(t.first(), holds, depth, out);
+			lasting(t.second(), holds, depth, out);
 		} else if (t.is(holds ? tau::wff_always : tau::wff_sometimes))
-			out.push_back({ x, holds, out.empty() ? nullptr : &out.back() });
+			out.push_back({ x, holds, out.empty() ? nullptr : &out.back(), depth });
 	}
 	// Collect the values of equalities that suffice on every branch.
 	static bool cover(tref x, bool holds, trefs& at, const auto& accepts) {
@@ -1924,10 +2015,12 @@ struct rigid_map : operator_syntax<node> {
 	}
 	// Only total reads can be replaced throughout a comparison. An
 	// absent step decides a comparison according to the stars on its reads.
-	static bool total(tref a, bool keep_reads = false) {
-		return !base::can_lack_value(a) && !tau::get(a).find_top([keep_reads](tref x) {
+	static bool total(tref a, bool keep_reads = false, std::string_view table = {}) {
+		return !base::can_lack_value(a) && !tau::get(a).find_top([&](tref x) {
 			const auto& t = tau::get(x);
-			return ref_symbol<node>(x, refs::opaque) || t.is(tau::op_call) || t.is(tau::capture)
+			if (const auto* f = ref_symbol<node>(x, refs::opaque))
+				return table.empty() || *f != table || !plain_call_args<node>(x);
+			return t.is(tau::op_call) || t.is(tau::capture)
 				|| is_functional_quantifier<node>(x) || (!keep_reads && t.is(tau::io_var)
 					&& (t.children_size() < 2 || is_io_shift<node>(x)
 						|| is_io_ahead<node>(x) || (is_io_initial<node>(x)
@@ -1961,6 +2054,14 @@ struct rigid_map : operator_syntax<node> {
 				auto at_argument = [&](tref arg, tref value) {
 					return same(arg, part) && fixed(value); };
 				for (auto when = g; when; when = when->next) {
+					// Crossing a binder keeps the step. The argument
+					// must still name what it named at the guard, and
+					// fixed(value) checks the other side of the equality.
+					if (when->depth < inner.size() && std::ranges::any_of(inner,
+						[&](const auto& binding) {
+							return binding.second > when->depth
+								&& base::mentions(part, binding.first, false);
+						})) continue;
 					at.clear();
 					if (cover(when->test, when->holds, at, at_argument)) {
 						a = part;
@@ -2005,8 +2106,8 @@ struct rigid_map : operator_syntax<node> {
 		const auto& t = tau::get(x);
 		if (this->error || !t.has_child() || hidden(x)) return x;
 		if (is_logical_or_functional_quant<node>(x)) {
-			auto i = inner.insert(name_of(t.first()));
-			tref body = read(t.second());
+			auto i = inner.emplace(name_of(t.first()), inner.size() + 1);
+			tref body = read(t.second(), g);
 			inner.erase(i);
 			return linker<node>::rebuilt(x, { t.first(), body });
 		}
@@ -2032,12 +2133,12 @@ struct rigid_map : operator_syntax<node> {
 				"Apply it to an argument, as in " + name + "(x)");
 			return x;
 		}
-		if (g && is_atomic_fm<node>(x))
+		if (g && t.is(tau::wff) && inference_atom<node>(t[0].value.nt))
 			if (tref cases = guarded(x, g)) return cases;
 		if (!k.atoms && !chosen && (t.is(tau::wff_and) || t.is(tau::wff_or)
 			|| t.is(tau::wff_imply) || t.is(tau::wff_rimply))) {
-			guard left{ t.second(), t.is(tau::wff_and) || t.is(tau::wff_rimply), g };
-			guard right{ t.first(), t.is(tau::wff_and) || t.is(tau::wff_imply), g };
+			guard left{ t.second(), t.is(tau::wff_and) || t.is(tau::wff_rimply), g, inner.size() };
+			guard right{ t.first(), t.is(tau::wff_and) || t.is(tau::wff_imply), g, inner.size() };
 			return linker<node>::rebuilt(x, { read(t.first(), &left), read(t.second(), &right) });
 		}
 		// A predicate or a temporal operand can read a different step. At a
@@ -2045,7 +2146,7 @@ struct rigid_map : operator_syntax<node> {
 		std::deque<guard> kept;
 		if (is_future_temporal_quantifier<node>(x)) {
 			for (auto when = g; when; when = when->next)
-				lasting(when->test, when->holds, kept);
+				lasting(when->test, when->holds, when->depth, kept);
 			g = kept.empty() ? nullptr : &kept.back();
 		} else if (is_temporal_quantifier<node>(x) || t.is(tau::wff_once)
 			|| t.is(tau::wff_historically) || ref_symbol<node>(x, refs::opaque)) g = nullptr;
@@ -2113,7 +2214,7 @@ struct rigid_map : operator_syntax<node> {
 		// Finite columns and equality guards also work in an operand.
 		// Both extremum arguments need the complete scope of the map.
 		const bool hemi = whole && !k.atoms && k.op == apply_hemi;
-		if (hemi) {
+		if (hemi && k.at.empty()) {
 			const unsigned d = direction(body);
 			if (d == 1 || d == 2) {
 				// For a run, h(x) under x = p commits exactly the
@@ -2813,9 +2914,9 @@ struct operator_linker : operator_syntax<node> {
 			tref m = term(tau::bf_and, p, arg);
 			// the value at a stream is one of its step, and an atom is false
 			// where y has no value, even when the block misses the argument
-			const bool partial = base::can_lack_value(y);
-			const bool here = partial || base::can_lack_value(m, true)
-				|| tau::get(y).find_top(is<node, tau::io_var>);
+			bool external = false;
+			const bool partial = defs.needs_guard(y, &external);
+			const bool here = partial || defs.needs_guard(m, &external) || external;
 			if (partial) y = name_for([&](tref z) { return make(tau::bf_eq, z, y); }, true);
 			tref z = chosen(m, y, here);
 			all = all ? term(tau::bf_or, all, z) : z;
@@ -2876,18 +2977,22 @@ struct operator_linker : operator_syntax<node> {
 			if (f || app) {
 				args = call_arguments<node>(c.first());
 				if (app) args.erase(args.begin());
+				// A table at an endpoint is constant at every address,
+				// including addresses computed with that same table.
 				for (tref arg : args)
-					if (mentions(arg, x, false) || !rigid_map<node>::total(arg, true))
-						return {};
+					if (!rigid_map<node>::total(arg, true, x)) return {};
 			}
 			// The binder below keeps the address for comparison_reads.
 			// On a stored, already typed step keep it on the constant
 			// table as well, including the stars of any missing samples.
 			if (const auto type = body.get_ba_type(); type && type != untyped_type_id<node>()) {
 				tref end = join ? tau::_1(type) : tau::_0(type);
-				if (body.find_top(is<node, tau::io_var>))
-					end = base::element_at(end, args);
-				return { end, join ? 2u : 1u, true };
+				if (!body.find_top(is<node, tau::io_var>))
+					return { end, join ? 2u : 1u, true };
+				// Leave the binder in place if keeping the address
+				// would otherwise leave a free use of its name.
+				if (std::ranges::none_of(args, [&](tref a) { return mentions(a, x, false); }))
+					return { base::element_at(end, args), join ? 2u : 1u, true };
 			}
 			return { bf(tau::get(join ? tau::bf_fex : tau::bf_fall, q.first(), t)),
 				join ? 2u : 1u, true };
@@ -3165,7 +3270,7 @@ struct operator_linker : operator_syntax<node> {
 		bool entered = false;
 		if (const auto* name = ref_symbol<node>(n); name && !local
 			&& !name->starts_with('@') && over_time.empty() && applies(n)) {
-			const auto use = defs.of(n);
+			const auto& use = defs.of(n);
 			over_time_defined = use.temporal || !use.missing || !in_definition;
 			if (use.temporal || !over_time_defined) {
 				entered = true;

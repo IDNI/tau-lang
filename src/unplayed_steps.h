@@ -33,6 +33,7 @@
 #include "early_time.h"
 #include "pointwise_revision.h"
 #include "scoped_value.h"
+#include "second_order/so_points.h"
 #include "steps.h"
 #include "tau_tree.h"
 
@@ -290,12 +291,15 @@ public:
 	// The truth of @p a, a comparison or its negation, whose read v falls on the step @p at(v)
 	// of the update, where the run has none for one of them and values are compared. All that
 	// write this comparison for these steps share it. Null where it also reads a step of the
-	// update or a name that a quantifier binds.
-	static tref truth_in_comparison(tref a, const auto& at) {
+	// update. A comparison over an entirely open past can still compare
+	// its dated values with a bound name. When the run supplies part of
+	// the comparison, its missing truth is shared across that binder.
+	static tref truth_in_comparison(tref a, const auto& at, bool played = false) {
 		bool no = false;
 		a = normalize_atomic_formula_operators<node, true, true>(a);
 		for (; tau::get(a).child_is(tau::wff_neg); no = !no) a = tau::trim2(a);
-		if (!is_read_comparison<node>(a) || speaks_of_variable<node>(a)) return nullptr;
+		if (!is_read_comparison<node>(a) || (!played && speaks_of_variable<node>(a)))
+			return nullptr;
 		subtree_map<node, tref> reads;
 		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>)) {
 			const int_t j = at(v);
@@ -548,12 +552,16 @@ private:
 		auto at_step = [&](const trefs& vs, int_t j, bool alone = true) {
 			subtree_map<node, tref> values;
 			subtree_set<node> nobody; // the reads that find nothing
+			bool played = false;
 			found worst = found::own;
 			tref by = nullptr;
 			for (tref v : vs) {
 				const sample s = read(v, j);
 				if (s.kind == found::nothing) nobody.insert(v);
-				if (s.kind == found::played) values.emplace(tau::get(tau::bf, v), s.value);
+				if (s.kind == found::played) {
+					played = true;
+					values.emplace(tau::get(tau::bf, v), s.value);
+				}
 				if (s.kind == found::lost || s.kind == found::dropped) {
 					const bool discarded = s.kind == found::dropped;
 					if (discarded && !dropped) dropped = open_read{ v, j, from_start, true };
@@ -572,15 +580,27 @@ private:
 			if (nobody.empty()) return with_values(a);
 			open.push_back({ by, j });
 			open_here = varies(by);
-			const auto split = where_it_misses<node>(a,
-				[&nobody](tref v) { return nobody.contains(v); });
-			unread = tau::get(split.first).equals_T();
+			// Only the expansion of a single lookup can select a subset
+			// of its entries. A missing read outside all such lookups is
+			// needed for every argument, before any product folds away.
+			auto missing = [&nobody](tref v) { return nobody.contains(v); };
+			unread = tau::get(a).find_top_until([&](tref n) {
+				return is_child<node, tau::io_var>(n) && missing(n);
+			}, [](tref n) {
+				const auto& t = tau::get(n);
+				return t.is(tau::bf_or) && t.value.data == second_order::stream_choice;
+			}) != nullptr;
+			std::pair<tref, tref> split{};
+			if (!unread) {
+				split = where_it_misses<node>(a, missing);
+				unread = tau::get(split.first).equals_T();
+			}
 			if (!unread || speaks_of_variable<node>(a)) bound_truth = true;
 			tref there = nullptr;
 			if (!keep_samples) there = truth(mine, open_here, way);
 			else if (alone) there = truth_in_comparison(a, [j](tref v) {
 				return is_io_initial<node>(v) ? get_io_time_point<node>(v)
-					: j - get_io_var_shift<node>(v); });
+					: j - get_io_var_shift<node>(v); }, played);
 			if (!there) return with_values(a);
 			if (unread) return there;
 			const tref misses = with_values(split.first);

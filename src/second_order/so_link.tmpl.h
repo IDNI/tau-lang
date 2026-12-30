@@ -52,6 +52,11 @@ struct function_syntax {
 		return t.is(tau::variable) && t.child_is(tau::var_name)
 			? t[0].get_string() : std::string();
 	}
+	// A function constant keeps its angle brackets when the constant
+	// pass gives it a lexical name for the function linker.
+	static bool constant_name(std::string_view name) {
+		return name.starts_with('<') && name.ends_with('>');
+	}
 	/// A typed stream carries its own variable beside the reference.
 	static bool stream_call(const tau& t) {
 		return t.children_size() > 1 && t[1].child_is(tau::io_var);
@@ -762,16 +767,19 @@ struct linker : function_syntax<node> {
 	// Decoding a function type once also keeps its entry alive while
 	// read_call descends into arguments of other types.
 	std::map<tref, entry> table_types;
-	const entry* stream_table(tref v) {
+	const entry* stream_table(tref v, bool applied = false) {
 		const auto& t = tau::get(v);
 		tref type = t.is(tau::typed) ? t.first()
 			: t.child_is(tau::io_var) ? annotation(v) : nullptr;
-		if (!type || !is_function_type(type)) return nullptr;
+		if (!type) return nullptr;
+		const bool table = is_function_type(type);
+		if (!table && !applied) return nullptr;
 		auto [it, fresh] = table_types.try_emplace(type);
 		entry& e = it->second;
 		if (!fresh) return e.base ? &e : nullptr;
 		e.type = type;
-		read_bf(type, e.dims, e.base, e.bits);
+		if (table) read_bf(type, e.dims, e.base, e.bits);
+		else e.element = true, e.base = type;
 		if (!e.base || std::ranges::contains(e.dims, size_t(0))) {
 			fail("write the algebra and arity of each stream table, "
 				"as in o1[t]:bf<sbf>[1->1](x)");
@@ -783,7 +791,7 @@ struct linker : function_syntax<node> {
 		const size_t id = get_ba_type_id<node>(e.typed);
 		if (algebra == "int" || algebra == "float"
 			|| !this->boolean_base(id)) {
-			fail("a stream table needs a Boolean algebra, as in bf<sbf>[1->1]");
+			if (table) fail("a stream table needs a Boolean algebra, as in bf<sbf>[1->1]");
 			e.base = nullptr;
 			return nullptr;
 		}
@@ -806,7 +814,7 @@ struct linker : function_syntax<node> {
 				tau::get(io.value, parts), e.typed));
 			if (e.bits) row = this->bit_row(row);
 			return at(row, {}, {});
-		});
+		}, stream_choice);
 		// The fixed address bits give factors of one. Keep each such
 		// factor until inference has checked its written type.
 		for (tref x : z) {
@@ -961,7 +969,7 @@ struct linker : function_syntax<node> {
 		if (!written) return {};
 		const tref typed = typed_name(c);
 		const bool stream = typed && this->stream_call(c);
-		const entry* e = stream ? (is_sbf(typed) ? &applied_stream() : stream_table(typed))
+		const entry* e = stream ? (is_sbf(typed) ? &applied_stream() : stream_table(typed, true))
 			: lookup(c[0][0].get_string());
 		if (e && e->element && e->type && e->dims.empty() && tau::get(written).has_child()
 			&& this->boolean_base(this->type_id(e->type))) {
@@ -1859,7 +1867,7 @@ struct linker : function_syntax<node> {
 			auto& e = scope.emplace_back(asked_entry(a, n));
 			// solve keeps the free function for open_functions. No
 			// lexical variable can have the spelling of a constant.
-			e.constant = !solve && a.name.starts_with('<');
+			e.constant = !solve && this->constant_name(a.name);
 		}
 		const size_t inside = scope.size();
 		tref out = rec(n);

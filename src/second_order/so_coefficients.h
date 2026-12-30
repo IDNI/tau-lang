@@ -32,22 +32,27 @@ tref fresh_variable(size_t& names, size_t type) {
 
 /// A table read at the arguments @p zs. Only the points they reach need
 /// values. The values and the arguments are terms of the same algebra.
+/// Each join of two parts keeps @p mark, which tells it from a join that
+/// the user wrote.
 template <NodeType node, typename Value>
-tref table_at(std::span<const tref> zs, Value value) {
+tref table_at(std::span<const tref> zs, Value value, size_t mark = 0) {
 	using tau = tree<node>;
 	return at_corners(zs, [](tref x) -> std::optional<bool> {
 		if (tau::get(x).equals_0()) return false;
 		if (tau::get(x).equals_1()) return true;
 		return {};
-	}, [](tref x, tref lo, tref hi) {
+	}, [mark](tref x, tref lo, tref hi) -> tref {
 		if (tau::subtree_equals(lo, hi)) return lo;
 		// During inference the construction hooks are off.
 		const size_t type = tau::get(x).get_ba_type();
 		auto term = [type](auto op, auto... args) {
 			return tau::get_typed(tau::bf, tau::get_typed(op, args..., type), type);
 		};
-		return term(tau::bf_or, term(tau::bf_and, term(tau::bf_neg, x), lo),
+		tref join = term(tau::bf_or, term(tau::bf_and, term(tau::bf_neg, x), lo),
 			term(tau::bf_and, x, hi));
+		const auto& o = tau::get(join)[0];
+		return mark && o.is(tau::bf_or) ? tau::get_typed(tau::bf,
+			tau::get(o.value.replace_data(mark), o.first(), o.second()), type) : join;
 	}, value, [](tref x) { return tau::trim_right_sibling(x); });
 }
 

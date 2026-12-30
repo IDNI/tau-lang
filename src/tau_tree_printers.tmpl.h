@@ -19,6 +19,7 @@
 #include <cctype>
 #include <map>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <sstream>
 #include <string_view>
@@ -723,6 +724,45 @@ tref with_written_sign_calls(tref n) {
 	return post_order<node>(n).apply_unique(written);
 }
 
+// A projection substitutes letters in an element. If that element
+// is a table entry, a second argument list would apply the table
+// twice. Give the entry a name in each comparison that uses it, not in
+// the whole formula: where the entry has no value, the name has none, and
+// the guards beside the comparison must not become false with it.
+template <NodeType node>
+tref with_projection_names(tref n) {
+	using tau = tree<node>;
+	auto name = [](tref w) -> tref {
+		const auto& t = tau::get(w);
+		if (!t.is(tau::wff) || !t.has_child()) return w;
+		for (tref c : t[0].children()) if (tau::get(c).is(tau::wff)) return w;
+		subtree_map<node, tref> names;
+		std::vector<std::pair<tref, tref>> entries;
+		auto project = [&](tref x, tref call) {
+			if (tau::get(call)[0].get_string() != second_order::apply_letters
+				|| second_order::applied_variable<node>(call)) return x;
+			auto args = second_order::call_arguments<node>(call);
+			if (args.empty()) return x;
+			tref entry = args.front();
+			if (!second_order::detail::term_application<node>(entry)) return x;
+			const size_t type = tau::get(entry).get_ba_type();
+			auto [it, fresh] = names.try_emplace(entry, nullptr);
+			if (fresh) {
+				tref v = tau::build_variable("@entry" + std::to_string(names.size()), type);
+				it->second = tau::get_typed(tau::bf, v, type);
+				entries.emplace_back(v, tau::build_bf_eq(it->second, entry));
+			}
+			args.front() = it->second;
+			return second_order::build_application<node>(second_order::apply_letters, args, type);
+		};
+		w = second_order::detail::rewrite_applications<node>(w, project);
+		for (const auto& [v, eq] : entries | std::views::reverse)
+			w = tau::build_wff_ex(v, tau::build_wff_and(eq, w), false);
+		return w;
+	};
+	return post_order<node>(n).apply_unique(name);
+}
+
 // Print the applications kept for expansion as they were written.
 // Put the value 0 or 1 in place of the function 0 or 1 at an argument: `1(x)`
 // is no text that can be typed. The tree keeps the argument, with its types and its
@@ -731,7 +771,8 @@ tref with_written_sign_calls(tref n) {
 template <NodeType node>
 tref with_functions_0_and_1_as_values(tref n) {
 	using tau = tree<node>;
-	auto value = [](tref x) -> tref {
+	bool projections = false;
+	auto value = [&](tref x) -> tref {
 		const auto& t = tau::get(x);
 		if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)) return nullptr;
 		const tref call = t[0].first();
@@ -747,9 +788,13 @@ tref with_functions_0_and_1_as_values(tref n) {
 			if (*s == second_order::adjacent_negated) op = tau::get(tau::op_comp, op);
 			return tau::get_typed(tau::bf, op, t.get_ba_type());
 		}
-		if (!second_order::is_application<node>(call)
-			|| tau::get(call)[0].get_string() != second_order::apply_value)
-				return nullptr;
+		if (!second_order::is_application<node>(call)) return nullptr;
+		const auto& kind = tau::get(call)[0].get_string();
+		if (kind == second_order::apply_letters && !second_order::applied_variable<node>(call)) {
+			projections = true;
+			return x;
+		}
+		if (kind != second_order::apply_value) return nullptr;
 		trefs args = second_order::call_arguments<node>(call);
 		const auto& f = tau::get(args[0]);
 		const tref v = f.child_is(tau::bf_t) ? tau::_1(t.get_ba_type())
@@ -766,7 +811,8 @@ tref with_functions_0_and_1_as_values(tref n) {
 		const tref v = value(x);
 		return v ? v : x;
 	};
-	return pre_order<node>(n).apply_unique(put_in);
+	n = pre_order<node>(n).apply_unique(put_in);
+	return projections ? with_projection_names<node>(n) : n;
 }
 
 namespace print_syntax {

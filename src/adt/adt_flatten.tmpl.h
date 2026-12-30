@@ -845,6 +845,9 @@ struct adt_callee {
 	using parameter_layout = typename io_context<node>::parameter_layout;
 	tref sym, args = nullptr, offsets = nullptr, typed = nullptr, fallback = nullptr;
 
+	adt_callee(tref constant, const trefs& terms)
+		: sym(constant), args(tau::build_ref_args(terms)) {}
+
 	explicit adt_callee(tref ref) : sym(tau::get(ref).first()) {
 		for (tref c : tau::get(ref).children()) switch (tau::get(c).get_type()) {
 			case tau::ref_args: args = c; break;
@@ -972,7 +975,8 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 		if (tref base = reg.alias_target(adt_type_name<node>(type))) return base;
 		return type;
 	};
-	const bool check_types = !head_style && ctx;
+	// A constant application has no definition or parameters to match.
+	const bool check_types = ref && !head_style && ctx;
 	bool any_tuple = false;
 	for (tref ra : tau::get(ref_args_node).children()) {
 		const tref content = tau::get(ra)[0].first();
@@ -990,7 +994,7 @@ result<std::pair<trefs, bool>> adt_flatten_rewrite_ref_args(
 		}
 		args.push_back(std::move(arg));
 	}
-	const auto* applied = head_style ? nullptr : scopes.application<node>(ref);
+	const auto* applied = head_style || !ref ? nullptr : scopes.application<node>(ref);
 	const bool bound = applied && applied->binder;
 	// f(0) below a tuple binder f is no call of a definition, also where it
 	// stands as a formula. Only a tuple of functions can be applied.
@@ -1504,6 +1508,26 @@ result<tref> adt_flatten_rewrite(tref root, const adt_registry<node>& reg,
 			}
 		}
 		[[fallthrough]];
+		case tau::op_call:
+			// A constant can get its function type from another occurrence.
+			// Its arguments have the same positions as those of a named call.
+			if (nt == tau::op_call && t.child_is(tau::uconst_name)) {
+				trefs parts{ t.first() }, args;
+				for (tref c : t.children()) {
+					if (tau::get(c).is(tau::bf)) args.push_back(c);
+					if (tau::get(c).is(tau::typed)) {
+						TAU_TRY(tref type, adt_flatten_rewrite<node>(c, reg, scopes, ctx));
+						parts.push_back(type);
+					}
+				}
+				const adt_callee<node> call(t.first(), args);
+				TAU_TRY(auto flat, adt_flatten_rewrite_ref_args<node>(call, reg,
+					scopes, false, ctx, nullptr, nullptr));
+				for (tref a : flat.first) parts.push_back(tau::get(a).first());
+				value = tau::get(t.value, parts);
+				break;
+			}
+			[[fallthrough]];
 		default:
 			if (t.has_child()) {
 				stack.push_back({ n, t.get_children() });

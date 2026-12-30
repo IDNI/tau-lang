@@ -1,0 +1,234 @@
+# README, Casts. Where the target cannot hold the number, "the cast
+# has no value under overflow off and the atom around it is false".
+# The number 2 fits f16 but not bv[1]. The block meets 1, so the
+# equality needs this missing image. Its negation is true.
+reading_negation_of_an_image_with_a_missing_value
+	right T
+	> overflow off
+	> d(x):bv[2] := (bv[2]) (bv[1]) (f16) x
+	> sat !(hemi(1:bv[2] -> d({2}))(1) = 0)
+
+# README, Casts. "The atom around it is false" also when the block
+# misses. An empty intersection cannot supply the missing operand.
+reading_empty_block_does_not_restore_a_missing_value
+	right F
+	> overflow off
+	> d(x):bv[2] := (bv[2]) (bv[1]) (f16) x
+	> sat hemi(0:bv[2] -> d({2}))(1) = 0
+
+# README, Casts. "The atom around it is false" also for a missing
+# argument. Here the argument of the map is missing, so ! gives T.
+reading_negation_of_an_image_with_a_missing_argument
+	right T
+	> overflow off
+	> d(x):bv[2] := (bv[2]) (bv[1]) (f16) x
+	> sat !(hemi(1:bv[2] -> 1:bv[2])(d({2})) = 0)
+
+# README, Comparing updates. "A comparison needs the entries that its
+# arguments select". Two written calls select both 0 and 1 for every x.
+# Only 0 was played. One false comparison for all x makes the offer
+# non-universal, so o3 must be 0.
+reading_two_written_calls_are_not_one_call_at_x
+	right o3 0
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && o9[t]:bf<bv[1]>[1->1](0) = 1 && (u[t] = 1 <-> o3[t]:bv[1] = 1))
+	> ex x:bv[1] (x' & o9[-1]:bf<bv[1]>[1->1](0) | x & o9[-1]:bf<bv[1]>[1->1](1)) = 1
+
+# README, Comparing updates. "Tau refuses the update if the choice
+# matters." With the missing comparison true the new rule can play 1,
+# with it false the rule has no program. Keep the old 0.
+reading_wrapping_two_calls_in_a_choice_can_admit_an_update
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 1)
+	> G (o1[t]:bv[1] = 1) && (ex x:bv[1] (x' & o9[-1]:bf<bv[1]>[1->1](0) | x & o9[-1]:bf<bv[1]>[1->1](1)) = 1)
+	> F
+
+# README, Functions. "The result can be typed again." The element g(0)
+# needs a name for letter substitution. A second argument list would
+# try to apply the unary g twice.
+reading_qelim_projects_an_element_returned_by_a_free_function
+	right ends
+	right text %1: [^\n]*ex b1:sbf[^\n]*g:bf<sbf>\[1->1\]\(0\)
+	right text %1: [^\n]*b1\(0\)
+	right text %1: [^\n]*b1\(1\)
+	right no %1: [^\n]*\)\([01]\)
+	> qelim ex f:sbf f(0) = g:bf<sbf>[1->1](0)
+
+# README, Functions. "For every element f, f(0) is independent of x1."
+# Type the printed condition again. Necessity follows by substituting
+# 0 and 1 for x1. For sufficiency choose the element g(0) itself as f.
+reading_qelim_entry_typed_again
+	right T
+	> valid all g:bf<sbf>[1->1] ((ex b1:sbf (b1 = g:bf<sbf>[1->1](0) && b1(0) = b1(1))) <-> (ex f:sbf f(0) = g(0)))
+
+# README, Functions. "The result can be typed again." This time g(1)
+# must be independent of both x1 and x2. The four projections agree.
+reading_normalize_projects_two_letters_from_a_function_entry
+	right ends
+	right text %1: [^\n]*ex b1:sbf[^\n]*g:bf<sbf>\[1->1\]\(1\)
+	right text %1: [^\n]*b1\(0, *0\)
+	right text %1: [^\n]*b1\(0, *1\)
+	right text %1: [^\n]*b1\(1, *0\)
+	right text %1: [^\n]*b1\(1, *1\)
+	right no %1: [^\n]*\)\([01], *[01]\)
+	> n ex f:sbf f(0,0) = g:bf<sbf>[1->1](1)
+
+# README, Functions. "Each call replaces the letters x1, ..., xk
+# simultaneously by its k arguments." Type the four projections again.
+# If they agree choose f = g(1). Conversely f(0,0) has no x1 or x2.
+reading_normalize_entry_typed_again
+	right T
+	> valid all g:bf<sbf>[1->1] ((ex b1:sbf (b1 = g:bf<sbf>[1->1](1) && b1(1,1) = b1(0,1) && b1(0,1) = b1(1,0) && b1(1,0) = b1(0,0))) <-> (ex f:sbf f(0,0) = g(1)))
+
+# README, Operators from or to functions. "With an argument that always
+# has one, such a constant is accepted." Take the zero map and either bit.
+reading_a_bit_can_select_a_function
+	right T
+	> sat ex x:bv[1] <:h>:hemi<bv[1],bf<bv[1]>[1->1]>(x) = 0
+
+# README, Operators. "Operators from bv[n] have a finite table of images".
+# A hom keeps 1. The input may be 1, making every result entry 1.
+reading_a_bit_input_can_force_the_top_function
+	right F
+	> sat <:h>:hom<bv[1],bf<bv[1]>[1->1]>(i1[0]:bv[1]) = 0
+
+# README, Operators from or to functions and Typed widths. "With an
+# argument that always has one, such a constant is accepted." Widening
+# zero-extends. The two-bit zero has both image entries zero.
+reading_zero_extended_to_two_bits_has_an_image
+	right T
+	> overflow off
+	> sat <:h>:hemi<bv[2],bf<bv[2]>[1->1]>((bv[2]) 0:bv[1]) = 0
+
+# README, Operators and Division. "A nonzero divisor such as x | {1}:bv[2]
+# needs no extra case." The quotient of 0 by 1 is 0. No row can be nonzero.
+reading_dividing_by_one_never_loses_the_image
+	right F
+	> sat <:h>:hemi<bv[2],bf<bv[2]>[1->1]>(0:bv[2] / {1}:bv[2]) != 0
+
+# README, Functions. "<:c>:bf<sbf>[1->1] denotes one function".
+# That function is a fixed, total argument. Take h constantly zero.
+reading_a_constant_table_is_a_fixed_argument
+	right T
+	> sat <:h>:hemi<bf<sbf>[1->1],sbf>(<:c>:bf<sbf>[1->1]) = 0
+
+# README, Functions. "<:c>:bf<sbf>[1->1] denotes one function".
+# An entry at 0 is fixed too. Take c constantly 1 and h the identity.
+reading_a_constant_table_entry_is_a_fixed_argument
+	right F
+	> valid <:h>:hom<sbf,sbf>(<:c>:bf<sbf>[1->1](0)) = 0
+
+# README, Functions. "A tuple as an argument counts as its members, in
+# their order". The function with every entry 1 works at (0,1).
+reading_a_constant_function_takes_a_written_pair
+	open
+	right T
+	> sat <:c>:bf<sbf>[2->1]((0,1)) = 1
+
+# README, Functions. "A tuple as an argument counts as its members, in
+# their order". Both calls read the same two arguments in the same order.
+reading_a_constant_function_takes_a_named_pair
+	right T
+	> valid type P = {a:sbf,b:sbf}. all x:P <:c>:bf<sbf>[2->1](x) = <:c>(x.a,x.b)
+
+# README, Transformations. "As an argument the tuple counts as k arguments".
+# Both components are 0. No second value for c(0,0) exists.
+reading_a_constant_function_takes_a_transformation_result
+	right F
+	> sat ex f:bf<sbf>[1->2] (f(0) = (0,0) && <:c>:bf<sbf>[2->1](f(0)) != <:c>(0,0))
+
+# README, Functions. "In an algebra without letters, such as bv[8], the
+# element gives itself at every argument." Write the type at the read.
+reading_a_word_stream_applied_at_zero_is_the_word
+	right T
+	> valid i1[0]:bv[1](0) = i1[0]:bv[1]
+
+# README, Streams of functions. "Write the type in a declaration or at
+# every read". Put 1 in the entry b01 of m.
+reading_two_arguments_of_a_declared_member
+	open
+	right T
+	> type K = {m:bf<bv[1]>[2->1]}
+	> stock:K := out console
+	> sat stock[0].m(0,1) = 1
+
+# README, Functions and Operators. Calls nest as in f(f(x)). "Both
+# endpoints are available also for h(f(0))". The constant one table
+# attains 1 at its own value too, and every hom sends 1 to 1.
+reading_top_table_also_attains_top_at_its_own_value
+	right F
+	> sat ex h:hom<sbf,sbf> (fex f:bf<sbf>[1->1] h(f(f(0)))) != 1
+
+# README, Operators. "An xhemi preserves zero, so the meet is still zero".
+# The zero table gives f(f(1)) = 0. No choice gives a smaller image.
+reading_bottom_table_also_attains_bottom_at_its_own_value
+	right T
+	> qelim all h:xhemi<sbf,sbf> (fall f:bf<sbf>[1->1] h(f(f(1)))) = 0
+
+# README, Operators. A "guard limiting the argument to finitely many
+# fixed values at the same step" suffices. Quantifying x keeps the step.
+# At input 1 choose x = 1, since a hom keeps 1.
+reading_guard_reaches_a_comparison_under_an_element_binder
+	right T
+	> sat G (i1[t]:sbf = 1 -> ex x:sbf <:h>:hom<sbf,sbf>(i1[t]) = x)
+
+# README, Operators and Comparisons. The same guard suffices and
+# "a <= b <= c is the conjunction of its two comparisons". At input 1
+# the right comparison requires 1 <= 0. No hom can achieve this.
+reading_guard_reaches_both_halves_of_an_interval
+	right F
+	> sat i1[0]:sbf = 1 -> (0:sbf <= <:h>:hom<sbf,sbf>(i1[0]) <= 0)
+
+# README, Operators. "h(g(x)) is what two do one after the other".
+# The other call has a guard fixing the argument at the same step.
+# Each hom keeps 1, so the first comparison is impossible.
+reading_fixed_composition_beside_a_guarded_call
+	right F
+	> sat <:g>:hom<sbf,sbf>(<:h>:hom<sbf,sbf>(1)) = 0 && (i1[0]:sbf = 0 -> <:h>(i1[0]) = 0)
+
+# README, Operators. "With an argument that always has one, such a
+# constant is accepted." The definition divides, but {2} / {1} is 2.
+an_operator_on_functions_takes_a_call_whose_definition_divides
+	right T
+	> q(x:bv[2], y:bv[2]):bv[2] := x / y
+	> sat <:h>:hemi<bv[2],bf<bv[2]>[1->1]>(q({2},{1})) = 0
+
+# README, Functions. "The result can be typed again." At step 0 the entry
+# reads a step before the first one, and the guard makes the formula true:
+# the name of the entry stands beside its comparison, not before the guard.
+the_name_of_an_entry_stands_inside_the_guard_of_its_comparison
+	right ends
+	right text %1: [^\n]*ex b1:sbf
+	right no %1: always \(*ex b
+	right no %1: [^\n]*\)\([01]\)
+	> n G ([t = 0] || (ex f:sbf f(0) = g:bf<sbf>[1->1](i1[t-1]:sbf)))
+
+# README, Comparing updates. "A comparison needs the entries that its
+# arguments select." The entry at (0,0) was played and is 1, so y = 0
+# is a witness, whatever the entry at (0,1) or (1,0) is.
+one_played_entry_of_two_arguments_is_a_witness
+	right o1 0 1
+	> i1:tau := in console
+	> p(x:bv[1]) := ex y:bv[1] o9[-1]:bf<bv[1]>[2->1](x,y) = 1
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[2->1](0,0) = 1)
+	> G (o1[t]:bv[1] = 1) && p(0)
+	> F
+
+one_played_entry_is_a_witness_with_the_arguments_swapped
+	right o1 0 1
+	> i1:tau := in console
+	> p(x:bv[1]) := ex y:bv[1] o9[-1]:bf<bv[1]>[2->1](y,x) = 1
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[2->1](0,0) = 1)
+	> G (o1[t]:bv[1] = 1) && p(0)
+	> F
+
+one_played_entry_is_a_witness_over_finite_traces
+	right o1 0 1
+	> set ltl-semantics finite
+	> i1:tau := in console
+	> p(x:bv[1]) := ex y:bv[1] o9[-1]:bf<bv[1]>[2->1](y,x) = 1
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[2->1](0,0) = 1)
+	> G (o1[t]:bv[1] = 1) && p(0)
+	> F

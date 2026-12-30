@@ -100,6 +100,14 @@ read in another overload cannot move the argument of this call. A name bound
 inside a term hides a function of the same name, also inside an argument. An indexed definition
 survives renaming of a local map.
 
+The same walk records partial operations in the bodies a call can reach.
+In `hemi(p -> y)(a)` the comparison needs a value for all three terms,
+even when `p & a` is zero. Bind a possibly missing y before choosing the
+image, inside the comparison that asks for it. Otherwise a missed block
+can hide the missing value, or a negation can leave its domain condition
+outside. A widening word cast and a division by a known nonzero word
+introduce no condition of their own.
+
 **Keep the inclusion and its observations together.** For a shared
 universal conjunction, `axioms::narrow` exposes the inclusions it can
 represent and leaves the other clauses under their binder. For example,
@@ -114,6 +122,21 @@ by splitting a case cannot be replaced in the user's command.
 serve the whole trace. Choosing a map separately at each step gives
 only a necessary condition. See [operators](operators.md) for the
 exact cases and the bounds used for a verdict.
+
+A finite equality guard stays in force inside an element quantifier at
+the same step. Record its binder depth so an inner use of a shadowed name
+cannot borrow the equality. Read an interval with that guard on both
+comparisons. A fixed call inside another map's graph needs its image
+before the graph leaves the formula. Its other uses, including guarded
+ones, must agree with that observation.
+
+For a finite domain and a function result, evaluation at each output
+point gives a map into the base algebra. At a varying argument use one
+set of columns per output point. For a hom the images of the input atoms
+partition one separately at each point. At fixed arguments alone the
+graph suffices. A function constant keeps its angle brackets while the
+linker treats it as a name, so it and its entries at fixed addresses
+still count as fixed arguments.
 
 **Use the operator block that remains.** When removing element definitions,
 `endpoints` tests an upper bound at one and a lower bound at zero, including
@@ -694,12 +717,24 @@ first. Equal argument tuples must receive equal values. A conflicting
 choice contributes 0 to a join or 1 to a meet. Shorter calls retain
 the remaining letters, and a bare element retains them all.
 
+The constant zero and one tables attain their endpoints at every
+address, even in `f(f(0))`. Moving a join or meet through an operator
+still needs preservation of the corresponding endpoint and a total
+address. Keep the table binder on the call for type and arity checks.
+
 An element or stream read from outside the block has fixed values at
 these points. A bound element has a variable at each point. Only a
 shared bound value carries the split from one atom to another. A term
 outside the block can itself be read at the points. Inside a term the
 translation leaves intact, the tree expansion reads each coefficient
 with the argument letters set to zero.
+
+When the projected element is a free function entry, the printer gives
+it one local name in the Boolean formula at that step. For example,
+`ex b1:sbf (b1 = g:bf<sbf>[1->1](0) && b1(0) = b1(1))` tests whether
+the entry at zero is independent of the first letter. The equality
+fixes b1 uniquely and g stays free. A second argument list on `g(0)`
+would ask for another function application.
 
 In an atom where every application uses the same table in every part,
 only letters in the constants can distinguish two parts. This includes
@@ -717,6 +752,13 @@ fixed bit selects one branch and every occurrence of an equal argument
 selects the same branch. The row name still spells all address bits.
 The fixed factors of one stay until inference checks their written
 types. This applies to both ordinary rows and rows restricted to bits.
+The outer join of a lookup with open arguments carries the mark
+`stream_choice`. When reading an offer, a missing entry outside all
+such joins is needed for every value of the bound variables. In
+`x' & f(0) | x & f(1)` both written calls read their entries. In
+`f(x)` the address decides which entries are needed. When the run
+supplies part of a comparison and another required entry is missing,
+the comparison's missing truth is shared across the binder.
 
 **Functions that stand in each other's bounds leave together.** In
 `all x f(x) ^ g(x) = x` both bounds of f hold `g(x)`. Taken one after the other, each

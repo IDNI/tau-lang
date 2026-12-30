@@ -12,6 +12,11 @@
 
 namespace idni::tau_lang::second_order {
 
+// On each join of a stream lookup with open address bits.
+// A join written by the user reads both operands even if it happens
+// to have the same terms as the expansion of a table.
+inline constexpr size_t stream_choice = 1;
+
 inline size_t high_bits(size_t value, size_t count) {
 	return count < static_cast<size_t>(std::bit_width(value)) ? value >> count : 0;
 }
