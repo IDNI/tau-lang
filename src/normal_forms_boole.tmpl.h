@@ -365,8 +365,7 @@ static bool split_on_operands(tref lhs, tref rhs) {
 	if (l.find_top(is_non_boolean_term<node>)) return false;
 	if (l.find_top(is<node, tau::bf_ref>)) return false;
 	const size_t type = find_ba_type<node>(lhs);
-	if (pack_type_is_non_aba_omcat<node>(type)
-		|| pack_widening_holds_folds<node>(type)) return false;
+	if (!boolean_folds_allowed<node>(type)) return false;
 	const trefs vars_a = get_free_vars_appearance_order<node>(l[0].first());
 	const trefs vars_b = get_free_vars_appearance_order<node>(l[0].second());
 	if (vars_a.size() + vars_b.size() <= boole_split_min_vars) return false;

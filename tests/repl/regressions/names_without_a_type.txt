@@ -58,6 +58,34 @@ one_join_of_calls_of_a_bare_name_in_two_orders
 	right T
 	> n ((f(0,0) & f(0,1) | f(1,0) & f(1,1)) = 0) <-> ((f(1,1) & f(1,0) | f(0,1) & f(0,0)) = 0)
 
+# On all sixteen rows both terms are true exactly when xy or zw is true.
+one_join_of_free_names_in_two_orders
+	right T
+	> n ((x:sbf & y:sbf | z:sbf & w:sbf) = 0) <-> ((z:sbf & w:sbf | x:sbf & y:sbf) = 0)
+
+# The same four bits can be the four table entries of a typed function.
+# Their join cannot both vanish and be nonzero.
+one_join_of_typed_calls_with_opposite_signs
+	right F
+	> n ((f:bf<sbf>[2->1](0,0) & f(0,1) | f(1,0) & f(1,1)) = 0) && ((f(1,1) & f(1,0) | f(0,1) & f(0,0)) != 0)
+
+# Either the two values agree or they differ, in either order.
+one_join_with_the_sides_and_the_sign_exchanged
+	right T
+	> n ((x & y | z & w) = (a & b)) || ((a & b) != (w & z | y & x))
+
+# Distribution gives the same function even with a different tree of operations.
+one_equation_before_and_after_distribution
+	right T
+	> n ((f(0) & (g(0) | g(1))) = 0) <-> ((f(0) & g(0) | f(0) & g(1)) = 0)
+
+# A single nonzero x must serve at every time. The equivalence is true for
+# every x, so no occurrence of the other three names is needed.
+one_join_under_a_quantifier_that_stays_beside_always
+	right text %1: ex b1 .*b1 != 0
+	right no %1: [^\n]*\|
+	> n ex x:sbf ((((x & y | z & w) = 0) <-> ((z & w | x & y) = 0)) && x != 0 && G (o1[t]:sbf = x))
+
 # With the function under a quantifier the two orders are compared as values.
 one_join_of_calls_in_two_orders_for_every_function
 	right T

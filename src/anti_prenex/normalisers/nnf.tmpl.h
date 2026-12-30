@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <map>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -293,15 +294,56 @@ template <NodeType node>
 tref one_order_of_sides(tref phi) {
 	using tau = tree<node>;
 	DBG(assert(phi != nullptr);)
+	// Symmetry holds in every type. A mirror needs no diagram, even
+	// when either side alone would exhaust the table.
 	subtree_unordered_set<node> met;
-	auto as_met = [&met](tref n) {
+	subtree_unordered_map<node, tref> same;
+	trefs equations;
+	auto collect = [&](tref n) {
 		const tau& t = tau::get(n);
-		if (!t.child_is(tau::bf_eq)) return n;
+		if (!t.child_is(tau::bf_eq)) return true;
 		const tref sides[] = { t[0].second(), t[0].first() };
 		const tref eq = tau::get_raw(t[0].value, sides, 2);
 		const tref mirror = tau::get_raw(t.value, &eq, 1);
-		if (met.contains(mirror)) return mirror;
-		met.insert(n);
+		if (met.contains(mirror) && !tau::subtree_equals(mirror, n))
+			same.emplace(n, mirror);
+		else if (met.insert(n).second) equations.push_back(n);
+		return false;
+	};
+	auto up = [](tref) {};
+	pre_order<node>(phi).visit_unique(collect, while_is_formula<node>, up);
+
+	// Keep the names in scope and the stream offsets unchanged, even for
+	// an inessential input. With no variables the keys are the calls.
+	// Both lists are already in content order. Keep the equations in
+	// encounter order within each list, skipping singletons altogether.
+	auto less = [](const trefs& a, const trefs& b) {
+		return std::ranges::lexicographical_compare(a, b, subtree_less<node>{});
+	};
+	std::map<trefs, trefs, decltype(less)> groups;
+	if (equations.size() > 1)
+		for (tref n : equations)
+			groups[get_free_vars_or_refs<node>(n)].push_back(n);
+	for (const auto& [names, group] : groups) {
+		if (group.size() == 1) continue;
+		std::map<size_t, equation_index<node>> diagrams;
+		for (tref n : group) {
+			const size_t type = tau::get(n)[0][0].get_ba_type();
+			if (!type || !pack_owner_index<node>(type)
+				|| !boolean_folds_allowed<node>(type)) continue;
+			auto& index = diagrams[type];
+			const auto root = index.read(n, type);
+			if (!root) continue;
+			const auto [it, fresh] = index.first.try_emplace(*root, n);
+			if (!fresh) same.emplace(n, tau::trim_right_sibling(it->second));
+		}
+	}
+	if (same.empty()) return phi;
+	auto as_met = [&same](tref n) {
+		// At most two steps. The first spelling of a mirrored pair
+		// may itself have met an earlier equation at the same root.
+		for (auto it = same.find(n); it != same.end(); it = same.find(n))
+			n = it->second;
 		return n;
 	};
 	return pre_order<node>(phi).apply_unique(as_met, while_is_formula<node>);

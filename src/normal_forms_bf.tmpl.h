@@ -6,12 +6,159 @@
 #ifndef __IDNI__TAU__NORMAL_FORMS_BF_TMPL_H__
 #define __IDNI__TAU__NORMAL_FORMS_BF_TMPL_H__
 
+#include "backends/bdds/data_bdd.h"
 #include "boolean_algebras/ba_pack_traits.h"
 
 namespace idni::tau_lang {
 
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "normal_forms"
+
+// Points of an order have no Boolean operations, and a widening
+// algebra can defer its folds until its widths are known.
+template <NodeType node>
+bool boolean_folds_allowed(size_t type) {
+	return !pack_type_is_non_aba_omcat<node>(type)
+		&& !pack_widening_holds_folds<node>(type);
+}
+
+// One table and decision order for the equations of one algebra. If the
+// table fills, neither projection nor comparison can use the result.
+struct equation_diagram {
+	using id = data_bdd::id;
+	data_bdd bdd{ size_t{1} << 16, size_t{1} << 18 };
+
+	template <NodeType node, typename Letter>
+	std::optional<id> read(tref expr, size_t type,
+		subtree_unordered_map<node, id>& terms, Letter&& letter);
+};
+
+// Read a term, or the agreement of the two sides of an equation.
+// The sign of the equation belongs to its caller. Projection knows which
+// variables it may eliminate. For comparison a whole call can be a letter
+// too, so never descend into its arguments. The caller supplies the letters
+// and shares terms across all the equations read in the same order.
+template <NodeType node, typename Letter>
+std::optional<data_bdd::id> equation_diagram::read(tref expr, size_t type,
+	subtree_unordered_map<node, id>& terms, Letter&& letter)
+{
+	using tau = tree<node>;
+	auto& d = bdd;
+	bool ok = true;
+	auto get = [&](tref x) {
+		const auto it = terms.find(x);
+		if (it != terms.end()) return it->second;
+		ok = false;
+		return data_bdd::F;
+	};
+	auto enter = [&](tref n) {
+		if (!ok || d.full) return false;
+		const auto& t = tau::get(n);
+		if (t.is(tau::bf) || t.is(tau::wff)) return !terms.contains(n);
+		return !t.is(tau::bf_ref) && !t.is(tau::variable) && !t.is_ba_constant();
+	};
+	auto up = [&](tref n) {
+		const auto& t = tau::get(n);
+		if (!ok || d.full || (!t.is(tau::bf) && !t.is(tau::wff))) return;
+		if (!t.has_child() || (t.is(tau::bf) && t.get_ba_type() != type)) {
+			ok = false;
+			return;
+		}
+		const auto& op = t[0];
+		id r;
+		switch (op.get_type()) {
+		case tau::bf_t: r = data_bdd::T; break;
+		case tau::bf_f: r = data_bdd::F; break;
+		case tau::bf_parenthesis: case tau::wff_parenthesis:
+			r = get(op.first()); break;
+		case tau::bf_neg: r = d.neg(get(op.first())); break;
+		case tau::bf_eq: case tau::bf_neq:
+			r = d.iff(get(op.first()), get(op.second())); break;
+		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
+			r = get(op.first());
+			for (size_t i = 1; i < op.children_size(); ++i) {
+				const auto a = get(op.child(i));
+				r = op.is(tau::bf_or) ? d.disj(r, a)
+					: op.is(tau::bf_xor) ? d.exor(r, a) : d.conj(r, a);
+			}
+			break;
+		default:
+			if (auto a = letter(n)) r = *a;
+			else { ok = false; return; }
+		}
+		if (ok && !d.full) terms.emplace(n, r);
+	};
+	pre_order<node>(expr).visit_unique(all, enter, up);
+	if (!ok || d.full) return std::nullopt;
+	if (auto it = terms.find(expr); it != terms.end()) return it->second;
+	return std::nullopt;
+}
+
+// A pooled constant is closed. A parsed source or a capture may still
+// hide a variable. Let cofactor reduction report a quoted definition
+// that fails to expand before deriving consequences from it.
+template <NodeType node>
+bool closed_bdd_constant(const tree<node>& c) {
+	if (!c.is_ba_constant() || c.has_child()) return false;
+	return !is_tau_type<node>(c.get_ba_type())
+		|| std::visit([](const auto& a) {
+			if constexpr (is_tau_ba_v<std::decay_t<decltype(a)>>)
+				return a.nso_rr.rec_relations.empty();
+			return true;
+		}, *c.get_ba_constant_shared());
+}
+
+// For equality alone the values of all the distinct names and whole
+// applications can be independent inputs. Their ranks are local to this
+// table. Only the original equations ever go back into the formula.
+template <NodeType node>
+struct equation_index {
+	using tau = tree<node>;
+	using tbdd = tau_term_bdd<node>;
+	using ref = typename tbdd::ref;
+	using id = data_bdd::id;
+
+	equation_diagram diagram;
+	subtree_unordered_map<node, id> rank, terms;
+	std::unordered_map<ref, id> stored;
+	std::unordered_map<id, tref> first;
+
+	std::optional<id> read(tref n, size_t type) {
+		auto letter = [&](tref term) -> std::optional<id> {
+			using handle = tau_term_bdd_handle<node>;
+			if (handle::is_bdd_backed(term))
+				return read_stored(handle::convert_to_handle(term).get(), type);
+			const auto& t = tau::get(term);
+			if (!t.child_is(tau::variable) && !t.child_is(tau::bf_ref)
+				&& !closed_bdd_constant<node>(t[0])) return {};
+			const auto it = rank.try_emplace(t.first(),
+				static_cast<id>(rank.size())).first;
+			return diagram.bdd.var(it->second);
+		};
+		return diagram.read<node>(n, type, terms, letter);
+	}
+
+	// A stored term branches on variables but can hold an entire Boolean
+	// combination of calls in one leaf. Read that leaf by the same rule as
+	// plain syntax, and transfer each decision once, without spelling paths.
+	std::optional<id> read_stored(ref x, size_t type) {
+		if (x == tbdd::T) return data_bdd::T;
+		if (x == tbdd::F) return data_bdd::F;
+		if (auto it = stored.find(x); it != stored.end()) return it->second;
+		auto r = read(tbdd::get_var_term(x), type);
+		if (!r) return {};
+		if (!tbdd::leaf(x)) {
+			const auto hi = read_stored(tbdd::child(x, true), type);
+			if (!hi) return {};
+			const auto lo = read_stored(tbdd::child(x, false), type);
+			if (!lo) return {};
+			*r = diagram.bdd.ite(*r, *hi, *lo);
+			if (diagram.bdd.full) return {};
+		}
+		stored.emplace(x, *r);
+		return r;
+	}
+};
 
 /// Cap on the BDD nodes `bf_var_dependence` builds before it answers
 /// `unknown`, which leaves the variable to the slower simplifications;
@@ -124,24 +271,7 @@ bf_dependence bf_var_dependence(tref term, tref var, size_t& one_paths) {
 		const tau& t = tau::get(n);
 		size_t r = 0;
 		if (!t.is(tau::bf) || !t.has_child()) return failed = true, 0;
-		// A variable, or a closed constant: an atom (see above). Only a
-		// pooled constant is closed: its node is a leaf holding the pool
-		// index. A ba_constant with a child is the parsed `{ $X }` of a
-		// rule, whose capture is an unknown (it may be var itself), or
-		// a source not yet read: refused.
-		if (t.child_is(tau::variable)
-			|| (t[0].is_ba_constant() && !t[0].has_child()))
-		{
-			// A quoted definition may fail to expand. Let cofactor
-			// reduction report that error before the equality pass
-			// forms consequences from the unexpanded constant.
-			if (t[0].is_ba_constant() && is_tau_type<node>(t[0].get_ba_type())
-				&& std::visit([](const auto& c) {
-					if constexpr (is_tau_ba_v<std::decay_t<decltype(c)>>)
-						return !c.nso_rr.rec_relations.empty();
-					return false;
-				}, *t[0].get_ba_constant_shared()))
-				return failed = true, 0;
+		if (t.child_is(tau::variable) || closed_bdd_constant<node>(t[0])) {
 			auto [it, added] = atoms.emplace(n, atoms.size());
 			r = mk(it->second, 0, 1);
 		} else if (t.child_is(tau::bf_t)) r = 1;

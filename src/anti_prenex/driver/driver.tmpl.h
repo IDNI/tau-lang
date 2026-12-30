@@ -21,6 +21,7 @@
 #define __IDNI__TAU__ANTI_PRENEX__DRIVER__DRIVER_TMPL_H__
 #include "driver.h"
 #include "backends/bdds/data_bdd.h"
+#include "normal_forms.h"
 #include "union_find.h"
 
 #include <algorithm>
@@ -140,9 +141,7 @@ namespace driver_detail {
 /// §7 SQUEEZE and DISCHARGE on a closed prefix of Boolean equations.
 /// A root is the complement of the difference of the sides. The equation
 /// holds iff its root is 1. No diagram or decision order escapes this call.
-struct equation_projection {
-	using id = data_bdd::id;
-	data_bdd bdd{ size_t{1} << 16, size_t{1} << 18 };
+struct equation_projection : equation_diagram {
 	std::vector<bool> existential;
 	std::vector<id> roots;
 	/// What stands beside a sum: the product of the roots that are 1
@@ -348,63 +347,27 @@ struct equation_reader {
 	/// Only the Boolean operations, 0, 1 and the actual bound variables.
 	/// An unread leaf could depend on a variable being projected (§1).
 	bool read(tref eq) {
-		auto& d = p.bdd;
-		bool ok = true;
-		auto get = [&](tref x) {
-			const auto it = terms.find(x);
-			if (it != terms.end()) return it->second;
-			ok = false;
-			return data_bdd::F;
-		};
-		auto enter = [&](tref n) { return ok && !d.full && !terms.contains(n); };
-		auto up = [&](tref n) {
+		auto letter = [this](tref n) -> std::optional<id> {
 			const auto& t = tau::get(n);
-			if (!ok || d.full || (!t.is(tau::bf) && !t.is(tau::wff))) return;
-			if (!t.has_child() || (t.is(tau::bf) && t.get_ba_type() != type)) {
-				ok = false;
-				return;
-			}
-			const auto& op = t[0];
-			data_bdd::id r;
-			switch (op.get_type()) {
-			case tau::bf_t: r = data_bdd::T; break;
-			case tau::bf_f: r = data_bdd::F; break;
-			case tau::variable: {
+			if (t.child_is(tau::variable)) {
 				const auto it = rank.find(t.first());
-				if (it == rank.end()) { ok = false; return; }
-				r = d.var(it->second);
-				break;
+				if (it == rank.end()) return {};
+				return p.bdd.var(it->second);
 			}
-			case tau::ba_constant: {
-				if (!constants) { ok = false; return; }
-				const auto [it, fresh] = rank.emplace(t.first(),
-					static_cast<id>(rank.size()));
-				r = d.var(it->second);
-				if (!fresh) break;
+			if (!t.child_is(tau::ba_constant) || !constants) return {};
+			const auto [it, fresh] = rank.emplace(t.first(),
+				static_cast<id>(rank.size()));
+			const id r = p.bdd.var(it->second);
+			if (fresh) {
 				p.existential.push_back(false);
 				constants->emplace_back(tau::trim_right_sibling(n), r);
-				break;
 			}
-			case tau::bf_parenthesis: case tau::wff_parenthesis:
-				r = get(op.first()); break;
-			case tau::bf_neg: r = d.neg(get(op.first())); break;
-			case tau::bf_eq: case tau::bf_neq: r = d.iff(get(op.first()), get(op.second())); break;
-			case tau::bf_and: case tau::bf_or: case tau::bf_xor:
-				r = get(op.first());
-				for (size_t i = 1; i < op.children_size(); ++i) {
-					const auto a = get(op.child(i));
-					r = op.is(tau::bf_or) ? d.disj(r, a)
-						: op.is(tau::bf_xor) ? d.exor(r, a) : d.conj(r, a);
-				}
-				break;
-			default: ok = false; return;
-			}
-			terms.emplace(n, r);
+			return r;
 		};
-		pre_order<node>(eq).visit_unique(all, enter, up);
-		if (!ok || d.full) return false;
-		p.roots.push_back(get(eq));
-		return ok;
+		auto root = p.read<node>(eq, type, terms, letter);
+		if (!root) return false;
+		p.roots.push_back(*root);
+		return true;
 	}
 };
 

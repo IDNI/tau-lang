@@ -15,7 +15,12 @@
 
 #include "test_init.h"
 #include "test_tau_helpers.h"
+#include "anti_prenex/foundations/terms.h"
 #include "anti_prenex/normalisers/nnf.h"
+
+#include <algorithm>
+#include <array>
+#include <string>
 
 using namespace idni::tau_lang;
 namespace ap = idni::tau_lang::anti_prenexing;
@@ -648,6 +653,98 @@ TEST_CASE("N25: an equation and the same with its sides exchanged are one litera
 			tau::build_wff_always(conj(eq("x", "y"), atom("z"))), false))));
 	CHECK(tau::get(nnf(one(disj(neg(conj(eq("x", "y"), eq("z", "w"))),
 		conj(eq("w", "z"), eq("y", "x")))))).equals_T());
+}
+
+TEST_CASE("N26: equal Boolean functions keep the first equation, other pairings stay put") {
+	// Each bit is one of the sixteen valuations, independent of Tau.
+	constexpr unsigned rows[] = { 0xaaaa, 0xcccc, 0xf0f0, 0xff00 };
+	const auto type = tau_type_id<node_t>();
+	const tref zero = _0<node_t>(type), unit = _1<node_t>(type);
+	trefs calls;
+	for (tref x : { zero, unit }) for (tref y : { zero, unit })
+		calls.push_back(build_bf_ref<node_t>(build_ref<node_t>("f", { x, y }), type));
+	const trefs names{ bvar("x"), bvar("y"), bvar("z"), bvar("w") };
+	for (const auto& letters : { names, calls }) {
+		const tref a = tau::build_bf_eq_0(tau::build_bf_or(
+			tau::build_bf_and(letters[0], letters[1]),
+			tau::build_bf_and(letters[2], letters[3])));
+		std::array<size_t, 4> order{ 0, 1, 2, 3 };
+		do {
+			const auto [i, j, k, l] = order;
+			const tref b = tau::build_bf_eq_0(tau::build_bf_or(
+				tau::build_bf_and(letters[i], letters[j]),
+				tau::build_bf_and(letters[k], letters[l])));
+			const bool equal = ((rows[i] & rows[j]) | (rows[k] & rows[l]))
+				== ((rows[0] & rows[1]) | (rows[2] & rows[3]));
+			for (bool reverse : { false, true }) {
+				const tref first = reverse ? b : a, next = reverse ? a : b;
+				const tref in = conj(first, disj(atom("u"), next));
+				const tref out = ap::one_order_of_sides<node_t>(in);
+				if (equal) CHECK(same(out, conj(first, disj(atom("u"), first))));
+				else CHECK(out == in);
+			}
+		} while (std::next_permutation(order.begin(), order.end()));
+	}
+}
+
+TEST_CASE("N27: agreement and zero difference share an atom before and after preparation") {
+	const tref x = bvar("x"), y = bvar("y"), z = bvar("z");
+	const tref left = tau::build_bf_and(x, tau::build_bf_or(y, z));
+	const tref right = tau::build_bf_or(tau::build_bf_and(x, y), tau::build_bf_and(x, z));
+	const tref a = tau::build_bf_eq(left, bvar("w"));
+	const tref b = tau::build_bf_eq_0(tau::build_bf_xor(bvar("w"), right));
+	// Both a and its mirror must reach b, the first of the three.
+	{
+		use_hooks_guard<node_t> raw(false);
+		const tref mirror = tau::build_bf_eq(bvar("w"), left);
+		CHECK(same(ap::one_order_of_sides<node_t>(conj(b, disj(a, mirror))),
+			conj(b, disj(b, b))));
+	}
+	for (bool prepared : { false, true }) {
+		const tref p = prepared ? ap::prepare_terms<node_t>(a) : a;
+		const tref q = prepared ? ap::prepare_terms<node_t>(b) : b;
+		if (prepared) REQUIRE(holds(q, tau::BDD_ID));
+		CHECK(tau::get(nnf(ap::one_order_of_sides<node_t>(
+			disj(p, neg(q))))).equals_T());
+		CHECK(tau::get(nnf(ap::one_order_of_sides<node_t>(
+			conj(p, neg(q))))).equals_F());
+		// The binder and the temporal operator both survive this pass.
+		const tref in = conj(p, tau::build_wff_ex(fvar("u"),
+			tau::build_wff_always(conj(q, atom("u"))), false));
+		const tref want = conj(p, tau::build_wff_ex(fvar("u"),
+			tau::build_wff_always(conj(p, atom("u"))), false));
+		CHECK(same(ap::one_order_of_sides<node_t>(in), want));
+	}
+}
+
+TEST_CASE("N28: a sum of calls in a stored leaf is read like the plain term") {
+	const auto type = tau_type_id<node_t>();
+	const tref f = build_bf_ref<node_t>(build_ref<node_t>("f", { _0<node_t>(type) }), type);
+	const tref g = build_bf_ref<node_t>(build_ref<node_t>("f", { _1<node_t>(type) }), type);
+	const tref x = bvar("x");
+	// At x = 0 both sides vanish, and at x = 1 both give f(0) | f(1).
+	const tref p = ap::prepare_terms<node_t>(tau::build_bf_eq_0(
+		tau::build_bf_and(x, tau::build_bf_or(f, g))));
+	REQUIRE(holds(p, tau::BDD_ID));
+	const tref q = tau::build_bf_eq_0(tau::build_bf_or(
+		tau::build_bf_and(x, f), tau::build_bf_and(x, g)));
+	CHECK(same(ap::one_order_of_sides<node_t>(conj(p, disj(q, atom("u")))),
+		conj(p, disj(p, atom("u")))));
+}
+
+TEST_CASE("N29: parity in either order has one atom even with exponentially many paths") {
+	// The same 32 inputs give the same parity. A DNF would have 2^31 products.
+	use_hooks_guard<node_t> raw(false);
+	trefs inputs;
+	for (size_t i = 0; i < 32; ++i)
+		inputs.push_back(bvar(("x" + std::to_string(i)).c_str()));
+	tref l = inputs.front(), r = inputs.back();
+	for (size_t i = 1; i < inputs.size(); ++i) {
+		l = tau::build_bf_xor(l, inputs[i]);
+		r = tau::build_bf_xor(r, inputs[inputs.size() - 1 - i]);
+	}
+	const tref p = tau::build_bf_eq_0(l), q = tau::build_bf_eq_0(r);
+	CHECK(same(ap::one_order_of_sides<node_t>(conj(p, q)), conj(p, p)));
 }
 
 }

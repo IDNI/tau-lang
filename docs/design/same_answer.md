@@ -38,6 +38,25 @@ algebra gives its constants a `hash_constant` over their content (`ba_descriptor
 **A hash that can give an order is `tau_string_hash`**, since `std::hash<std::string>`
 differs between standard libraries. `tests/unit/test_hash_order.cpp` pins the values.
 
+**Equivalent equations keep the first spelling.** Before forming clauses and again
+after elimination, `one_order_of_sides` groups equations by their free names, including
+stream offsets. Where there are none it uses the calls. This keeps a replacement
+from moving a name out of its scope. A group of one needs no comparison.
+
+Within a group the walk keeps encounter order. For one Boolean algebra it reads
+`l = r` as the diagram of `(l ^ r)'`, which must be 1 for the equation to hold.
+An inequation already carries its negation outside the equation. Each distinct
+variable, closed constant or complete call gets one input in that table. The
+same root proves agreement for every assignment, including those in which
+some inputs depend on others. Stored diagrams contribute their decisions and
+the terms in their leaves directly. Neither paths nor a DNF enter the answer.
+
+The table gives only the first equation at each root. Its numbers never give a
+printing order. For an unsupported operation or a full table, exchanged sides
+still match by their trees in every type. With no matches the original tree
+comes back unchanged. Cases N25 through N29 in `tests/unit/test_anti_prenex_nnf.cpp`
+cover this choice.
+
 **Names are counted from the formula.** A pass that needs new variables opens a
 `fresh_name_scope` over the formulas it works on and takes `_X<n>` from it, n counting from
 the first number none of them uses. The bits of the blasting are numbered by their place in
