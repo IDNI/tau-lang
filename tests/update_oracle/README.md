@@ -55,7 +55,9 @@ to neither set of programs with a fixed first reply.
 
 * For an offer, intersect its program sets over the pasts. In the first
   pair, 15 classes work for each past separately and none works for both.
-  The bit `o3` reports `u[t] = 0` at the offer. The next two `o1` values
+  The bit `o3` reports `u[t] = 0` at the offer. That is a comparison, so
+  each past is asked by itself, and one that leaves a program makes it 0.
+  The next two `o1` values
   check whether the rule changed, including the return of the old rule
   after a demand on step zero alone. In these draws any dependence on a
   discarded or absent sample also leaves no common program.

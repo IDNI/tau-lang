@@ -799,8 +799,8 @@ update_outside_two_specifications_that_ask_for_one_past_is_not_empty
 	> F
 
 # The run has to have played o5 with o4 at 1 as the update sees i2 at its step 1, and never
-# otherwise. No run has done so for both values of i2. The question lets the program choose
-# the run when it sees that input, so the value counts as not empty.
+# otherwise. No run has done so for both values of i2, and what it has done was settled
+# before the program sees that input.
 update_whose_past_waits_for_an_input_of_its_own_is_empty
 	right o1 1 1
 	> i1:tau := in console
@@ -1614,3 +1614,11 @@ two_missing_truths_can_coexist_beside_one_unread_input
 	> run 1 steps G (u[t] = i1[t] && ((u[t] <= i3[t]) <-> o3[t]:bv[1] = 1))
 	> O ([run = 0] && i2[t]:bv[1] = 0 && o9[t]:bv[1] = 0) && O ([run = 0] && i2[t]:bv[1] = 0 && o9[t]:bv[1] = 1)
 	> G (o6[t]:bv[1] = 0)
+
+# Where i2 was 1 nothing lies outside the second set, and where it was 0 the first one has no
+# program. The bit is one in both, also beside a past operator that looks back before step 0.
+two_sets_share_an_unread_bit_beside_a_past_before_the_run
+	right o3 1
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> { i2[-1]:bv[1] = 1 && O (o9[t-1]:bv[1] = 1) }:tau & { i2[-1]:bv[1] = 1 || G (o4[t]:bv[1] = i5[t]:bv[1]) }:tau'

@@ -9357,10 +9357,10 @@ u_is_one_and_inclusion_is_false_at_the_played_input
 	> i1[-1]:bv[1] = 1
 	> i1[-1]:bv[1] = 1
 
-# At the second offer step 0 is outside the single retained step.
-# The required value cannot be read, even though it was 1.
-u_is_zero_when_the_run_dropped_the_required_fixed_step
-	right o3 1 1 1
+# At the second offer step 0 is outside the single retained step. Where o1 was 1 there, the
+# offer has a program, so it is not 0. Nobody knows the value any more, so there is no update.
+u_is_not_0_when_the_run_dropped_the_required_fixed_step
+	right o3 1 0 1
 	right o2 1 1 1
 	input i1 1 0 0
 	> set revision-history-steps 1
@@ -10464,7 +10464,8 @@ two_unread_bits_in_once_share_the_remaining_dates
 	> F
 
 # One side of the union always fits, and the set it is met with needs a one that i2 may not have
-# had. Where it had, there is a program. For both values there is none, whatever is known of the union.
+# had. Where it had, there is a program. No one program fits both values, whatever is known of
+# the union.
 a_set_without_a_program_settles_the_meet_with_a_union_over_a_word
 	right o1 0 0
 	right o3 0 1
@@ -10475,7 +10476,7 @@ a_set_without_a_program_settles_the_meet_with_a_union_over_a_word
 
 # o5 is i5, so its value at the step is 1, and with o9 = 1 at a step before the second set has
 # a program: u is not 0. No step says so, and the update is refused. That i2 was not read is
-# no reason to ask the second set for i5 = 0.
+# no reason to ask the second set for i5 = 0. The first set asks for an input, so it has none.
 an_input_that_was_read_keeps_its_value_beside_one_that_was_not
 	right o1 0 0
 	right o3 0 1
@@ -10483,7 +10484,7 @@ an_input_that_was_read_keeps_its_value_beside_one_that_was_not
 	> i0:tau := in console
 	> i5:bv[1] := in file("i5")
 	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && o5[t]:bv[1] = i5[t]:bv[1] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
-	> { i2[-1]:bv[1] = 1 && G (o1[t]:bv[1] = 1) }:tau | { O (o9[t]:bv[1] = 1) && i5[-1]:bv[1] = 1 && G (o1[t]:bv[1] = 1) }:tau
+	> { i2[-1]:bv[1] = 1 && G (i7[t]:bv[1] = 1) }:tau | { O (o9[t]:bv[1] = 1) && i5[-1]:bv[1] = 1 && G (o1[t]:bv[1] = 1) }:tau
 	> F
 
 # Both sides compare the output with a word nobody read, so no test of the word tells them

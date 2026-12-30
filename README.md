@@ -7853,8 +7853,8 @@ or a union. A question at the prompt has no such steps, and compares its constan
 Where an update asks for a value that no step has, as `O (o2[t] = 1)` does when the run never had an `o2`, a
 comparison holds only if it holds whatever that value was: two updates that differ after some past are not equal
 then, and `!=` holds exactly where `=` does not. So `u[t] = 0` is false as soon as one value of an input that no
-step read leaves a program, and the update is still refused where no program fits every value. This too is a choice
-of this implementation.
+step read, or of a step no longer kept, leaves a program, and the update is still refused where no program fits
+every value. This too is a choice of this implementation.
 
 The steps played matter for past operators, the clock `run`, lookbacks and goals such as `F (o1[t] != o1[t-1])`
 that the first step can meet using the previous step. For example, `{ G (i2[t]:bv[1] = 1) }:tau` is 0 because the
