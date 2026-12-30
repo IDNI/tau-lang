@@ -342,8 +342,9 @@ stream. The two options do not combine, and `overflow off` is the one to extend.
 
 - `overflow on` is still the default. The plan is `overflow off`, and
   `overflow_on_by_default` marks the one place to change.
-- A function cannot do arithmetic under `overflow off`: its one type would have to hold
-  the result and the arguments. A predicate can.
+- Under `overflow off` an indexed function still requires a fixed width across
+  its steps. Division and remainder in a function still need a predicate
+  to carry the condition on the divisor.
 - The product, quotient or square root of two unknown floats is a circuit with a
   multiplier. In the data game that is out of reach from about 16 bits on, so a goal over
   `f32` streams that needs one may take very long.

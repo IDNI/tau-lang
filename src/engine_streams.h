@@ -55,8 +55,9 @@
  * declares a stream; the parse adds their declaration and their reading
  * in the body of a constant, and leaves a reading in a specification to
  * those checks, which report it beside the other errors of the
- * specification. The other reserved prefixes (`o__ltl_s`, `w_`, ...)
- * are checked there only.
+ * specification. The body of a value has no such command of its own.
+ * Check every reserved prefix there, before a simplification can erase
+ * the read. The names printed in values are outside these prefixes.
  */
 
 #ifndef __IDNI__TAU__ENGINE_STREAMS_H__
@@ -69,6 +70,9 @@
 #include "scoped_value.h"
 
 namespace idni::tau_lang {
+
+inline constexpr char reserved_stream_message[] =
+	"Stream name uses a reserved internal prefix";
 
 /// The message of the refusal of a hidden stream Tau keeps for itself; its
 /// first words are those of the refusal of the other reserved prefixes.
@@ -117,7 +121,7 @@ inline bool is_universe_input_name(std::string_view name) {
 /// `w_<...>` of a compiled program set, the bits of a step counter, the
 /// `_e` and `_f` streams, and the marks `o__zero_<n>` of a read before
 /// step 0 (zero_open_mark). A specification may not use one.
-inline bool is_reserved_stream_name(const std::string& name) {
+inline bool is_reserved_stream_name(std::string_view name) {
 	return (name.size() > 8 && name.starts_with("o__ltl_s"))
 		|| (name.size() > 8 && name.starts_with("o__zero_"))
 		|| (name.size() > 9 && name.starts_with("o__ltl_ms"))
@@ -175,7 +179,8 @@ struct tau_constant_body_scope {
  * refused where it is declared or read in the body of a constant of type
  * tau; read in a specification, it is refused by the checks of the
  * commands that read one (the file comment). The data game's and the
- * finite traces' hidden streams are refused wherever they are named.
+ * finite traces' hidden streams are refused wherever they are named. In
+ * a value the parse also makes the checks a command makes on a specification.
  * @param name The stream's name as written.
  * @param declared Whether the text declares the stream (`:= in`/`:= out`).
  */
@@ -183,8 +188,9 @@ inline bool refuses_engine_stream_name(std::string_view name,
 	bool declared)
 {
 	if (engine_stream_names_depth > 0) return false;
+	if (tau_constant_body_depth && is_reserved_stream_name(name)) return true;
 	if (is_program_set_stream_name(name))
-		return declared || tau_constant_body_depth > 0;
+		return declared;
 	return is_engine_hidden_stream_name(name);
 }
 

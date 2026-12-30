@@ -185,6 +185,8 @@ private:
 	/// own declarations when @p own, else as declared apart.
 	result<bool> flatten_added(tref& main, trefs& defs,
 		const htrefs& declared, bool own) const;
+	/// @brief The same heads for marking the text and typing its calls.
+	const htrefs* definition_heads() const;
 	/// @brief Build tree-get options from current parser state.
 	typename tau::get_options get_options() const;
 	/// @brief Record @p error_msg as the pending end-of-input message and
@@ -223,6 +225,8 @@ private:
 	size_t last_stop_ = 0;
 	std::vector<std::string> errors_{};
 	htrefs defs_{};
+	// A value can call heads from the texts around it before expansion.
+	htrefs enclosing_heads_{};
 	size_t session_relations_ = 0;
 	std::map<rr_sig, size_t> called_{}; // the heads that add_called() added
 	htref main_{};

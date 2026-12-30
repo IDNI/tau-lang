@@ -1671,7 +1671,8 @@ private:
 		if (stream_node.child_is(var_name)) {
 			const auto& name = stream_node[0].get_string();
 			if (!name.empty() && refuses_engine_stream_name(name, declaration)) {
-				r.error(code::invalid_argument, std::string(engine_stream_name_refused),
+				r.error(code::invalid_argument, is_engine_hidden_stream_name(name)
+					? std::string(engine_stream_name_refused) : reserved_stream_message,
 					{{label::name, name}});
 				return;
 			}
@@ -1910,6 +1911,11 @@ result<tref> tree<node>::get(const tau_parser::tree& ptr, get_options& options) 
 		fm = parse_tree_reader<node>(options, r, calls).read(ptr);
 		if (r.has_error()) return r;
 		if (!fm) return r.with_value(nullptr);
+		const auto* inherited = options.session_type_defs
+			? options.session_type_defs : value_type_defs<node>;
+		const auto local = options.infer_ba_types && holds_unread_tau_constant<node>(fm)
+			? types_for_values<node>(fm, inherited) : htrefs{};
+		const scoped_value types{ value_type_defs<node>, local.empty() ? inherited : &local };
 		const bool storing = ptr.is(cli) && ptr.children_size() == 1
 			&& ptr.first_tree().children_size() == 1
 			&& ptr.first_tree().first_tree().is(history_store_cmd);
@@ -2063,7 +2069,11 @@ result<tref> tree<node>::get(const std::string& source, get_options& options) {
 	// type_def declares can be used later in this same parse.
 	tau_dynamic_context fallback_names;
 	auto parse = options.parse;
-	if (!parse.dynamic_ctx) parse.dynamic_ctx = &fallback_names;
+	if (!parse.dynamic_ctx) {
+		if (options.session_type_defs && value_type_names)
+			fallback_names.values = value_type_names->values;
+		parse.dynamic_ctx = &fallback_names;
+	}
 	const std::string marked = with_names_marked<node>(source,
 		options.context, options.definition_heads, {}, options.session_type_defs,
 		parse.start == tau_parser::cli);
@@ -2072,6 +2082,9 @@ result<tref> tree<node>::get(const std::string& source, get_options& options) {
 	answer_stopped_reading(text);
 	auto with_source = options;
 	with_source.source = &source;
+	// Casts inside a quotation see the names registered by this parse.
+	const scoped_value names{ value_type_names,
+		parse.dynamic_ctx->values.empty() ? value_type_names : parse.dynamic_ctx };
 	return tree<node>::get(result, with_source);
 }
 

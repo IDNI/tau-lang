@@ -296,7 +296,7 @@ repl_evaluator<BAs...>::entry_of(const tt& command, tref result)
 	return { { tau::geth(value), typed, source ? tau::geth(source) : typed, operations },
 		{}, specification,
 		held == arithmetic_modes{} ? std::optional(modes_in_force()) : std::nullopt,
-		opt.charvar, std::move(input.calls) };
+		opt.charvar, std::move(input.calls), type_defs };
 }
 
 /** @internal @copydoc repl_evaluator::answer_of @endinternal */
@@ -2521,7 +2521,7 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 		| tau::rec_relation | tt::ref : nullptr;
 	typed_definition stored{ tau::geth(def), tau::geth(typed ? typed : def),
 		current_->text, {}, opt.charvar, ltl_finite_routing(),
-		std::move(current_->calls), current_->streams };
+		std::move(current_->calls), current_->streams, type_defs };
 	// Match the registry's untyped heads. Keeping both p(x:bv[8]) and
 	// p(x:bv[16]) would give every later spec cases of conflicting types.
 	auto place = rr_def_places.put(untyped_definition_head<node>(t.first()));
@@ -2559,6 +2559,7 @@ result<tref> repl_evaluator<BAs...>::read_definition(size_t i,
 	const htrefs& heads, tref& before_shift) const
 {
 	const auto& stored = rr_defs[i];
+	const scoped_value types{ value_type_defs<node>, &stored.type_defs };
 	overflow_mode_scope keep_overflow(stored.arithmetic.overflow_off);
 	rounding_mode_scope keep_rounding(stored.arithmetic.rounding);
 	charvar_scope<node> keep_charvar(stored.charvar);
@@ -2566,7 +2567,7 @@ result<tref> repl_evaluator<BAs...>::read_definition(size_t i,
 	const scoped_value own_source{ names_before::on_source, nullptr };
 	auto options = get_options<node>(tau::rec_relation, true);
 	options.definition_heads = &heads;
-	options.session_type_defs = &type_defs;
+	options.session_type_defs = &stored.type_defs;
 	options.reget_with_hooks = false;
 	options.defer_past_forward_shift = true;
 	options.before_shift = &before_shift;
@@ -2653,7 +2654,7 @@ void repl_evaluator<BAs...>::declaration_cmd(const tt& n) {
 		const auto name = tau::get(def)[0].to_str();
 		if (is_reserved_stream_name(name))
 			return print_error(code::invalid_argument,
-				"Stream name uses a reserved internal prefix", {{label::name, name}});
+				reserved_stream_message, {{label::name, name}});
 	}
 	// The latest declaration moves to the back, both in the listing
 	// and when the declarations are given to the next specification.
@@ -2865,7 +2866,7 @@ requires BAsPack<BAs...>
 std::string repl_evaluator<BAs...>::names_marked(const std::string& text) const {
 	auto& defs = definitions<node>::instance();
 	return with_names_marked<node>(text, defs.get_io_context(),
-		defs.get_definition_heads(), line_names_, &type_defs, true);
+		defs.get_definition_heads(), line_names_, value_type_defs<node>, true);
 }
 
 template <typename... BAs>
@@ -2962,16 +2963,24 @@ requires BAsPack<BAs...>
 std::string repl_evaluator<BAs...>::entry_text(history_view view) const
 {
 	const auto& [source, trees] = view;
-	const auto modes = source.modes.value_or(modes_in_force()).arithmetic;
-	const overflow_mode_scope overflow(modes.overflow_off);
-	const rounding_mode_scope rounding(modes.rounding);
+	const auto modes = source.modes.value_or(modes_in_force());
+	const overflow_mode_scope overflow(modes.arithmetic.overflow_off);
+	const rounding_mode_scope rounding(modes.arithmetic.rounding);
 	print_all_types_scope all_types;
 	// plain text, whatever the console shows: the escape codes of colours
 	// and highlighting would be read as part of the command
 	const scoped_value highlighting{ pretty_printer_highlighting, false };
 	const scoped_value indenting{ pretty_printer_indenting, false };
-	const tref text = trees.to_read ? trees.to_read->get()
+	tref text = trees.to_read ? trees.to_read->get()
 		: written_trace_guards<node>(trees.value->get(), source.texts);
+	// A formula pasted into another value is read with that value's
+	// declarations. Print its concrete types if the names have changed.
+	if (!source.type_defs.empty() && value_type_defs<node>
+		&& source.type_defs != *value_type_defs<node>) {
+		// Even after a change of trace semantics a guard belongs to
+		// the original finite reading. Its source carries its types.
+		text = without_texts_of_constants<node>(text, modes.finite);
+	}
 	return text_in_place<node>(text, true);
 }
 
@@ -3022,6 +3031,7 @@ bool repl_evaluator<BAs...>::read_entry_now(size_t pos) {
 		return true;
 	}
 	const charvar_scope<node> names_as_typed(view.source.charvar);
+	const scoped_value types{ value_type_defs<node>, &view.source.type_defs };
 	// in parentheses no word of it is a command
 	const auto text = entry_text(view);
 	const std::string line = tau::get(trees->value).is(tau::ref) ? text
@@ -3242,7 +3252,7 @@ tref repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 		// a stream definition declares its stream when its command runs
 		// (eval_cmd, declaration_cmd), not when the line is read
 		.defer_declarations = true,
-		.session_type_defs = &type_defs,
+		.session_type_defs = value_type_defs<node>,
 		.as_written = &as_written,
 		.warn_implicit_always = true,
 		.check_spec_time = check_spec_time<node>,
@@ -3849,6 +3859,8 @@ result<int> repl_evaluator<BAs...>::eval_line(const std::string& src, bool given
 	// Independent API calls must regain the process modes after this line.
 	overflow_mode_scope session_mode(opt.overflow_off);
 	rounding_mode_scope session_rounding(opt.rounding);
+	const scoped_value types{ value_type_defs<node>, &type_defs };
+	const scoped_value dynamic{ value_type_names, &names };
 	clear_left_after_limit<node>();
 	incomplete_.clear();
 	auto finish_line = [&](int status, bool prompt = true) {

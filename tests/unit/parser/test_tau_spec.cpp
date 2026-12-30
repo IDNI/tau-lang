@@ -224,6 +224,23 @@ TEST_SUITE("specification multiline parsing") {
 	}
 
 TEST_SUITE("TauSpecAdd") {
+#if defined(TAU_PACK_HAS_BA_TAU) && defined(TAU_PACK_HAS_BA_SBF)
+	TEST_CASE("a quotation inherits types from an earlier part of the specification") {
+		// The type declaration is erased when the outer specification
+		// is flattened. Both inner fields still have type sbf.
+		auto& defs = definitions<node_t>::instance();
+		defs.clear();
+		CHECK( get_spec_multiline<node_t>({ "type Pair = {a:sbf, b:sbf}.",
+			"{ { G o863502[t]:Pair = 1 }:tau != 0 }:tau != 0." }) != nullptr );
+		defs.clear();
+	}
+
+	TEST_CASE("a quotation cannot name a zero marker even in a tautology") {
+		CHECK( get_spec_multiline<node_t>({
+			"{ always o__zero_k[t]:sbf = o__zero_k[t] }:tau != 0." }) == nullptr );
+	}
+#endif
+
 	TEST_CASE("a spec added as a tree expands its nested types") {
 		const std::string source = "type Pair = {a:sbf, b:sbf}. x:Pair = y:Pair.";
 		tau_spec<node_t> from_text;
@@ -409,8 +426,23 @@ TEST_SUITE("TauSpecAddAndEof") {
 
 TEST_SUITE("TauSpecRedefinition") {
 #ifdef TAU_PACK_HAS_BA_BV
+	TEST_CASE("a product in a function keeps four-bit arguments and an eight-bit result") {
+		// README, Typed widths. W(a * a) = W(a) + W(a).
+		tref fm = get_spec_multiline<node_t>({ "overflow off.",
+			"g(a:bv[4]) := a * a.", "g({15}:bv[4]) = {225}:bv[8]." });
+		REQUIRE( fm != nullptr );
+		tref rel = tt(fm) | tau::definitions | tau::rec_relation | tt::ref;
+		REQUIRE( rel != nullptr );
+		const auto& rule = tau::get(rel);
+		CHECK( rule[0].get_ba_type() == bv_type_id<node_t>(8) );
+		CHECK( rule[1].get_ba_type() == bv_type_id<node_t>(8) );
+		const auto params = off_head_params<node_t>(rule.first());
+		REQUIRE( params.size() == 1 );
+		CHECK( params[0] == bv_type_id<node_t>(4) );
+	}
+
 	TEST_CASE("a replacement has its own arithmetic and the first head's priority") {
-		// The sum in the replacement is legal only under overflow on.
+		// The replacement is read in its own mode, so its result still has two bits.
 		tref fm = get_spec_multiline<node_t>({
 			"overflow off.", "f(x:bv[2]) := x.", "g(x) := T.",
 			"overflow on.", "f(y:bv[2]) := y + y.", "f(0:bv[2]) = 0." });

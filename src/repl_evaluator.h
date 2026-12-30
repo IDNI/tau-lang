@@ -726,6 +726,8 @@ private:
 		bool charvar;
 		/// The operations its lines call, including those in referenced entries.
 		definition_names calls;
+		/// The declarations with which the quotation texts were read.
+		htrefs type_defs;
 	};
 	/// A rereading borrows the original texts for this command.
 	struct history_view {
@@ -760,6 +762,7 @@ private:
 		bool charvar, finite;
 		definition_names calls;
 		std::set<std::string> streams;
+		htrefs type_defs; // for read_definition after a name has been redeclared
 
 		// Finite traces distinguish stars that the shift can erase.
 		const htref& session_def() const {

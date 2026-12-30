@@ -182,8 +182,14 @@ foo(x, y) := x.    solve x:sbf = foo(1, 0)               foo is a function of ty
                    valid all b:bv[4] foo(b, 0) = b       refused, with both calls
 ```
 
-A function has one type for all its parameters and its result. A predicate has one
-type per parameter. The rules of a recurrence share these types. A type given by
+A Boolean function shares a type between its parameters and its result. Under
+`overflow off` the width rule applies to arithmetic in a function body just
+as in a comparison. For `f(a:bv[8]) := a + a`, `term_typer` types both reads
+at eight bits and the result at nine. The wrapper of the head carries the
+result. Each argument of a call is checked at the type of its parameter,
+including on a later pass after substitution. A written result type must
+match the computed one. A predicate has one type per parameter.
+The rules of a recurrence share their types. A type given by
 any rule takes precedence over calls and defaults. `validate_rr_types_in` refuses
 a call that disagrees with it.
 
@@ -230,13 +236,26 @@ which the error names. The rule reads them first. Four things keep them right:
 - What is refused gives none: the inference of a text, a command of a session and a call of
   the library each take back what was added since they began (`definitions::types_scope`).
 
-The constants of type tau in a text call its definitions as the text does, but each constant
-is typed by itself. A definition that a text calls in its constants only, and that leaves a
+The constants of type tau in a text call its definitions as the text does.
+The reader takes the visible heads from `rules_in_force` before assigning
+defaults to arguments. For `foo(x:sbf) := x = 0` the zero in `{ foo(0) }:tau`
+therefore has type `sbf`. The bodies are expanded in the usual enclosing scope.
+A definition that a text calls in its constants only, and that leaves a
 type open or calls one that does, is held
 like one of the session, for as long as these constants are read (`definitions::text_scope`):
 the first call that has a type gives it, and a call at another type in the next constant is
 refused. This holds at each depth, for the definitions a constant states too. Two constants
 that state the same definition have two.
+
+An alias or tuple declaration must survive the flattening of the surrounding
+text long enough to flatten the values it contains. The joint stream pass
+and the value reader use the same inherited declarations. A value's own
+declarations are local to it and its children. The cache of readings also
+has this scope, since the same words can call different definitions in two
+values. A rereading of a stored definition or history entry uses the type
+declarations saved with it. At a stream prompt the declarations come from
+the current command. The reader checks reserved stream names in a value
+as written, before simplification.
 
 The streams of a command are typed before any of its constants is read
 (`command_stream_types`), since a stream has one type in all of them. For this the text of the

@@ -6,6 +6,63 @@
 # ../check_regressions.cmake says how a question is written and asked. A result that is the
 # same as the one before it has the same number.
 
+# ---- the width of a function under overflow off ----
+
+# README, Typed widths, for positive widths: `a + b` has `max(W(a), W(b)) + 1`.
+# 100 + 100 = 200, with nine bits in the result and eight in the argument.
+sum_in_a_function_has_the_width_of_the_sum
+	right T
+	> overflow off
+	> f(a:bv[8]) := a + a
+	> sat f({100}:bv[8]) = {200}:bv[9]
+
+# README, Typed widths: `a * b` has `W(a) + W(b)`. 15 squared is 225.
+product_in_a_function_has_the_width_of_the_product
+	right T
+	> overflow off
+	> g(a:bv[4]) := a * a
+	> sat g({15}:bv[4]) = {225}:bv[8]
+
+# max(4, 8) + 1 = 9 and 15 + 255 = 270. Each parameter keeps its width.
+sum_in_a_function_keeps_both_operand_widths
+	right T
+	> overflow off
+	> f(a:bv[4],b:bv[8]) := a + b
+	> sat f({15}:bv[4],{255}:bv[8]) = {270}:bv[9]
+
+# 200 + 200 = 400. The mode of the call cannot discard the high bit.
+sum_in_a_function_keeps_its_carry_after_overflow_on
+	right F
+	> overflow off
+	> f(a:bv[8]) := a + a
+	> overflow on
+	> sat f({200}:bv[8]) = {144}:bv[9]
+
+# The result of the product is the argument of the sum. 225 + 225 = 450.
+result_of_a_product_fits_the_parameter_of_a_sum
+	right T
+	> overflow off
+	> g(a:bv[4]) := a * a
+	> f(a:bv[8]):bv[9] := a + a
+	> sat f(g({15}:bv[4])) = {450}:bv[9]
+
+# A nine-bit argument cannot be supplied to the eight-bit parameter,
+# even though the result is nine bits.
+result_width_does_not_replace_the_parameter_width
+	right refused
+	right text expected :bv\[8\], found :bv\[9\]
+	> overflow off
+	> f(a:bv[8]) := a + a
+	> sat f({256}:bv[9]) = 0:bv[9]
+
+# The recurrence must keep one width at every step. The sum needs a fifth bit.
+indexed_function_cannot_grow_at_every_step
+	right refused
+	right text cannot do arithmetic in a recurrence
+	> overflow off
+	> f[0](x:bv[4]) := x
+	> f[n](x:bv[4]) := f[n-1](x) + x
+
 # ---- a function takes the type of its call ----
 
 open_function_takes_the_type_of_its_call
@@ -710,6 +767,22 @@ definition_in_a_split_text_that_no_call_types
 	> sat { overflow off. foo(x) := x. all a foo(a) = a }:tau != 0
 
 # ---- a type that the text of a definition gives stands before every call and default ----
+
+# The parameter gives the literal type sbf. The equality 0 = 0 leaves
+# the program that always writes 1.
+bare_zero_in_a_constant_takes_the_type_of_the_enclosing_parameter
+	right T
+	> sat foo(x:sbf) := x = 0. { G (o1[t]:sbf = 1 && foo(0)) }:tau != 0
+
+# With the same parameter, 1 = 0 excludes every program even at depth two.
+bare_one_in_a_nested_constant_takes_the_type_of_the_enclosing_parameter
+	right F
+	> sat foo(x:sbf) := x = 0. { { G (o1[t]:sbf = 1 && foo(1)) }:tau != 0 }:tau != 0
+
+# Each p takes its own zero. Only the first equality holds.
+identical_calls_in_values_with_different_parameter_types
+	right T
+	> sat { p(x:sbf) := x = 0. { p(0) }:tau != 0 }:tau != 0 && { p(x:bv[2]) := x = 1. { p(0) }:tau = 0 }:tau != 0
 
 parameter_with_a_type_in_a_constant_beside_a_definition_of_the_session
 	right T

@@ -33,6 +33,13 @@
 
 namespace idni::tau_lang {
 
+/// Declarations visible to values read by the current command, including
+/// a value supplied to a stream. The reader borrows them for this scope only.
+template <NodeType node>
+inline thread_local const htrefs* value_type_defs = nullptr;
+// Casts use the grammar's dynamic type names. Every value grows its own copy.
+inline thread_local const tau_dynamic_context* value_type_names = nullptr;
+
 /**
  * @brief Options controlling type inference behaviour.
  */
@@ -103,11 +110,15 @@ struct text_to_read {
 	auto operator<=>(const text_to_read&) const = default;
 };
 
+/// Declarations to carry with a value that must still be read as text.
+template <NodeType node>
+std::string value_declarations(const std::string& text);
+
 /**
  * @brief The text of the constant @p c, not read yet, for the settings in force.
  *
  * A constant whose type no part of its line gives is read by a later line, which
- * may stand under another `overflow`, `rounding` or `charvar`. It means what it
+ * may stand under another `overflow`, `rounding`, `charvar` or type declaration. It means what it
  * does where it is written: its line left these settings beside the text (a second
  * `source`). Modes that are not the ones in force stand in front of the text here,
  * as the language writes them, `{ overflow off. S }`.

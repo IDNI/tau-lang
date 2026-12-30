@@ -2823,15 +2823,16 @@ static rewriter::rules rules_in_force(tref fm, bool resolve_streams,
 	auto relations = [](tref text) {
 		return tau::get(text).select_all(is<node, tau::rec_relation>);
 	};
-	const auto own = relations(fm);
+	const auto own = fm ? relations(fm) : trefs{};
 	if (own.empty() && around.empty() && stated.empty()) return session.get_sym_defs();
 	auto known = session.placed();
 	auto add = [&](const trefs& defs) {
 		for (tref d : defs) {
 			if (resolve_streams) {
 				for (const auto& rule : get_rec_relations<node>(d)) known.put(rule);
-			} else if (tref h = unwrap_to_ref<node>(tau::get(d).first()))
-				known.put({ tau::geth(h), tau::geth(tau::get(d).second()) });
+			} else if (unwrap_to_ref<node>(tau::get(d).first()))
+				// Keep the wrapper: it bears a function's result type.
+				known.put({ tau::geth(tau::get(d).first()), tau::geth(tau::get(d).second()) });
 		}
 	};
 	for (tref text : around) add(relations(text));

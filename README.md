@@ -4658,7 +4658,7 @@ syntax:
 | `(bv[n]) a`                             | `n`: narrowing drops the high bits, widening zero-extends |
 | `(bv) a`                                | `W(a)`, also beside a side of another width: `(bv) y:bv[8] = x:bv[4]` is refused (write the width, `(bv[4]) y:bv[8] = x:bv[4]`; under `overflow on` it narrows `y` to 4 bits) |
 | `fall x t`, `fex x t`                   | `W(t)`, which must be the width of `x`                  |
-| a call `f(a1, ...)`                     | the type of `f`, which each argument must have          |
+| a call `f(a1, ...)`                     | the width of the result of `f`. Each argument must match its parameter. |
 
 A right shift keeps the width of its word. When one or more successive
 right shifts discard every bit of an unsigned word, their zero contributes
@@ -4717,15 +4717,20 @@ the same meaning, and over `bv[n]` the same text. So it is where only the answer
 has arithmetic: some `x:bv[4]` lies between `a` and `b` where `a < b` and
 `(bv[4]) (a+{ 1 }:bv[4]) < b`.
 
-A function is a Boolean function: one type for its result and all its
-parameters, as under `overflow on`, and a type written on the head,
-`f(x):bv[8] := x'`, types the parameters too. Under `overflow off` a
-function cannot do arithmetic, a present limitation: a definition whose
-head or body holds `+`, `-`, `*`, `/`, `%`, `<<` or `>>` is refused (Boolean
-operators, complement, casts, `min` and `max` are fine). Write a predicate,
-which is a formula and may do arithmetic, `p(a:bv[8], r:bv[16]) := a * a =
-r`, or write the expression in place. A function defined under `overflow
-on` keeps its arithmetic when called under `overflow off`.
+A Boolean function such as `f(x):bv[8] := x'` has one type for its
+parameters and its result. Under `overflow off` an arithmetic expression
+in a function body has the width in the table above. For example,
+`f(a:bv[8]) := a + a` takes eight bits and returns nine.
+`sat f({200}:bv[8]) = {400}:bv[9]` gives `T`. The product in
+`g(a:bv[4]) := a * a` takes two four-bit operands and returns eight bits.
+A type written on the head must agree with the result. To drop high bits
+write a cast around the expression. A function keeps the mode in which
+it was defined when called in another mode.
+
+An indexed function must keep its type from step to step. Under
+`overflow off` it still refuses arithmetic other than `min` and `max`.
+Division and remainder in a function need a formula to carry the
+condition on the divisor. Write a predicate or the expression in place.
 
 These are type errors, each with what to write instead:
 
@@ -6285,13 +6290,17 @@ function bound by `ex` or `all` has no default (see [Types](#types)).
 
 #### The type of a definition
 
-A definition has one type: a function one for all its parameters and its result, a
-predicate one for each parameter. The rules of a recurrence are one definition, so a type
+A definition has one signature. A predicate has a type for each parameter.
+A function also has a result type, which can differ from its parameter type
+under the width rule of `overflow off`. The rules of a recurrence are one definition, so a type
 that one of them writes holds for the others: after `p[0](x:sbf) := x = 0` the rule
 `p[n](x) := p[n-1](x)` has an `x` of type `sbf`. Two rules that write two types, as
 `d[n,0](f:sbf[1])` and `d[n,1](x:sbf)`, are refused with an error that names both. What the
 text leaves open the definition takes from its calls. This holds across `overflow` and
 `rounding` directives and inside `{ }:tau` constants that use the same definition.
+Inside such a value, a parameter types a bare `0` or `1` as it does outside.
+The value can also use aliases and tuple types declared in the session.
+This holds at every depth and for values supplied to a stream of type `tau`.
 After `foo(x, y) := x`, `solve x:sbf = foo(1, 0)` gives `foo` the type `sbf`. A variable that
 the body binds and compares with a parameter takes its type with it: after
 `p(x) := ex y y = x'`, `valid all a:sbf p(a)` gives `sbf` to `x` and to `y`. Two calls at
@@ -7853,7 +7862,8 @@ Tau reserves every stream name that starts with `w_`, `o__ltl_s`, `o__ltl_ms`,
 starts with `_e` or `_f`. It also rejects internal names such as `o__ltl_alive`, `o__code`, `o__class` and `o__bit1`.
 Stream definitions, `run`, `realizable`, `unrealizable`, `unrealizable_core`,
 `explain`, `ltl`, `sat`, `unsat`, `valid` and `gen --aiger` refuse reserved
-names. Each reads its input in full and as written, including the
+names. The same restriction applies inside values of type `tau`.
+Each command reads its input in full and as written, including the
 main formula and every definition given with it, called or not, before
 simplification could fold the name away. A definition entered in the REPL is
 refused when it is entered. A name Tau gives its own streams is never the

@@ -20,6 +20,36 @@ namespace idni::tau_lang {
 template <NodeType node>
 inline thread_local tref* constant_before_shift = nullptr;
 
+// Like the mode directives of a saved text, a declaration travels with
+// the text when its original spelling is needed. A tuple or alias can
+// refer to another declaration, so keep the group in declaration order.
+// Leave local declarations in their own places, also on a second reading.
+template <NodeType node>
+std::string value_declarations(const std::string& text) {
+	using tau = tree<node>;
+	const auto* types = value_type_defs<node>;
+	if (!types || types->empty()) return {};
+	using namespace declared_names_detail;
+	declared_name_set local;
+	add_type_names(local, outside_constants(text).text);
+	std::set<std::string_view> words;
+	for (size_t i = 0; i < text.size(); )
+		if (in_word(text[i])) words.emplace(word(text, i));
+		else ++i;
+	if (std::ranges::none_of(*types, [&](const htref& h) {
+		const auto& name = tau::get(h)[0].get_string();
+		return !local.contains(name) && words.contains(name);
+	})) return {};
+	const scoped_value highlighting{ pretty_printer_highlighting, false };
+	const scoped_value indenting{ pretty_printer_indenting, false };
+	std::string declarations;
+	for (const htref& h : *types) {
+		const auto& td = tau::get(h);
+		if (!local.contains(td[0].get_string())) declarations += td.to_str() + ". ";
+	}
+	return declarations;
+}
+
 /// Whether @p n is a directive that says how what follows it is typed:
 /// `overflow on|off` or `rounding ...`.
 template <NodeType node>
@@ -30,7 +60,16 @@ bool is_mode_directive(tref n) {
 }
 
 template <NodeType node>
-tau_spec<node>::tau_spec() = default;
+tau_spec<node>::tau_spec() {
+	if (!tau_constant_body_depth) return;
+	// These are inherited, not added parts. Preserve as_written() for the
+	// closure and time checks, and leave the bodies to the usual expansion.
+	if (value_type_defs<node>) type_defs_ = *value_type_defs<node>;
+	if (value_type_names) names_.values = value_type_names->values;
+	if (!texts_around.empty())
+		for (const auto& [head, _] : rules_in_force<node>(nullptr, false, texts_around))
+			enclosing_heads_.push_back(head);
+}
 
 // read partially a part of a tau_spec
 // (or multiple if a new line is encountered)
@@ -111,6 +150,17 @@ result<tref> tau_spec<node>::build() {
 
 	TAU_TRY(tref ptree, build_parse_tree());
 
+	const scoped_value names{ value_type_names, &names_ };
+	// Equal texts at the same depth can inherit different declarations.
+	// Keep sharing stream types, but cache readings under these definitions
+	// only for the lifetime of this specification.
+	using readings = decltype(tau_stream_typing::read);
+	std::optional<scoped_value<readings>> local;
+	if (tau_constant_body_depth && tau_stream_typing_in_force
+		&& tau_parser::tree::get(ptree).children_size()
+		&& tau_parser::tree::get(ptree).first_tree().is(tau::definitions))
+		local.emplace(tau_stream_typing_in_force->read, readings{});
+
 	std::optional<use_hooks_guard<node>> hooks_off;
 	if (unfolded_) hooks_off.emplace(false);
 	// The parts given by add() that were read without ADT flattening are
@@ -189,8 +239,12 @@ result<tref> tau_spec<node>::build() {
 	auto& defs = definitions<node>::instance();
 	auto result = [&] {
 		const text_around_scope text(spec);
+		const htrefs* inherited = added ? &declared.defs : &type_defs_;
+		const auto own = !added && holds_unread_tau_constant<node>(spec)
+			? types_for_values<node>(as_written, inherited) : htrefs{};
+		const scoped_value types{ value_type_defs<node>, own.empty() ? inherited : &own };
 		return infer_ba_types<node>(spec, defs.get_global_scope(),
-			defs.get_definition_heads(), { .diagnostics = &r.report(),
+			opts.definition_heads, { .diagnostics = &r.report(),
 				.called = &called_ });
 	}();
 	spec = result.first;
@@ -232,22 +286,6 @@ result<tref> tau_spec<node>::build() {
 	}
 	TAU_LOG_TRACE << "get/spec: " << LOG_FM(spec);
 	return r.with_value(spec);
-}
-
-// The last declaration wins in the first one's slot. Keeping one per
-// name also keeps the registry from warning again on each later part.
-template <NodeType node>
-static size_t declare_spec_type(htrefs& types, tref td) {
-	using tau = tree<node>;
-	using tt = typename tau::traverser;
-	const size_t name = tt(td) | tau::new_type_name | tt::data;
-	for (size_t i = 0; i < types.size(); ++i)
-		if ((tt(types[i]->get()) | tau::new_type_name | tt::data) == name) {
-			types[i] = tau::geth(td);
-			return i;
-		}
-	types.push_back(tau::geth(td));
-	return types.size() - 1;
 }
 
 template <NodeType node>
@@ -472,6 +510,12 @@ result<rr<node>> tau_spec<node>::get_nso_rr() {
 }
 
 template <NodeType node>
+const htrefs* tau_spec<node>::definition_heads() const {
+	return enclosing_heads_.empty() ? definitions<node>::instance().get_definition_heads()
+		: &enclosing_heads_;
+}
+
+template <NodeType node>
 typename tree<node>::get_options tau_spec<node>::get_options() const {
 	auto& defs = definitions<node>::instance();
 	return typename tau::get_options{
@@ -479,7 +523,7 @@ typename tree<node>::get_options tau_spec<node>::get_options() const {
 		.infer_ba_types = true,
 		.use_default_types = false,
 		.reget_with_hooks = false,
-		.definition_heads = defs.get_definition_heads(),
+		.definition_heads = definition_heads(),
 		.global_scope = defs.get_global_scope(),
 		.context = defs.get_io_context(),
 		.session_type_defs = &type_defs_,
@@ -506,7 +550,7 @@ std::pair<bool, std::string> tau_spec<node>::parse_(
 	// what one part declares or defines has its name in the parts after it
 	auto& defs = definitions<node>::instance();
 	const std::string marked = with_names_marked<node>(input,
-		defs.get_io_context(), defs.get_definition_heads(), names_before_, &type_defs_);
+		defs.get_io_context(), definition_heads(), names_before_, &type_defs_);
 	names_before_.add(input);
 	limited_reading text(marked, command_limits_due());
 	auto result = parse_tau_text(text,

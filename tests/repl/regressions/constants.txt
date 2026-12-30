@@ -3,6 +3,105 @@
 # blocks; at another depth it is another symbol. Whether a value of type tau is 0 is a question about
 # the value alone: the constants inside it are its own.
 
+# A is sbf also inside the value. The program that writes zero is a member.
+value_uses_an_alias_of_its_session
+	right T
+	> type A = sbf
+	> sat { G o1[t]:A = 0 }:tau != 0
+
+# Casting to A extends a four-bit number with zeros. Its value is at most 15.
+cast_inside_a_value_uses_the_declared_width
+	right F
+	> type A = bv[8]
+	> sat { ((A) <:x>:bv[4]) = {16}:bv[8] }:tau != 0
+
+# Writing the top element on each of a and b writes the top of P.
+value_uses_a_tuple_of_its_session
+	right T
+	> type P = {a:sbf, b:sbf}
+	> sat { G o1[t]:P = 1 }:tau != 0
+
+# The inner value is nonempty, so the outer assertion of emptiness is false.
+nested_value_uses_the_tuple_of_the_session
+	right F
+	> type P = {a:sbf, b:sbf}
+	> sat { { G o1[t]:P = 1 }:tau = 0 }:tau != 0
+
+# A single bit has just bottom and top. Two bits have two other values.
+# The two identical inner texts are in different scopes.
+same_quotation_has_the_type_declared_in_its_own_parent
+	right T
+	> sat { type A = bv[1]. { ex x:A (x != 0 && x != 1) }:tau = 0 }:tau != 0 && { type A = bv[2]. { ex x:A (x != 0 && x != 1) }:tau != 0 }:tau != 0
+
+# The last step has no successor. The printed quotation carries its
+# declaration so its original read is meaningful in a fresh session.
+finite_quotation_prints_the_declaration_needed_by_its_read
+	flags --ltl-semantics finite
+	right text type A = bv\[1\]\. [^\n]*o1\[t\+1\]:A
+	right no o__ltl_alive
+	right T
+	> type A = bv[1]
+	> { always o1[t+1]:A = 0 }:tau = 0
+	> sat %1
+
+# A designates sbf when the definition is read. The two sets have the
+# same member condition even after another declaration takes its place.
+definition_keeps_the_type_of_its_value
+	right T
+	> type A = sbf
+	> saved() := { G o1[t]:A = 0 }:tau
+	> type A = bv[2]
+	> valid saved() = { G o1[t]:sbf = 0 }:tau
+
+# A history entry read in another mode retains the type of its original stream.
+history_keeps_the_type_of_its_value
+	right T
+	> type A = sbf
+	> { G o1[t]:A = 0 }:tau != 0
+	> type A = bv[2]
+	> overflow off
+	> valid (%1) && { G o1[t]:sbf = 0 }:tau != 0
+
+# The history formula is inserted as text here. The stream still has type sbf.
+history_in_a_quotation_keeps_its_original_stream_type
+	right T
+	> type A = sbf
+	> { G o1[t]:A = 0 }:tau != 0
+	> type A = bv[2]
+	> sat { %1 }:tau != 0 && { G o1[t]:sbf = 0 }:tau != 0
+
+# The run copies its input. The output must be readable with the concrete
+# stream type, even in a session without A.
+stream_value_sees_the_alias_and_prints_its_type
+	needs ltlsynt
+	right ends
+	right text o1\[0\](:tau)? +:= [^\n]*o2\[t\]:sbf = 0
+	> type A = sbf
+	> run 1 step G (o1[t]:tau = i1[t]:tau)
+	> { G o2[t]:A = 0 }:tau
+
+# README reserves the nonempty suffix of o__zero_ for reads before step zero.
+value_refuses_the_reserved_stream_of_a_read_before_zero
+	right refused
+	right text Stream name uses a reserved internal prefix \(name=o__zero_k\)
+	> sat { always o__zero_k[t]:sbf = 0 }:tau != 0
+
+# A step counter belongs to the engine at every depth, even in a tautology.
+nested_value_refuses_the_reserved_counter_before_folding
+	right refused
+	right text Stream name uses a reserved internal prefix \(name=o__ltl_ctr1\)
+	> sat { { always o__ltl_ctr1[t]:sbf = o__ltl_ctr1[t] }:tau != 0 }:tau != 0
+
+# A run cannot accept a reserved stream as data, even when the answer
+# is a specification written without the outer braces.
+stream_input_refuses_a_reserved_stream_in_a_specification
+	needs ltlsynt
+	right text Stream name uses a reserved internal prefix \(name=o__zero_k\)
+	right no o1\[0\](:tau)? +:=
+	> run 1 step G (o1[t]:tau = i1[t]:tau)
+	> G o__zero_k[t]:sbf = 0
+	> q
+
 outside_and_inside_are_two
 	right T
 	> sat <:c>:sbf = 0 && { <:c>:sbf != 0 }:tau != 0

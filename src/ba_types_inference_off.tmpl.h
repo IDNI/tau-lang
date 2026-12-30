@@ -17,8 +17,8 @@
 // to a type that may not hold the number gives a condition on the atom.
 // A term quantifier needs its body at every value of the variable.
 // A condition that reads the variable leaves it under `all`.
-// A function under `overflow off` has one type for its parameters
-// and result and cannot do arithmetic.
+// The result of an exact operation in a function has its computed
+// width. A call checks its arguments at the parameter widths.
 
 #include <algorithm>
 #include <bit>
@@ -274,8 +274,8 @@ template <NodeType node>
 result<tref> settled_divisions(tref fm);
 
 /// The type that the call @p call gave a definition whose text leaves it open: its parameter
-/// at @p place, counted from 1, or at the place 0 a function, which has one type for its
-/// parameters and its result. Without a call it is the type that one rule of the definition
+/// at @p place, counted from 1, or at the place 0 a function's result.
+/// Without a call it is the type that one rule of the definition
 /// gives the others. @ref text says where the definition stands: 0 for the session,
 /// else the number of a text around the one with the call (definitions::text_scope).
 struct type_from_call {
@@ -474,6 +474,12 @@ tref off_marked_as(tref fm, tref answer) {
 	return it == changes.end() ? answer : it->second;
 }
 
+/// Arithmetic whose result depends on the overflow mode. Min and max
+/// always return an operand.
+inline bool can_wrap(arithmetic_op op) {
+	return op != arithmetic_op::c_none && op != arithmetic_op::c_max;
+}
+
 /// Whether the operator, cast or constant @p x is printed as the width rule of
 /// `overflow off` reads it: the extensions that the rule puts in, written out,
 /// would widen the result again on every read. Signed lowering marks operators
@@ -509,8 +515,7 @@ void note_modes(tref t, arithmetic_modes& modes) {
 		} else if (arith_overflow_off && xt.get_ba_type() != 0
 			&& xt.value.ext == 0)
 		{
-			const auto op = arithmetic_of<tau>(xt.get_type());
-			if (op != arithmetic_op::c_none && op != arithmetic_op::c_max)
+			if (can_wrap(arithmetic_of<tau>(xt.get_type())))
 				modes.overflow_off = false;
 		}
 		return false;
@@ -917,14 +922,20 @@ struct term_typer {
 				}
 				// A parameter can supply a literal even at a fixed point.
 				// A free name there takes only the type of the call.
-				if (!segs[find(s)].type && i < f.ps->size()
-					&& parameter_types_argument<node>((*f.ps)[i], a))
-					set_type(s, (*f.ps)[i], a);
-				if (!wrapping && resolved(s)) {
+				const size_t param = i < f.ps->size() ? (*f.ps)[i] : 0;
+				const bool direct = param && !f.it.sig.offset_arity
+					&& st.params.contains(f.it.sig);
+				if (!direct && !segs[find(s)].type && parameter_types_argument<node>(param, a))
+					set_type(s, param, a);
+				const size_t result = segs[find(s)].type;
+				// The parameter of a direct call types its argument even
+				// before the body has given the result its width.
+				const bool own = direct && param != result;
+				if (own || (!wrapping && resolved(s))) {
 					// Keep the parameter position for a width diagnostic.
 					const size_t as = new_seg();
 					param_of[as] = { f.it.sig, a };
-					set_type(as, segs[find(s)].type, a);
+					set_type(as, own ? param : result, a);
 					return std::pair{ at.first(), as };
 				}
 				return std::pair{ at.first(), s };
@@ -2232,8 +2243,8 @@ struct term_typer {
 	/// What rests on a guess waits for the other uses of the name.
 	bool waits() const { return guessed && st.round < st.counts; }
 
-	/// A function has one type for its parameters and its result (types_from_calls),
-	/// so a call gives it to its arguments and they to the call. A sum gives the call
+	/// Without a definition a call gives its type to its arguments and
+	/// they to the call (types_from_calls). A sum gives the call
 	/// none: the parameter can be wider.
 	void guess_apart() {
 		auto take = [&](size_t to, size_t from) {

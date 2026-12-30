@@ -3059,7 +3059,7 @@ result<bool> reserved_stream_refusal(tref written) {
 		return is_io_var<node>(n)
 			&& is_reserved_stream_name(get_var_name<node>(n));
 	}) : nullptr) return r.with_error(code::invalid_argument,
-		"Stream name uses a reserved internal prefix",
+		reserved_stream_message,
 		{{label::name, get_var_name<node>(reserved)}});
 	return r.with_value(true);
 }

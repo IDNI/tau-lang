@@ -1517,7 +1517,12 @@
 
 > overflow off
 + f(x):bv[8] := x + x
-~ under overflow off a function cannot do arithmetic
+~ has width 9, but its position needs width 8
+
+> overflow off
+> f(a:bv[8]) := a + a
+> sat f({200}:bv[8]) = {400}:bv[9]
+= T
 
 > overflow off
 > sat {5}:bv[8] - {7}:bv[8] = {-2}:int[9]
@@ -1544,7 +1549,7 @@
 = T
 
 > overflow off
-> p(a:bv[8], r:bv[16]) := a * a = r
++ p(a:bv[8], r:bv[16]) := a * a = r
 + sat ex x, y p(x, y)
 ~ with an argument of type tau
 ~ takes bv[8]
@@ -1552,7 +1557,7 @@
 ~ write argument 1 as :bv[8], argument 2 as :bv[16]
 
 > overflow off
-> p(a:bv[8], r:bv[16]) := a * a = r
++ p(a:bv[8], r:bv[16]) := a * a = r
 + sat ex x, y p(x:bv[8], y:bv[16])
 = T
 
@@ -4335,7 +4340,7 @@
 > n { 3 }:bv[4]*x:bv[4] = (bv[8]) z:bv[4]
 ~ { 3 }:bv[4]*x:bv[4] = (bv[8]) z:bv[4]
 
-# a function with arithmetic
+# The sum is wider than the declared result.
 > overflow off
 + f(x):bv[8] := x + {1}
 ! [1]
