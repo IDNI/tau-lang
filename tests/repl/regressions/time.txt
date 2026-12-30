@@ -518,7 +518,10 @@ since_with_a_later_fixed_input_over_finite_traces
 	right T
 	> realizable G((o1[t]:sbf = i1[1]:sbf) S (o2[t]:sbf = 1))
 
+# The stored entry is shifted by one step, so x is o1[t-1] from step 1 on. Typed as it stands, the
+# text gets a normal form without a quantifier; read back from the entry it keeps `ex`.
 quantifier_kept_as_written_beside_a_read_ahead_is_normalized
+	open
 	right ends
 	right text \n%1: ex 
 	right no \n%[12]: ex .*\n%[12]: ex 
