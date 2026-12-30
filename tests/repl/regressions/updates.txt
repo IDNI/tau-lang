@@ -10484,3 +10484,32 @@ an_input_that_was_read_keeps_its_value_beside_one_that_was_not
 	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && o5[t]:bv[1] = i5[t]:bv[1] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> { i2[-1]:bv[1] = 1 && G (o1[t]:bv[1] = 1) }:tau | { O (o9[t]:bv[1] = 1) && i5[-1]:bv[1] = 1 && G (o1[t]:bv[1] = 1) }:tau
 	> F
+
+# Both sides compare the output with a word nobody read, so no test of the word tells them
+# apart. The largest word and o1 = 1 fit the first side for each of its values.
+a_union_with_an_unread_word_in_both_sides_keeps_the_programs_of_one_side
+	right o1 0 1
+	right o3 0 1
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> { G (o1[t]:bv[1] = 1) && o2[0]:bv[8] >= i2[-1]:bv[8] }:tau | { G (o1[t]:bv[1] = 0) && o2[0]:bv[8] < i2[-1]:bv[8] }:tau
+	> F
+
+# Each input can have been 0 at all the steps and stay so, and then a program is in none of the
+# three sets. The steps of one input leave few different questions.
+three_past_tests_of_inputs_that_ten_steps_did_not_read
+	right o1 0 0 0 0 0 0 0 0 0 0 0
+	right o3 1 1 1 1 1 1 1 1 1 1 1
+	> i0:tau := in console
+	> run 11 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> { O (i2[t]:bv[1] = 1) && G (o1[t]:bv[1] = 1) }:tau ^ { O (i3[t]:bv[1] = 1) && G (o1[t]:bv[1] = 1) }:tau ^ { O (i4[t]:bv[1] = 1) && G (o1[t]:bv[1] = 1) }:tau
+	> F
