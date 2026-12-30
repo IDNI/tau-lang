@@ -34,7 +34,10 @@
  *                     applications of <:r>: a conjunct of the formula of `sat` or
  *                     `run`, a premise of that of `valid`. It needs the whole
  *                     specification. A definition carries its application until
- *                     the actual arguments of all calls are known.
+ *                     substitution. Its image keeps the kind and full argument
+ *                     until the question gathers all pairs at this depth.
+ *                     In a program set the condition on them stands outside
+ *                     every complement. A revision takes earlier pairs too.
  *
  *   s:gh<bf<B>[k->1],bf<B>[m->1]>
  *                     k functions g of m arguments, and s(f) is f(g1, .., gk).
@@ -75,7 +78,6 @@
 #include "so_link.h"
 
 namespace idni::tau_lang {
-extern thread_local bool validity_asked;
 template <NodeType node> struct definitions;
 template <NodeType node> class definitions_scope;
 template <NodeType node> struct api;
@@ -122,9 +124,19 @@ inline bool is_constant_operator(std::string_view s) {
 	const auto at = s.find('<');
 	return at != s.npos && s.ends_with('>') && is_operator_name(s.substr(0, at));
 }
+template <NodeType node>
+bool is_constant_operator(tref n);
+
+// In a stored rule the caller can still supply the type. The prime
+// complements the second factor of a product, or the whole application.
+inline constexpr const char* adjacent = "@adjacent";
+inline constexpr const char* adjacent_negated = "@adjacent'";
+inline bool is_adjacent_call(std::string_view s) {
+	return s == adjacent || s == adjacent_negated;
+}
 
 // The prompt asks for the original arguments alongside the names of
-// their images. An image name may be abbreviated or numbered.
+// their images.
 struct hemi_graph {
 	bool atoms = false;
 	std::map<std::string, htref> arguments;
@@ -165,6 +177,16 @@ bool has_operator(tref n);
 /// Does @p n hold the value of an operator that is a constant, `<:r(..)>`?
 template <NodeType node>
 bool holds_operator_value(tref n);
+
+/// Name images without asserting anything about them. In particular a
+/// recurrence value and the main of a quotation are still operands.
+template <NodeType node>
+result<tref> name_operator_images(tref n);
+
+/// The condition on the choices of a program, at the depth being decided.
+/// A revision includes the choices already made by the run.
+template <NodeType node>
+result<tref> operator_domain(tref n, bool premise, const trefs& chosen = {});
 
 /// Is @p n a call of one of the reserved names above?
 template <NodeType node>

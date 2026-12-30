@@ -485,6 +485,17 @@ element constant separates the choices in a quotation from the ones outside.
 When solving, a corner from a stored definition is an application of the
 function requested by the caller at those bits.
 
+The linker reads the name and the depth of the call before it interprets
+the bits. Otherwise `@bf0` and `@sbf0` would let two incompatible
+declarations of the same symbol choose independent rows. The expansion
+checks the signatures of the reached rules together with the caller,
+including the signatures recovered from stored corners. A rule written
+before the type is known holds `<:c>(x)` as `@adjacent`, with the prime
+recorded separately. Once the type is known it becomes an application or
+an ordinary product. A written `&` always means a product. A comma in the
+argument list permits a direct call of a function of several arguments,
+which uses the same table in the same argument order as a parameter.
+
 **The argument of a call says what kind of function it is.** A parameter is a
 function when its head writes a type of functions. Its variable has the type of the
 algebra, as everywhere, and the node `ref_arg` around it holds the number of

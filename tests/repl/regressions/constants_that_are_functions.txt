@@ -317,14 +317,223 @@ constant_operator_in_a_term_needs_one_algebra
 	right text same element algebra on both sides
 	> J(x:sbf) := <:r>:hemi<sbf,bv[2]>(x)
 
-# These direct applications still need an argument list in the
-# grammar. The typed-parameter versions above have the same answers.
-binary_constant_direct_call_separates_two_corners
+# The zero map works for every input. An unguarded moving application
+# in a rule still needs a decision at the enclosing question before an
+# extremum can be selected. A local choice could be negated later.
+constant_hemi_zero_map_meets_a_moving_predicate
 	open
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> sat G J(i1[t]:sbf)
+
+# Projection on the second argument separates 01 from 10. Every
+# function agrees with itself on 01.
+binary_constant_direct_call_separates_two_corners
 	right T
 	> sat <:c>:bf<sbf>[2->1](0,1) != <:c>(1,0)
 
 binary_constant_direct_call_agrees_at_one_corner
-	open
 	right F
 	> sat <:c>:bf<sbf>[2->1](0,1) != <:c>(0,1)
+
+# The prime applies to the whole call. The third projection separates
+# the last two triples. A trailing comma supplies no argument.
+binary_constant_direct_call_complements_the_image
+	right T
+	> valid <:c>:bf<sbf>[2->1](0,1)' != <:c>(0,1)
+
+ternary_constant_direct_call_can_read_the_last_argument
+	right T
+	> sat <:c>:bf<sbf>[3->1](1,0,0) != <:c>(1,0,1)
+
+# The rule and its caller ask for opposite values in the same row.
+binary_constant_direct_call_shares_the_row_in_a_rule
+	right F
+	> J(x:sbf,y:sbf) := <:c>:bf<sbf>[2->1](x,y) = 0
+	> sat J(0,1) && <:c>(0,1) = 1
+
+binary_constant_in_a_rule_takes_its_type_from_the_caller
+	right F
+	> J(x:sbf,y:sbf) := <:c>(x,y) = 0
+	> sat J(0,1) && <:c>:bf<sbf>[2->1](0,1) = 1
+
+binary_constant_call_requires_an_argument_after_the_comma
+	right refused
+	> sat <:c>:bf<sbf>[2->1](0,) != 0
+
+# The program in the intersection chooses one hemi. Since p is
+# included in 1, the image of 1 contains the image of p.
+constant_hemi_preserves_inclusion_across_quotations
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1
+	> K(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> sat { J({p}:sbf) }:tau & { K(1) }:tau != 0
+
+constant_hemi_preserves_inclusion_across_a_complement
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1
+	> sat { J({p}:sbf) }:tau & { J(1) }:tau' != 0
+
+constant_hemi_preserves_inclusion_in_two_direct_quotations
+	right F
+	> sat { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 }:tau & { <:r>:hemi<sbf,sbf>(1) = 0 }:tau != 0
+
+# Only the second map has to kill one. The first can send p to one.
+constant_hemi_in_two_quotations_can_use_two_names
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1
+	> K(x:sbf) := <:s>:hemi<sbf,sbf>(x) = 0
+	> sat { J({p}:sbf) }:tau & { K(1) }:tau != 0
+
+# No single map has both requested images.
+constant_hemi_impossible_graph_is_the_empty_set
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1
+	> K(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> valid { J({p}:sbf) && K(1) }:tau = 0
+
+# The depth-zero map can send every nonempty set to one and the
+# depth-one map can send everything to zero.
+constant_hemi_in_a_rule_has_the_depth_of_the_call
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1
+	> K(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> sat J({p}:sbf) && { K(1) }:tau != 0
+
+# All three kinds preserve zero. There is no counterexample in the
+# complement, including when a definition is called in a fixed point.
+constant_hemi_at_zero_has_empty_complement
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> sat { J(0) }:tau' != 0
+
+constant_hemi_at_zero_is_the_whole_set
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> sat { J(0) }:tau = 1
+
+constant_hemi_at_zero_in_every_round
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> k[0]() := T
+	> k[n]() := k[n-1]() && J(0)
+	> sat !k()
+
+constant_hemi_at_a_fixed_argument_in_the_step
+	right F
+	> k[0]() := T
+	> k[n]() := k[n-1]() && <:r>:hemi<sbf,sbf>(0) = 0
+	> sat !k()
+
+# The start and the caller can only read the same image of p.
+constant_hemi_at_a_fixed_argument_in_the_start
+	right T
+	> k[0]() := <:r>:hemi<sbf,sbf>({p}:sbf)
+	> k[n]() := k[n-1]()
+	> valid k() = <:r>:hemi<sbf,sbf>({p}:sbf)
+
+constant_hom_at_zero_has_empty_complement
+	right F
+	> J(x:sbf) := <:r>:hom<sbf,sbf>(x) = 0
+	> sat { J(0) }:tau' != 0
+
+constant_xhemi_at_zero_is_the_whole_set
+	right T
+	> J(x:sbf) := <:r>:xhemi<sbf,sbf>(x) = 0
+	> valid { J(0) }:tau = 1
+
+# The images of p and its complement under a hom partition one.
+# Under an xhemi the image of their xor is the xor of their images.
+constant_hom_cannot_kill_both_halves_in_two_quotations
+	right F
+	> J(x:sbf) := <:r>:hom<sbf,sbf>(x) = 0
+	> sat { J({p}:sbf) }:tau & { J({p'}:sbf) }:tau != 0
+
+constant_xhemi_needs_one_linear_map_across_quotations
+	right F
+	> J(x:sbf) := <:r>:xhemi<sbf,sbf>(x) = 0
+	> sat { J({p}:sbf) && J({p'}:sbf) }:tau & { !J(1) }:tau != 0
+
+# The long arguments can be one and zero respectively. Identity
+# separates them. No map separates a repeated argument.
+constant_hemi_keeps_long_arguments_distinct_across_quotations
+	right T
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1
+	> sat { J(<:abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstu>:sbf) }:tau & { !J(<:abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuv>:sbf) }:tau != 0
+
+constant_hemi_repeats_a_long_argument_across_quotations
+	right F
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1
+	> sat { J(<:abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstu>:sbf) }:tau & { !J(<:abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstu>:sbf) }:tau != 0
+
+# One constant has one type at the depth where its rules are used.
+# Even when the requested rows exist separately, give both types.
+constant_function_has_one_type_in_two_rules
+	right refused
+	right text bf<sbf>\[1->1\]
+	right text sbf\[1\]
+	> J(x:sbf) := <:c>:bf<sbf>[1->1](x) = 0
+	> K(x:sbf) := <:c>:sbf[1](x) = 1
+	> sat J(0) && K(0)
+
+constant_operator_cannot_also_be_a_function_in_another_rule
+	right refused
+	right text hemi<sbf,sbf>
+	right text bf<sbf>\[1->1\]
+	> J(x:sbf) := <:c>:hemi<sbf,sbf>(x) = 0
+	> K(x:sbf) := <:c>:bf<sbf>[1->1](x) = 1
+	> sat J(0) && K(0)
+
+constant_function_can_have_another_type_at_another_depth
+	right T
+	> J(x:sbf) := <:c>:bf<sbf>[1->1](x) = 0
+	> K(x:sbf) := <:c>:sbf[1](x) = 1
+	> sat J(0) && { K(0) }:tau != 0
+
+# A function cannot have both values at zero. Without a declaration
+# juxtaposition still multiplies, and every element times zero is zero.
+constant_function_in_a_rule_takes_its_type_from_the_caller
+	right F
+	> J(x:sbf) := <:c>(x) = 0
+	> sat J(0) && <:c>:bf<sbf>[1->1](0) = 1
+
+# A declaration can also come from a second reached rule. A single
+# hemi cannot send one to zero and p to one.
+constant_operator_in_a_rule_takes_its_type_from_a_second_rule
+	right F
+	> J(x:sbf) := <:c>(x) = 0
+	> K(x:sbf) := <:c>:hemi<sbf,sbf>(x) = 1
+	> sat J(1) && K({p}:sbf)
+
+# With no declaration the product at zero is zero.
+constant_without_a_function_type_keeps_the_product
+	right T
+	> J(x:sbf) := <:c>(x) = 0
+	> valid J(0)
+
+# In a product the prime belongs to the second factor.
+constant_product_still_complements_only_the_argument
+	right F
+	> sat <:c>:sbf = 0 && <:c>(0)' != 0
+
+# A lifted rule reads the running hemi. The new image must include
+# one. A conflicting request cannot replace the old output, whereas a
+# compatible update can copy that image to the new output.
+constant_hemi_chosen_by_a_run_must_extend_to_a_written_update
+	needs ltlsynt
+	right o1 1 1 1
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1
+	> K(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
+	> run 3 steps J({p}:sbf) && G (o1[t]:sbf = 1) && G (u[t] = { K(1) && G (o1[t]:sbf = 0) }:tau)
+	> q
+
+constant_hemi_chosen_by_a_run_must_extend_to_an_input_update
+	needs ltlsynt
+	right o2 x 1 1
+	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1
+	> K(x:sbf) := <:r>:hemi<sbf,sbf>(x)
+	> i0 : tau := in console
+	> run 3 steps J({p}:sbf) && G (o1[t]:sbf = 1) && G (u[t] = i0[t])
+	> { G (o2[t]:sbf = K(1)) }:tau
+	> F
+	> F

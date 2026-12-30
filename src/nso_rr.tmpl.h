@@ -3945,7 +3945,43 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 					return reads_other_steps<node>(rule.second->get()); }));
 	use_hooks_guard<node> hooks(tau::use_hooks && !keep_reads
 		&& !has_partial_body<node>(nso_rr.rec_relations));
-	rr<node> rr_ = transform_ref_args_to_captures<node>(nso_rr);
+	std::optional<rr<node>> resolved;
+	// At this depth a declaration may be entirely inside a called
+	// rule. Read the reached bodies before substitution can erase a use.
+	if (std::ranges::any_of(nso_rr.rec_relations,
+		[](const rewriter::rule& rule) {
+			return tau::get(rule.second->get()).find_top([](tref x) {
+				if (is_uconst<node>(x)) return tau::get(x).get_string().contains("(@");
+				if (const auto* s = second_order::detail::ref_symbol<node>(x);
+					s && (second_order::is_adjacent_call(*s)
+						|| second_order::is_constant_operator(*s))) return true;
+				tref v = second_order::is_application<node>(x)
+					? second_order::applied_variable<node>(x) : nullptr;
+				return v && tau::get(v).child_is(tau::uconst_name);
+			}) != nullptr;
+		}))
+	{
+		use_hooks_guard<node> off(false);
+		const auto reached = definitions_reached<node>(calls_in<node>(nso_rr.main->get()),
+			heads_and_bodies<node>(nso_rr.rec_relations));
+		trefs parts{ nso_rr.main->get() };
+		for (size_t i : reached) parts.push_back(nso_rr.rec_relations[i].second->get());
+		second_order::detail::constant_operator_pass<node> p;
+		p.read_kinds(tau::get(tau::cli, parts), true);
+		if (p.error) return r.with_error(code::type_error, *p.error);
+		if (p.has_adjacent) {
+			resolved.emplace(nso_rr);
+			auto replace = [&](tref x) { return p.resolve_adjacent(x); };
+			auto resolve = [&](htref& h) {
+				h = tau::geth(post_order<node>(h->get()).apply_unique(replace));
+			};
+			resolve(resolved->main);
+			for (size_t i : reached) resolve(resolved->rec_relations[i].second);
+			if (p.error) return r.with_error(code::type_error, *p.error);
+		}
+	}
+	const auto& source = resolved ? *resolved : nso_rr;
+	rr<node> rr_ = transform_ref_args_to_captures<node>(source);
 	const auto rules = rules_of<node>(rr_.rec_relations);
 	std::optional<rules_over_finite<node>> finite_rules;
 	bool expanded = false; // whether they hold the text of the definitions they call
@@ -3958,7 +3994,7 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite) {
 		TAU_TRY(tref named, (*finite_rules)(fm));
 		if (finite_rules->chosen_by && !expanded) {
 			expanded = true;
-			TAU_TRY(auto text, with_definitions_in_bodies_expanded<node>(nso_rr, *rules));
+			TAU_TRY(auto text, with_definitions_in_bodies_expanded<node>(source, *rules));
 			finite_rules.emplace(text.rec_relations);
 			TAU_TRY(named, (*finite_rules)(fm));
 		}

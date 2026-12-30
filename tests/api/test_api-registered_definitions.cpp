@@ -68,6 +68,12 @@ std::string play_o1(run_t& i, const std::string& input = "") {
 // `sat rd_t(0)` is T there.
 TEST_SUITE("Tau API - registered definitions") {
 
+	TEST_CASE_FIXTURE(with_definitions, "valid ranges over the hemis of an inline definition") {
+		// Preserving zero is compulsory. Preserving one is optional.
+		CHECK(API_VALUE(tau_api::valid("J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0. J(0)")));
+		CHECK_FALSE(API_VALUE(tau_api::valid("J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0. J(1)")));
+	}
+
 	TEST_CASE_FIXTURE(with_definitions, "sat unsat and valid apply a registered definition") {
 		CHECK(API_VALUE(tau_api::sat("rd_t(0)")));
 		CHECK_FALSE(API_VALUE(tau_api::sat("rd_z(1)")));

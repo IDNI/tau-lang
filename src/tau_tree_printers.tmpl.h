@@ -723,7 +723,8 @@ tref with_written_sign_calls(tref n) {
 	return post_order<node>(n).apply_unique(written);
 }
 
-// @p n with the value 0 or 1 in place of the function 0 or 1 at an argument: `1(x)`
+// Print the applications kept for expansion as they were written.
+// Put the value 0 or 1 in place of the function 0 or 1 at an argument: `1(x)`
 // is no text that can be typed. The tree keeps the argument, with its types and its
 // reads, until resolve_values. An argument that reads a step before can have no value
 // at the first steps, nor has its comparison then: it is written, as `(x):gh(1)`.
@@ -734,6 +735,18 @@ tref with_functions_0_and_1_as_values(tref n) {
 		const auto& t = tau::get(x);
 		if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)) return nullptr;
 		const tref call = t[0].first();
+		if (second_order::is_constant_operator<node>(call))
+			return tau::get_typed(tau::bf,
+				second_order::detail::constant_operator_pass<node>::as_written(call),
+				t.get_ba_type());
+		if (const auto* s = second_order::detail::ref_symbol<node>(call);
+			s && second_order::is_adjacent_call(*s)) {
+			auto args = second_order::call_arguments<node>(call);
+			args.front() = tau::get(args.front())[0].first();
+			tref op = tau::get(tau::op_call, args);
+			if (*s == second_order::adjacent_negated) op = tau::get(tau::op_comp, op);
+			return tau::get_typed(tau::bf, op, t.get_ba_type());
+		}
 		if (!second_order::is_application<node>(call)
 			|| tau::get(call)[0].get_string() != second_order::apply_value)
 				return nullptr;
@@ -2265,7 +2278,8 @@ struct printer : tau_parser_nonterminals {
 			case lh_op:           marks("{ ", " }:"); break;
 			case op_pair:         marks("", " -> "); break;
 			case op_call:
-				if (between && (t.children_size() < 3 || get(left).is(typed))) out("(");
+				if (between && get(left).is(bf)) out(", ");
+				else if (between && (!get(left).is(uconst_name) || !t[1].is(typed))) out("(");
 				if (after) out(")");
 				break;
 			case cli:             marks("", ". "); break;

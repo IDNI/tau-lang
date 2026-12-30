@@ -3775,6 +3775,14 @@ arguments, and `bf<sbf[2]>[1->1]` has the three of `sbf[3]`. A function bound wi
 `<:c>:bf<sbf>[1->1]` denotes one function. A command chooses its value
 once, including calls inside definitions and reads at different steps.
 The same spelling inside a `{ ... }:tau` value belongs to the next depth.
+Two quotations at that depth share the function. At any one depth a
+constant has one type. Two rules used together cannot give it both
+`bf<sbf>[1->1]` and `sbf[1]`, or use it as both a function and a hemi.
+
+Write the arguments in order, as in `<:c>:bf<sbf>[2->1](0,1)`.
+The type can stand on another occurrence, including in the caller of a
+rule that writes `<:c>(x)`. With no function or operator type, that
+last expression still means `<:c> & x`.
 
 | Command | Answer |
 |---|---|
@@ -3898,8 +3906,14 @@ This is how a description logic is written: a class is an element, a role a cons
 of type `hemi`, "has some `r` in `x`" is `<:r>(x)`, "has all its `r` in `x`" is
 `<:r>(x')'`, and "every `a` is a `b`" is `a <= b`.
 
-A name in braces is another constant than the same name outside, so a map and an
-element there can share it.
+The name and the depth of nesting in `{ ... }:tau` identify the constant.
+A name in braces can denote a different operator from the one outside.
+At the same depth two quotations, including a quotation and the complement
+of another, use one operator. Negating a formula or complementing a set
+keeps the laws of that operator. For instance, every hemi sends zero to
+zero, so complementing the set where it does so leaves the empty set.
+An update is a value at its own depth until it is applied. Its operator
+must then agree with every choice the run has already made at that name.
 
 A definition can apply a constant operator on one element algebra. After
 `J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = x`, the question `sat J({p}:sbf)`
@@ -3915,8 +3929,8 @@ always o1[t]:sbf <= <:boss>:hemi<sbf,sbf>(<:sales>:sbf | <:support>:sbf)
 (always (o1[t]:sbf & <:boss>:hemi<sbf,sbf>(<:sales>:sbf) = 0 && o1[t] & <:boss>(<:support>:sbf) = 0)) && (sometimes o1[t] != 0)
 ```
 
-A constant that is followed by a parenthesis is applied only if it has the type of an
-operator in the command. `<:c>(x)` with an element `<:c>` is the product `<:c> & x`.
+With an element `<:c>`, the prime in `<:c>(x)'` complements the second
+factor. With a function or an operator it complements the value of the call.
 
 ### Operators that are written
 
@@ -3990,7 +4004,10 @@ definition of `p` has a temporal operator, since a call stands for its definitio
 `gh<bf<sbf>[1->1],sbf[1]>`: both keep the elements that the functions are over, and
 `{p}` is none of `sbf[1]`,
 * streams of operators and operators passed as parameters to definitions.
-For recurrences that apply a constant operator, give the call an index.
+A recurrence can read a constant operator at fixed arguments in the start
+or in every step. Give the call an index when a step applies the operator
+to the previous result. The unindexed search cannot in general bound the
+number of different images it would have to consider.
 Written operators in term recurrences still need a predicate for the result,
 * an operator applied to a variable of `fall` or `fex`, as in `fex x h(x)`,
 * an operator in a term that stands alone, as in `n hemi({p}:sbf -> {q}:sbf)({a}:sbf)`:

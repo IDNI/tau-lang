@@ -1806,6 +1806,7 @@ result<bool> api<node>::decide_realizable(tref fm) {
 		result<bool> r;
 		const tref written = fm;
 		TAU_TRY(fm, prepare_realizability(fm));
+		TAU_TRY(fm, second_order::operator_domain<node>(fm, false));
 		// Check the original names even when folding dropped a variable.
 		TAU_TRY([[maybe_unused]] bool closed, open_specification_refusal<node>(written));
 
@@ -2218,6 +2219,7 @@ result<bool> api<node>::decide_sat(tref fm, tref program) {
 		if (!fm || !is_formula(fm)) {
 			return r.with_assert_check_error(code::invalid_argument, no_formula_message<node>(fm));
 		}
+		TAU_TRY(fm, second_order::operator_domain<node>(fm, false));
 		// A satisfiable specification is one that can be executed whatever
 		// the inputs (README "Satisfiability"): its realizability. A T is
 		// checked as realizable checks it, on the program `run` makes.
@@ -2455,6 +2457,7 @@ result<bool> api<node>::decide_valid(tref fm) {
 			const validity_asked_scope asked;
 			TAU_TRY(fm, prepare_decision(fm));
 		}
+		TAU_TRY(fm, second_order::operator_domain<node>(fm, true));
 		// valid() and valid_spec() are both public: the shape check sits
 		// here so neither can hand a term to formula negation or to a
 		// backend that expects a Boolean (issue #132: `valid x:bv[1]`
@@ -2730,6 +2733,7 @@ result<tref> formula_to_solve(tref fm) {
 	// applies to it. It has no meaning, so there is neither a model nor a
 	// refutation: the error is the one satisfiability gives, in every type.
 	TAU_TRY(a, refuse_unresolved_calls<node>(a));
+	TAU_TRY(a, second_order::operator_domain<node>(a, false));
 	if (tau::get(a).find_top(is_temporal_quantifier<node>))
 		return r.with_assert_check_error(code::invalid_argument,
 			"Found temporal quantifier in formula");
@@ -4031,6 +4035,7 @@ result<run_program<node>> run_program<node>::prepare(const rr<node>& nso_rr,
 	result<run_program> r;
 	TAU_TRY_OR(tref applied, nso_rr_apply_to_run<node>(nso_rr),
 		code::internal_error, "Failed to apply definitions");
+	TAU_TRY(applied, second_order::operator_domain<node>(applied, false));
 	TAU_TRY_VOID(check_free_names<node>(applied));
 	TAU_TRY([[maybe_unused]] bool starts, before_start_refusal<node>(applied));
 	if (every_definition) {
@@ -4471,12 +4476,15 @@ result<tref> api<node>::prepare_decision(tref expr) {
 		if (!folded) return r.with_assert_check_error(
 			code::internal_error, "Simplification failed");
 
-		// A spec keeps its own rules for the caller. A formula or term
-		// comes back with its calls and operators expanded.
+		// A spec normally keeps its own rules for the caller. If it
+		// names operator images, expose the whole graph before the
+		// caller decides whether to seek a witness or a counterexample.
 		const bool bare = !tau::get(expr).is(tau::spec);
 		tref checked = folded;
-		if (bare && (joined != expr || (is_formula(folded)
-			&& second_order::has_operator<node>(folded)))) {
+		if (tau::get(folded).find_top(second_order::is_constant_operator<node>)
+			|| (!bare && second_order::holds_operator_value<node>(folded))
+			|| (bare && (joined != expr || (is_formula(folded)
+				&& second_order::has_operator<node>(folded))))) {
 			TAU_TRY(checked, apply_defs(subtree_set<node>{}, folded));
 		}
 		if (tau::get(unwrap_spec<node>(checked)).is(tau::spec)

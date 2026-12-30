@@ -2016,6 +2016,9 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 		return cached_tau_ba_predicate(*this, verdicts, [this, one]() -> result<bool> {
 			result<bool> r;
 			TAU_TRY(tref fm, decided_constant<node>(nso_rr, run_update));
+			// Zero asks for a realizing program, one for a violating
+			// trace. Both range only over admissible operator images.
+			TAU_TRY(fm, second_order::operator_domain<node>(fm, one));
 			// A formula that keeps a quantifier over a temporal scope is not
 			// normalized: a normal form could join `G (all x F A)` to a rule
 			// that looks back. It is started as written. Whether it is 0 is

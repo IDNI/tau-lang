@@ -321,7 +321,9 @@ bf_primary             => op_comp | op_call | ba_constant | variable
                         | ('0' [ typed ])                    :bf_f.
 # an operator that is a constant, `<:r>:hemi(x)`, or written by its values on
 # blocks, `hemi(p -> a, q -> b)(x)`, applied
-op_call                => (uconst [ typed ] | step_op | gh_op | lh_op) '(' _ bf _ ')'.
+op_call                => (uconst [ typed ] | step_op | gh_op | lh_op) '(' _ bf _ ')'
+                        # A comma at this level excludes every unary call and product.
+                        | uconst [ typed ] '(' _ bf (_ ',' _ bf)+ _ ')'.
 # its complement, written without parentheses. Apart from bf_neg, because of a
 # constant that is no operator: <:c>(x)' is <:c> & x'.
 op_comp                => (op_call | op_comp) _ "'".

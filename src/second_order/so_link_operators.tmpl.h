@@ -104,10 +104,16 @@ const std::string* ref_symbol(tref n) {
 } // namespace detail
 
 template <NodeType node>
+bool is_constant_operator(tref n) {
+	const auto* s = detail::ref_symbol<node>(n);
+	return s && is_constant_operator(*s);
+}
+
+template <NodeType node>
 bool is_operator_call(tref n) {
 	const auto* s = detail::ref_symbol<node>(n);
 	return s && (is_operator_name(*s) || is_constant_operator(*s) || *s == apply_in || *s == apply_out
-		|| *s == apply_step);
+		|| *s == apply_step || is_adjacent_call(*s));
 }
 
 template <NodeType node>
@@ -559,16 +565,70 @@ struct constant_operator_pass : operator_syntax<node> {
 		bool moving = false;
 		bool deferred = false;
 		std::vector<std::pair<tref, tref>> at{}; // argument -> value
-		std::set<std::string> names{};           // of the values
 	};
 	std::map<std::string, constant> constants;
 	// A parenthesis after a function constant belongs to the function
 	// linker. Its type can be on another occurrence, even a comparison.
 	std::map<std::string, tref> functions;
+	bool storing = false;
+	bool operand = false;
+	bool has_adjacent = false;
 	/// Of a text that is no command.
 	typename tau::facts_place place = tau::facts_place::refused;
 
 	static std::string shown(const std::string& name) { return "<" + name + ">"; }
+
+	// Complete a partial declaration from a use in a different rule.
+	void note_function(const std::string& name, tref type) {
+		if (auto k = constants.find(name); k != constants.end())
+			fail("the constant " + shown(name) + " has two types, "
+				+ base::type_text(k->second.type) + " and " + base::type_text(type));
+		auto [i, fresh] = functions.try_emplace(name, type);
+		if (!fresh) {
+			auto [n, inner] = base::type_parts(type);
+			auto [m, other] = base::type_parts(i->second);
+			if (tau::get(type).get_string() != tau::get(i->second).get_string()
+				|| (n && m && *n != *m) || !linker<node>::same_base(inner, other))
+				fail("the constant " + shown(name) + " has two types, "
+					+ base::type_text(i->second) + " and " + base::type_text(type));
+			else if ((!other && inner) || (!m && n))
+				i->second = base::named_type(tau::get(type).get_string(),
+					n.value_or(m.value_or(0)), inner ? inner : other);
+		}
+	}
+	// A linked application and a stored corner both retain the kind,
+	// the arity and the element algebra of the original declaration.
+	void note_function(const std::string& name, std::string_view kind,
+		size_t arity, size_t id)
+	{
+		if (!id || is_untyped<node>(id)) return;
+		if (kind == apply_bf) note_function(name, base::named_type("bf",
+			arity, tau::get(get_ba_type_tree<node>(id)).first()));
+		else if (kind == apply_sbf) note_function(name, base::named_type("sbf", arity));
+	}
+
+	void note_operator(const std::string& name, tref type) {
+		const auto op = base::operator_name(type);
+		auto& k = constants[name];
+		if (!k.op.empty() && k.op != op)
+			fail("the constant " + shown(name) + " has two kinds of operator, "
+				+ base::type_text(k.type) + " and " + base::type_text(type));
+		auto [domain, range] = base::algebras_of(type);
+		if (k.type && !domain) return;
+		if (k.domain && base::type_text(k.type) != base::type_text(type))
+			fail("the operator " + shown(name) + " has two types, "
+				+ base::type_text(k.type) + " and " + base::type_text(type));
+		if (auto f = functions.find(name); f != functions.end())
+			fail("the constant " + shown(name) + " has two types, "
+				+ base::type_text(type) + " and " + base::type_text(f->second));
+		k.op = op;
+		k.type = type;
+		k.domain = domain;
+		k.range = range;
+		k.input = this->shape_of(shown(name), domain);
+		k.rows = this->result_shape(shown(name), range);
+		k.atoms = k.rows.functions ? 0 : atom_count(k.input);
+	}
 	/// The names bound around the term being read.
 	std::multiset<std::string> bound;
 	operator_definitions<node> defs;
@@ -588,28 +648,41 @@ struct constant_operator_pass : operator_syntax<node> {
 
 	/// The kinds and the algebras that the constants applied in @p n are written
 	/// with.
-	bool read_kinds(tref n) {
+	bool read_kinds(tref n, bool linked = false) {
 		constants.clear();
 		functions.clear();
+		has_adjacent = false;
 		trefs calls = tau::get(n).select_all(is<node>({ tau::op_call, tau::variable }));
+		if (linked) {
+			for (tref a : tau::get(n).select_all(is<node>({ tau::ref, tau::application }))) {
+				if (const auto* s = ref_symbol<node>(a); s && is_adjacent_call(*s)) {
+					has_adjacent = true;
+					continue;
+				}
+				if (is_constant_operator<node>(a)) {
+					calls.push_back(as_written(a));
+					continue;
+				}
+				if (!is_application<node>(a)) continue;
+				tref v = applied_variable<node>(a);
+				if (!v || !tau::get(v).child_is(tau::uconst_name)) continue;
+				note_function(tau::get(v)[0].get_string(), tau::get(a)[0].get_string(),
+					application_arity<node>(a), tau::get(v).get_ba_type());
+			}
+		}
 		// If the caller uses the same symbol as a rule, keep both uses
 		// until substitution. Their images must satisfy one graph.
 		std::set<std::string> used, later;
 		for (tref c : calls) if (tau::get(c).child_is(tau::uconst_name))
 			used.insert(tau::get(c)[0].get_string());
-		if (!used.empty()) for (tref c : tau::get(n).select_all(is<node, tau::ref>)) {
+		if (!linked && !used.empty()) for (tref c : tau::get(n).select_all(is<node, tau::ref>)) {
 			const auto* s = ref_symbol<node>(c);
 			if (!s || s->starts_with('@')) continue;
 			for (tref x : defs.of(c).constants) {
 				if (tau::get(x).is(tau::ref)) x = as_written(x);
 				const auto& name = tau::get(x)[0].get_string();
 				if (auto row = constant_corner::read(name); row && used.contains(row->name)) {
-					const auto type = tau::get(x).get_ba_type();
-					const auto arity = row->bits.size();
-					if (type && type != untyped_type_id<node>())
-						functions.try_emplace(row->name, row->kind == apply_bf
-							? base::named_type("bf", arity, tau::get(get_ba_type_tree<node>(type)).first())
-							: base::named_type("sbf", arity));
+					calls.push_back(x);
 					continue;
 				}
 				if (!used.contains(name)) continue;
@@ -623,8 +696,12 @@ struct constant_operator_pass : operator_syntax<node> {
 			if (!tau::get(x).child_is(tau::uconst_name)) continue;
 			tref type = annotation(x);
 			const auto& name = tau::get(x)[0].get_string();
+			if (auto row = constant_corner::read(name)) {
+				note_function(row->name, row->kind, row->bits.size(), tau::get(x).get_ba_type());
+				continue;
+			}
 			if (type && base::is_function_type(type)) {
-				functions.try_emplace(name, type);
+				note_function(name, type);
 				continue;
 			}
 			if (!tau::get(x).is(tau::op_call)) continue;
@@ -633,22 +710,8 @@ struct constant_operator_pass : operator_syntax<node> {
 			if (!is_operator_name(op)) fail("the constant " + shown(name) + " is of type "
 				+ base::type_text(type) + ", a tuple or a kernel of "
 				"functions: it is supported when ex or all binds it");
-			constant& k = constants[name];
-			k.deferred = later.contains(name);
-			if (!k.op.empty() && k.op != op)
-				fail("the constant " + shown(name) + " has two kinds of operator");
-			k.op = op;
-			auto [domain, range] = base::algebras_of(type);
-			if (k.type && !domain) continue;
-			k.input = this->shape_of(shown(name), domain);
-			k.rows = this->result_shape(shown(name), range);
-			if (k.domain && base::type_text(k.type) != base::type_text(type))
-				fail("the operator " + shown(name) + " has two types, "
-					+ base::type_text(k.type) + " and " + base::type_text(type));
-			k.type = type;
-			k.domain = domain;
-			k.range = range;
-			k.atoms = k.rows.functions ? 0 : atom_count(k.input);
+			note_operator(name, type);
+			constants[name].deferred = later.contains(name);
 		}
 		if (constants.empty()) return applies || !functions.empty();
 		for (tref x : calls) {
@@ -670,11 +733,55 @@ struct constant_operator_pass : operator_syntax<node> {
 		return true;
 	}
 
+	// The rule was stored before the caller was known. Resolve only
+	// juxtaposition, never a product written with an ampersand.
+	tref resolve_adjacent(tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)) return n;
+		tref ref = t[0].first();
+		const auto* s = ref_symbol<node>(ref);
+		if (!s || !is_adjacent_call(*s)) return n;
+		const auto args = call_arguments<node>(ref);
+		const auto& name = tau::get(args[0])[0][0].get_string();
+		const auto id = t.get_ba_type();
+		auto prime = [&](tref x) { return *s == adjacent ? x : tau::build_bf_neg(x); };
+		if (auto f = functions.find(name); f != functions.end()) {
+			if (base::type_parts(f->second).first != args.size() - 1) {
+				fail(shown(name) + " is applied to " + std::to_string(args.size() - 1)
+					+ " arguments but has type " + base::type_text(f->second));
+				return n;
+			}
+			return prime(build_application<node>(tau::get(f->second).get_string() == "bf"
+				? apply_bf : apply_sbf, args, id));
+		}
+		if (args.size() != 2) {
+			fail(shown(name) + " takes several arguments only with a function type");
+			return n;
+		}
+		if (auto k = constants.find(name); k != constants.end()) {
+			tref call = tau::build_ref(std::string(k->second.op) + shown(name),
+				{ args[1], tau::_0(id) });
+			return prime(tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref, call, id), id));
+		}
+		return tau::build_bf_and(args[0], prime(args[1]));
+	}
+
 	/// @p n without the constants that are applied: a constant followed by a
 	/// parenthesis is an operator applied, or a factor beside another.
 	tref replaced(tref n) {
 		const auto& t = tau::get(n);
 		if (!t.has_child()) return n;
+		// A local rule may be reached only inside a value, or never.
+		// Store it like a separate definition at the prompt. Its uses
+		// are joined to the declarations at the depth of each call.
+		if (!storing && t.is(tau::rec_relation)) {
+			constant_operator_pass rule;
+			std::swap(rule.defs, defs);
+			tref out = rule.run(n);
+			std::swap(rule.defs, defs);
+			if (rule.error) fail(*rule.error);
+			return out;
+		}
 		if (t.is(tau::variable) && t.child_is(tau::uconst_name)) {
 			const auto& name = t[0].get_string();
 			if (constants.contains(name))
@@ -704,14 +811,24 @@ struct constant_operator_pass : operator_syntax<node> {
 		for (tref y : c.children()) ch.push_back(replaced(y));
 		tref y = ch.back(), factor = nullptr;
 		if (!c.child_is(tau::uconst_name)) y = bf(linker<node>::rebuilt(call, ch));
-		else if (auto k = constants.find(c[0].get_string()); k != constants.end())
-			y = value(n, k->first, k->second, y);
 		else if (auto f = functions.find(c[0].get_string()); f != functions.end()) {
 			const auto name = shown(f->first);
 			tref type = annotation(call);
-			y = bf(tau::get(tau::bf_ref, tau::build_ref(name, { y }),
+			ch.erase(ch.begin(), ch.begin() + (type ? 2 : 1));
+			y = bf(tau::get(tau::bf_ref, tau::build_ref(name, ch),
 				variable(name, type ? type : f->second)));
 		}
+		else if (storing && !annotation(call) && !constants.contains(c[0].get_string())) {
+			ch.front() = bf(tau::get(tau::variable, tau::trim_right_sibling(ch.front())));
+			return base::call(complements % 2 ? adjacent_negated : adjacent, ch);
+		}
+		else if (ch.size() != (annotation(call) ? 3u : 2u)) {
+			fail(shown(c[0].get_string()) + " takes several arguments only "
+				"with a function type, as in <:c>:bf<sbf>[2->1](0,1)");
+			return n;
+		}
+		else if (auto k = constants.find(c[0].get_string()); k != constants.end())
+			y = value(n, k->first, k->second, y);
 		else {
 			// In a product the primes belong to the parenthesized factor.
 			ch.pop_back();
@@ -721,19 +838,46 @@ struct constant_operator_pass : operator_syntax<node> {
 		return factor ? term(tau::bf_and, factor, y) : y;
 	}
 
+	// The name is carried through Boolean operations, history, and the
+	// choices of a run. Keep the entire argument, including a nested image.
+	// Neither a member dot nor a closing angle can occur inside the name.
+	static std::string image_key(std::string_view text, bool read = false) {
+		constexpr std::string_view special = "%.<> \n\t\r", codes = "pdlrsntc";
+		std::string key;
+		for (size_t i = 0; i < text.size(); ++i) {
+			if (read && text[i] == '%') {
+				if (++i == text.size()) return {};
+				const auto j = codes.find(text[i]);
+				if (j == codes.npos) return {};
+				key += special[j];
+			} else if (const auto j = special.find(text[i]); !read && j != special.npos) {
+				key += '%';
+				key += codes[j];
+			} else key += text[i];
+		}
+		return key;
+	}
+
+	// A sweep can evict the argument. Its spelling in the key suffices
+	// to read it again, including after a value was printed and pasted.
+	static auto& arguments() {
+		static auto& saved = tau::template create_cache<subtree_unordered_map<node, tref>>();
+		return saved;
+	}
+
 	/// The constant that is the value of @p k at @p arg, named after it.
 	tref named_value(const std::string& name, constant& k, tref arg,
 		std::string of)
 	{
-		std::erase_if(of, [](char c) {
-			return c == '<' || c == '>' || c == ' '; });
-		// a dot is that of a member
-		if (of.size() > 40 || of.find('.') != std::string::npos)
-			of = std::to_string(k.at.size() + 1);
-		while (!k.names.insert(of).second) of += "_";
+		of = image_key(of);
+		if (operand) of = std::string(k.op) + ":" + of;
 		auto image = [&](const std::string& key, tref type) {
-			return bf(variable(tau::get(tau::uconst_name,
-				name + "(" + key + ")"), type)); };
+			tref id = tau::get(tau::uconst_name, name + "(" + key + ")");
+			if (operand && type) {
+				const auto ba = base::type_id(type);
+				return tau::get_typed(tau::bf, tau::build_variable(id, ba), ba);
+			}
+			return bf(variable(id, type)); };
 		tref y = nullptr;
 		if (k.rows.functions) {
 			trefs rows;
@@ -743,6 +887,8 @@ struct constant_operator_pass : operator_syntax<node> {
 			}
 			y = operator_term<node>::build(term_table, 0, k.rows.n, rows, k.rows.bits);
 		} else y = image(of, k.range);
+		if (operand && !k.atoms)
+			arguments().insert_or_assign(tau::get(y).first(), tau::trim_right_sibling(arg));
 		if (asked_hemis && !tau_constant_body_depth && k.op == apply_hemi
 			&& !k.input.functions && !k.rows.functions) {
 			auto& graph = (*asked_hemis)[shown(name)];
@@ -904,15 +1050,6 @@ struct constant_operator_pass : operator_syntax<node> {
 		tref all = graph(k, some);
 		return all ? make(tau::wff_ex, variable(some, k.type), all) : nullptr;
 	}
-	/// Does a definition of the specification @p n apply one of the constants?
-	bool in_definition(tref n) const {
-		return std::ranges::any_of(tau::get(n).get_children(), [&](tref d) {
-			return tau::get(d).is(tau::definitions)
-				&& tau::get(d).find_top([&](tref c) {
-					return tau::get(c).is(tau::uconst_name)
-						&& constants.contains(tau::get(c).get_string());
-				}); });
-	}
 	static bool takes_facts(tref n) {
 		const auto& t = tau::get(n);
 		return t.is(tau::sat_cmd) || t.is(tau::unsat_cmd) || t.is(tau::valid_cmd)
@@ -945,7 +1082,18 @@ struct constant_operator_pass : operator_syntax<node> {
 						rigid_map<node> map(k, local, [&](tref a, const std::string&) {
 							named_value(name, k, a, TAU_TO_STR(a));
 						});
-						tref body = map.reduce(with_name<node>(x, "@" + name, local), !premise);
+						// Only the entire question can choose an extremum.
+						tref body = with_name<node>(x, "@" + name, local);
+						if (operand) {
+							body = map.read(body);
+							if (map.error || map.uses(body)) {
+								fail("the moving argument of " + shown(name) + " in a "
+									"definition needs a finite equality guard or a finite "
+									"domain. An operand cannot choose the operator for "
+									"the whole specification");
+								return x;
+							}
+						} else body = map.reduce(body, !premise);
 						if (!body || t.find_top(is_semantic_operator<node>)) {
 							fail("the operator " + shown(name) + " is one for all time steps. "
 								"Give its moving argument a finite equality guard, use a "
@@ -955,7 +1103,8 @@ struct constant_operator_pass : operator_syntax<node> {
 						}
 						x = body;
 					}
-					if (tref f = fact(k, some)) facts = both(facts, f);
+					if (!operand)
+						if (tref f = fact(k, some)) facts = both(facts, f);
 				}
 				if (!facts) return x;
 				if (!t.find_top(is_semantic_operator<node>)) return make(premise
@@ -983,15 +1132,30 @@ struct constant_operator_pass : operator_syntax<node> {
 		if (t.is(tau::cli)) return defs.line(n, [this](tref c) { return run(c); });
 		if (t.is(tau::cli_command))
 			return map_children<node>(n, [this](tref c) { return run(c); });
-		if (!read_kinds(n)) return n;
+		storing = t.is(tau::def_rr_cmd) || t.is(tau::rec_relation);
+		tref main = !storing && t.find_top(is<node, tau::rec_relation>)
+			? t.find_top(is<node, tau::main>) : nullptr;
+		if (!read_kinds(main ? main : n) && !main) return n;
 		if (constants.empty()) return replaced(n);
-		const bool definition = t.is(tau::def_rr_cmd) || t.is(tau::rec_relation);
-		if (definition || in_definition(n))
+		if (storing) {
 			for (auto& [_, k] : constants) {
 				k.deferred = true;
 				k.moving = false;
 			}
-		if (definition) return replaced(n);
+			return replaced(n);
+		}
+		// These applications can reappear in different operands of a
+		// set operation, or in a later revision. Name them after typing,
+		// just as for calls of a definition.
+		if (tau_constant_body_depth || t.is(tau::run_cmd)
+			|| (t.is(tau::spec) && place == tau::facts_place::conjunct))
+			for (auto& [_, k] : constants)
+				if (!k.moving && k.domain && k.range && !k.input.functions
+					&& !k.rows.functions && linker<node>::same_base(k.domain, k.range))
+					k.deferred = true;
+		if (tau_constant_body_depth && std::ranges::all_of(constants,
+			[](const auto& entry) { return entry.second.deferred; }))
+			return replaced(n);
 		if (takes_facts(n))
 			return with_facts(replaced(n), t.is(tau::valid_cmd));
 		if (place != tau::facts_place::refused

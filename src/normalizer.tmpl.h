@@ -5063,6 +5063,10 @@ private:
 	// The round reads streams and tests the clock at the step of its caller.
 	result<tref> reduced(tref step, typename node::type kind) const {
 		result<tref> r;
+		// Compare rounds as functions of their image choices. In
+		// particular a test in a round can be negated by the caller.
+		// Its operator's domain is imposed only on the final question.
+		TAU_TRY(step, second_order::name_operator_images<node>(step));
 		// The values put in can cover a divisor. Then the quotient folds as any other,
 		// which its mark prevented, and a normal form keeps no mark.
 		if (has_division<node>(step))

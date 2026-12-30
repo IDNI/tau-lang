@@ -6288,6 +6288,15 @@ result<typename interpreter<node>::update_plan>
 	if (!update) return r;
 	if (update != marked) LOG_DEBUG << "Update with its reads "
 		"of steps that do not exist decided: " << LOG_FM(update);
+	// On lifting, the images in the update belong to the run. Check
+	// extension before substituting the already chosen values, even
+	// for old arguments that no surviving rule of the run mentions.
+	TAU_TRY(update, second_order::name_operator_images<node>(update));
+	if (second_order::holds_operator_value<node>(update)) {
+		trefs earlier;
+		for (const auto& [key, _] : constants_) earlier.push_back(key->get());
+		TAU_TRY(update, second_order::operator_domain<node>(update, false, earlier));
+	}
 	TAU_TRY(auto readings, division_readings<node>(update));
 	const htref read_update = tau::geth(readings.low);
 	const assignment<node> bound = chosen_constants();

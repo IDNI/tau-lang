@@ -99,9 +99,43 @@ Beside semantic operators it is joined by `&&&`, or its complement by `|||`. Ove
 
 A rule can apply a constant to its parameter. Keep its kind and name on
 the call, as in `@hemi<:h>(x,0:sbf)`. The zero carries the algebra through
-inference. After expansion the arguments of every call are known, including
-those in indexed rounds. The same constant pass builds the joint graph
-and puts its axioms on the appropriate side of the question.
+inference. After substitution, `name_operator_images` gives each image an
+element name containing the kind and the complete escaped argument. A
+round, a quotation and a definition can all supply pairs to one graph.
+The tree cache holds the arguments while available. The name also carries
+the text needed to recover an argument after collection or a read back.
+
+Fix a depth and an assignment to all element names at that depth. For each
+operator collect every pair of argument and image, following arguments
+that themselves use images. Write D for the conjunction of the conditions
+that each graph extends to one operator of its declared kind. A choice of
+operators yields such an assignment. Conversely, choose an extension of
+each graph. Induction from the innermost application out gives exactly the
+assigned values, even if different argument expressions turn out equal.
+Thus witnesses satisfy `D && P` and counterexamples satisfy `D && !P`.
+Putting D inside a negation would let an impossible assignment witness it.
+
+`operator_domain` builds D with the same existential graph and elimination
+as a direct command. For a program set, intersect the whole expression with
+D after preparing the literals. A complement applies only to its operand.
+Two different image names alone do not justify splitting an intersection.
+The zero test of a literal seeks a realizing program and its one test seeks
+a violating trace. These choices depend only on the local question. An
+outer `valid` says nothing about which question a quotation asks.
+
+The name of a constant is local to the depth of its use, including a use
+through a definition. A nested specification is a separate value. Lifting
+an update into a run brings its applications to the running depth. Include
+the pairs already chosen there before substituting the stored values.
+This tests extension even if the old and new arguments are different.
+
+A guarded moving read in an expanded operand can reduce to a fixed list
+of images. An unguarded read over an infinite algebra may still need the
+direction of the complete question. Choosing the zero or greatest hemi
+inside an operand would give the enclosing complement the wrong choices.
+The delayed pass currently refuses such a residual read. This can lose a
+decidable one-direction question through a definition, tracked in
+`constant_hemi_zero_map_meets_a_moving_predicate`.
 
 To print a hemi, partition its arguments into disjoint cells. On a cell
 inside at least one argument use the meet of the images of all arguments
@@ -251,9 +285,9 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
   is the order of numbers, and an atom with it is not read as one of the algebra.
 - An accepted block stays accepted when its formula is negated, joined with others or grows.
   A new rule that accepts more has to be checked for this.
-- A constant is replaced in the whole command at once, before a part of it is read on its own.
-  Naming the values inside one operand of `&&&` or `|||` gives that operand an operator of its
-  own.
+- A direct command reads the constant before splitting either side of
+  `&&&` or `|||`. An application still waiting for its arguments names a
+  value when they arrive. Only the complete question restricts the choices.
 - What is known of a constant is a conjunct of a formula that is decided or run and a premise of
   one that is asked to be valid. A command says which by its name. A specification file and a text
   given to the library say it by `get_options::operator_facts`; without it a constant operator is
@@ -294,8 +328,16 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
 - Transitive and symmetric hemis.
 - The two axioms for constants, and constants from or to functions.
 - Printing solutions for operators other than element-valued constant hemis.
-- Unindexed recurrences with a constant operator. On an infinite algebra
-  even an increasing sequence of images can grow forever.
+- Unindexed recurrences that feed new arguments to a constant operator.
+  At fixed arguments there are only finitely many image names. One
+  occurrence in every row can use the same name. On an infinite algebra
+  even an increasing sequence of arguments can grow forever. For example,
+  partition one into arbitrarily many nonempty cells starting with a
+  proper part q. A hemi sends each cell to its successor and the last to
+  zero, taking the union of the successors of cells met by its argument.
+  Starting with q and adjoining the image at each step takes as many
+  cells as the partition supplies. This rules out a uniform round bound.
+  It does not prove that existence of a stabilizing map is undecidable.
 - An argument with a variable of `fall` or `fex` around it. These become the values at 0 and 1,
   which is right for Boolean functions only: `h(x) & x'` is 0 at both, and `fex x (h(x) & x')` is
   0 only when h(x) <= x for all x. It would be a condition on all x, as in a formula.

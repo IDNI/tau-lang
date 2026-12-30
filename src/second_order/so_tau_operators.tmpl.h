@@ -208,29 +208,38 @@ result<tref> eliminate_operators_in(tref n, size_t& names) {
 } // namespace detail
 
 template <NodeType node>
-result<tref> eliminate_operators(tref phi) {
+result<tref> name_operator_images(tref phi) {
 	using tau = tree<node>;
 	result<tref> r;
-	// A function parameter can now have been replaced by a constant.
-	if (tref flat = constant_functions_as_elements<node>(phi); flat != phi) {
-		TAU_TRY(phi, define_steps<node>(flat));
-	}
-	// All calls of a definition now have actual arguments. Give the
-	// constant pass the entire graph, including calls from other rules.
-	auto delayed = [](tref n) {
-		const auto* s = detail::ref_symbol<node>(n);
-		return s && is_constant_operator(*s);
-	};
-	if (phi && tau::get(phi).find_top(delayed)) {
+	// Substitution gives the arguments, but this may still be a round,
+	// a literal, or a subformula. None of those chooses an operator.
+	if (phi && tau::get(phi).find_top(is_constant_operator<node>)) {
 		use_hooks_guard<node> off(false);
+		const scoped_value highlighting{ pretty_printer_highlighting, false };
+		const scoped_value indenting{ pretty_printer_indenting, false };
+		const print_read_back_types_scope read_back;
 		auto restore = [&](tref n) {
 			const auto& t = tau::get(n);
-			if (!t.is(tau::bf_ref) || !delayed(t.first())) return n;
+			if (!t.is(tau::bf_ref) || !is_constant_operator<node>(t.first())) return n;
 			return detail::constant_operator_pass<node>::as_written(t.first());
 		};
 		phi = post_order<node>(phi).apply_unique(restore);
-		TAU_TRY(phi, constant_operators<node>(phi, validity_asked
-			? tau::facts_place::premise : tau::facts_place::conjunct));
+		detail::constant_operator_pass<node> p;
+		p.operand = true;
+		p.read_kinds(phi, true);
+		if (p.error) return r.with_error(code::type_error, *p.error);
+		phi = p.replaced(phi);
+		if (p.error) return r.with_error(code::type_error, *p.error);
+		// In the ordinary case only typed image variables were made.
+		if (std::ranges::none_of(p.constants, [](const auto& entry) {
+			return entry.second.atoms || entry.second.moving; })
+			&& !tau::get(phi).find_top(is<node, tau::op_call>))
+			return r.with_value(phi);
+		if (std::ranges::any_of(p.constants, [](const auto& entry) {
+			return entry.second.moving; })) {
+			phi = p.with_facts(phi, false);
+			if (p.error) return r.with_error(code::type_error, *p.error);
+		}
 		TAU_TRY(phi, link_operators<node>(phi));
 		auto& defs = definitions<node>::instance();
 		phi = infer_ba_types<node>(phi, defs.get_global_scope(), defs.get_definition_heads(),
@@ -239,6 +248,18 @@ result<tref> eliminate_operators(tref phi) {
 			"the arguments and values of the constant operator have incompatible types");
 		TAU_TRY(phi, define_steps<node>(phi));
 	}
+	return r.with_value(phi);
+}
+
+template <NodeType node>
+result<tref> eliminate_operators(tref phi) {
+	using tau = tree<node>;
+	result<tref> r;
+	// A function parameter can now have been replaced by a constant.
+	if (tref flat = constant_functions_as_elements<node>(phi); flat != phi) {
+		TAU_TRY(phi, define_steps<node>(flat));
+	}
+	TAU_TRY(phi, name_operator_images<node>(phi));
 	if (!has_operator<node>(phi)) return r.with_value(phi);
 	// `F [t >= k]`, step k exists, stands beside a comparison that reads step k
 	// over finite traces (guard_reads_outside_trace). It holds no variable, so it
@@ -249,6 +270,91 @@ result<tref> eliminate_operators(tref phi) {
 			&& tau::get(t.first()).child_is(tau::constraint)); };
 	return detail::eliminate_blocks<node>(phi, std::move(r), has_operator<node>,
 		over_time, detail::eliminate_operators_in<node>);
+}
+
+template <NodeType node>
+result<tref> operator_domain(tref n, bool premise, const trefs& chosen) {
+	using tau = tree<node>;
+	using pass = detail::constant_operator_pass<node>;
+	result<tref> r;
+	if (!holds_operator_value<node>(n) && chosen.empty()) return r.with_value(n);
+	use_hooks_guard<node> off(false);
+	pass p;
+	trefs pending{ n };
+	pending.insert(pending.end(), chosen.begin(), chosen.end());
+	subtree_unordered_set<node> seen;
+	// Only a variable at this depth counts. A quoted specification
+	// has a graph of its own. An argument can itself name an image.
+	for (size_t i = 0; i < pending.size(); ++i) {
+		for (tref v : tau::get(pending[i]).select_all([](tref x) {
+			const auto& t = tau::get(x);
+			return t.is(tau::variable) && t.child_is(tau::uconst_name);
+		})) {
+			if (!seen.insert(v).second) continue;
+			const auto& var = tau::get(v);
+			const auto& key = var[0].get_string();
+			const size_t at = key.find("(@");
+			if (at == key.npos || !key.ends_with(')')) continue;
+			const auto id = var.get_ba_type();
+			if (auto row = constant_corner::read(key)) {
+				p.note_function(row->name, row->kind, row->bits.size(), id);
+				continue;
+			}
+			const auto colon = key.find(':', at);
+			if (colon == key.npos) continue;
+			const auto op = std::string_view(key).substr(at + 1, colon - at - 1);
+			if (!is_operator_name(op)) continue;
+			const auto name = key.substr(0, at);
+			if (!id || is_untyped<node>(id)) return r.with_error(code::type_error,
+				"the algebra of the operator " + pass::shown(name) + " is unknown");
+			const tref base = tau::get(get_ba_type_tree<node>(id)).first();
+			const tref type = tau::get(node(tau::type, dict(std::string(op.substr(1)))), base, base);
+			p.note_operator(name, type);
+			auto& k = p.constants.at(name);
+			// Columns of a finite hemi or xhemi are independent.
+			if (k.atoms && k.op != apply_hom) continue;
+			tref arg = nullptr;
+			auto& cache = pass::arguments();
+			if (auto it = cache.find(v); it != cache.end()) arg = it->second;
+			else {
+				const auto text = pass::image_key(std::string_view(key).substr(
+					colon + 1, key.size() - colon - 2), true);
+				if (text.empty()) return r.with_error(code::type_error, "invalid operator image");
+				if (text.starts_with("#b") && pack_modular_width<node>(id) == text.size() - 2)
+					arg = pack_modular_constant<node>(id, text.substr(2));
+				else {
+					typename tau::get_options opts{ .parse = { .start = tau::bf },
+						.reget_with_hooks = false };
+					TAU_TRY(arg, tau::get("(" + text + ") & 1:" + pass::type_text(base), opts));
+				}
+				cache.emplace(v, arg);
+			}
+			pending.push_back(arg);
+			k.at.emplace_back(arg, tau::get_typed(tau::bf, v, id));
+		}
+	}
+	if (p.error) return r.with_error(code::type_error, *p.error);
+	if (p.constants.empty()) return r.with_value(n);
+	tref says = nullptr;
+	const auto some = pass::free_name(n);
+	for (auto& [_, k] : p.constants) {
+		// After simplification a hom may have only part of its
+		// partition left. Ask for an extension of those pairs.
+		if (k.atoms != k.at.size()) k.atoms = 0;
+		if (tref fact = pass::fact(k, some)) says = pass::both(says, fact);
+	}
+	if (!says) return r.with_value(n);
+	if (!tau::get(n).is(tau::wff)) return r.with_error(code::type_error,
+		"the graph of a constant operator needs a formula to decide");
+	TAU_TRY(says, link_operators<node>(says));
+	says = infer_ba_types<node>(says, nullptr, nullptr,
+		{ .use_defaults = true, .diagnostics = &r.report(), .comparisons_wait = true }).first;
+	if (!says) return r.with_error(code::type_error,
+		"the arguments and values of the constant operator have incompatible types");
+	TAU_TRY(says, eliminate_operators<node>(says));
+	says = canonize_quantifier_ids<node>(says);
+	return r.with_value(premise ? tau::build_wff_imply(says, n)
+		: tau::build_wff_and(n, says));
 }
 
 } // namespace idni::tau_lang::second_order

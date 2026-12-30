@@ -1248,12 +1248,15 @@ result<tref> functions_linked(tref fm, bool asks, const std::vector<htref>* head
 	TAU_TRY(fm, second_order::link_functions<node>(fm, asks, heads));
 	if (!fm) return r.with_value(nullptr);
 	const auto defs = definitions_by_sig<node>(definitions_read_by_calls<node>(fm));
-	// A symbolic image can add a new element at every round. The
-	// repeated-row search cannot decide convergence of such a family.
+	// A symbolic image can add a new element at every round. Fixed
+	// arguments add only a fixed list of constants, even in a step
+	// rule. They are the same parameters of every row of the search.
 	for (const auto& d : defs) {
 		if (!d.sig.offset_arity || !tau::get(d.body).find_top([](tref x) {
-			const auto* s = second_order::detail::ref_symbol<node>(x);
-			return s && second_order::is_constant_operator(*s);
+			if (!second_order::is_constant_operator<node>(x)) return false;
+			return !second_order::detail::rigid_map<node>::fixed_argument(
+				second_order::call_arguments<node>(x).front(), std::set<std::string>{},
+				[](const std::string&) { return false; }, false);
 		})) continue;
 		auto fixed = [&](tref x) {
 			if (!is<node, tau::ref>(x)) return false;

@@ -540,6 +540,9 @@ struct choices {
 template <NodeType node>
 std::optional<choices> choices_of(tref fm) {
 	using tau = tree<node>;
+	// Two different image names can constrain one operator. They
+	// cannot establish independence of the two operands.
+	if (second_order::holds_operator_value<node>(fm)) return std::nullopt;
 	if (tau::get(fm).find_top([](tref n) {
 		const auto& x = tau::get(n);
 		return x.is(tau::ref) || x.is(tau::capture) || (x.is_ba_constant()
@@ -857,14 +860,27 @@ result<program_set_expr<node>> prepare_literals(
 	if (e.prepared_intersection && !in_run)
 		return result<program_set_expr<node>>{ e };
 	std::map<tref, tref> prepared;
-	return map_literals<node>(e, [&](tref spec) -> result<tref> {
+	result<program_set_expr<node>> r;
+	trefs images;
+	TAU_TRY(auto set, map_literals<node>(e, [&](tref spec) -> result<tref> {
 		result<tref> r;
 		if (auto it = prepared.find(spec); it != prepared.end())
 			return r.with_value(it->second);
 		r = prepare_literal<node>(spec, in_run);
 		if (r.has_value()) prepared.emplace(spec, r.value());
+		if (r.has_value() && second_order::holds_operator_value<node>(r.value()))
+			images.push_back(r.value());
 		return r;
-	});
+	}));
+	// Put the condition outside even a complemented literal. A run
+	// will include its earlier choices at the revision boundary.
+	if (!in_run && !images.empty()) {
+		using expr = program_set_expr<node>;
+		const tref top = tree<node>::_T();
+		TAU_TRY(tref domain, second_order::operator_domain<node>(top, false, images));
+		if (domain != top) set = expr::intersection(std::move(set), expr::literal(domain));
+	}
+	return r.with_value(std::move(set));
 }
 
 } // namespace program_set_detail
