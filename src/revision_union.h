@@ -24,24 +24,38 @@ namespace idni::tau_lang {
 template <NodeType node>
 trefs constants_of(tref fm);
 
-/// @p fm with each value of the constants that a union compiles to.
+/// A constant of @p fm that chooses a side of a union, or whether a program is in a set:
+/// it is tested against 0 alone, or is 0 or 1. nullptr for none.
 template <NodeType node>
-trefs sides_of_union(tref fm) {
+tref choice_in(tref fm) {
 	using tau = tree<node>;
 	for (tref c : constants_of<node>(fm)) {
 		const tref u = tau::get(c).find_top(is_uconst<node>);
 		const std::string name = u ? tau::get(u).get_string() : "";
-		if (!is_hidden_choice_constant_name(name)
-			|| is_hidden_prediction_constant_name(name)) continue;
-		const size_t type = tau::get(c).get_ba_type();
-		trefs out;
-		for (tref x : { tau::_0(type), tau::_1(type) })
-			std::ranges::copy(sides_of_union<node>(rewriter::replace<node>(
-				fm, subtree_map<node, tref>{ { c, x } })),
-				std::back_inserter(out));
-		return out;
+		if (is_hidden_choice_constant_name(name)
+			&& !is_hidden_prediction_constant_name(name)) return c;
 	}
-	return { fm };
+	return nullptr;
+}
+
+/// @p fm with the choice @p c made as @p x.
+template <NodeType node>
+tref with_choice(tref fm, tref c, tref x) {
+	return rewriter::replace<node>(fm, subtree_map<node, tref>{ { c, x } });
+}
+
+/// @p fm with each value of the constants that a union compiles to.
+template <NodeType node>
+trefs sides_of_union(tref fm) {
+	using tau = tree<node>;
+	const tref c = choice_in<node>(fm);
+	if (!c) return { fm };
+	const size_t type = tau::get(c).get_ba_type();
+	trefs out;
+	for (tref x : { tau::_0(type), tau::_1(type) })
+		std::ranges::copy(sides_of_union<node>(with_choice<node>(fm, c, x)),
+			std::back_inserter(out));
+	return out;
 }
 
 /// Rules of a run and those of an update that share an output with them, or with others

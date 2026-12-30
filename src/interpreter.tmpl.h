@@ -8238,6 +8238,29 @@ struct interpreter<node>::revision_steps {
 			[&](const auto& g) { return prior_of(g, fm); });
 		return play();
 	}
+	// The values of the constants of @p fm that its game from here is won for. The sides of
+	// an update are chosen once, before its first input, so each way to choose them has a
+	// game of its own, and one that is won is enough. One game of them all would follow
+	// what every way asks, at the same time.
+	result<tref> values_won(tref fm) {
+		const tref c = choice_in<node>(fm);
+		if (!c) return from_here(fm, [&] {
+			return ltl_constants_condition<node>(fm); });
+		const size_t type = tau::get(c).get_ba_type();
+		result<tref> r{ tau::_F() };
+		for (tref x : { tau::_0(type), tau::_1(type) }) {
+			const tref way = with_choice<node>(fm, c, x);
+			if (tau::get(way).equals_F()) continue;
+			auto won = values_won(way);
+			const tref values = won.has_value() ? won.value() : nullptr;
+			if (values && tau::get(values).equals_F()) continue;
+			if (values) return std::move(won).with_value(
+				tau::build_wff_and(tau::build_bf_eq(c, x), values));
+			// not decided: this is said where no other way is won
+			r = std::move(won);
+		}
+		return r;
+	}
 	// Only a candidate we may install tries to eliminate an unread input.
 	// A goal probe gives up if it cannot play the formula directly.
 	auto on_game_clock(tref& fm, tref* unread = nullptr) {
@@ -9085,8 +9108,7 @@ struct interpreter<node>::update_candidates {
 			return unknown("the revised specification reads a fixed step already played");
 		}
 		if (const trefs fresh = constants_of<node>(fm); !fresh.empty()) {
-			auto condition = steps.from_here(fm, [&] {
-				return ltl_constants_condition<node>(fm); });
+			auto condition = steps.values_won(fm);
 			tref cond = condition.has_value() ? condition.value() : nullptr;
 			if (!cond || tau::get(cond).equals_F()) {
 				failures.emplace_back(t.alt, std::move(condition).report());
@@ -11753,21 +11775,13 @@ tref interpreter<node>::written_form(tref fm, std::string& why) const {
 				"in the specification it plays, so the union over its values cannot be written");
 		// Selector guards test zero against nonzero, and memberships are
 		// bits. The union over 0 and 1 therefore covers every choice.
-		for (tref c : constants_of<node>(fm)) {
-			tref u = tau::get(c).find_top(is_uconst<node>);
-			if (!u) continue;
-			const std::string& name = tau::get(u).get_string();
-			if (!is_hidden_choice_constant_name(name)
-				|| is_hidden_prediction_constant_name(name)) continue;
+		if (const tref c = choice_in<node>(fm)) {
 			const size_t type = tau::get(c).get_ba_type();
 			tref value = nullptr;
 			for (tref v : { build_bf_f_type<node>(type),
 				build_bf_t_type<node>(type) })
 			{
-				subtree_map<node, tref> at;
-				at.emplace(c, v);
-				tref part = written_form(rewriter::replace<node>(fm, at),
-					why);
+				tref part = written_form(with_choice<node>(fm, c, v), why);
 				if (!part) return nullptr;
 				use_hooks_guard<node> hooks_off(false);
 				value = value ? tau::build_bf_or(value, part) : part;
