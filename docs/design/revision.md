@@ -209,6 +209,9 @@ boundary `rule_cursor` advances the written rules and their regions alike.
   What a way asks after values from which it cannot go on is read off its own nearest values,
   never off another way, which can have nearer ones. An update that asks nothing new of any
   way leaves the one that runs.
+  A goal on outputs of its own has no say in this. The sides are weighed without it, and it
+  is asked beside the one that is played. Where a goal speaks of an output of the choice, the
+  run still keeps no other side open.
 - **What is played of several ways** follows the order of choice, as at any step that leaves a
   choice. Each way has its first answer to a step. Where these differ for the first time, for
   the least values before and inputs, the way with the first one is played. An answer that

@@ -8691,10 +8691,8 @@ struct interpreter<node>::revision_input {
 
 		// Normalizing several ways together would also give their intersections.
 		if (has_hidden_choice_constant<node>(update)) update_ways = ways_of(update);
-		if (std::ranges::any_of(update_ways, [](const rule_ways& x) {
-			return std::ranges::any_of(x.ways, [](const htref& way) {
-				return has_hidden_choice_constant<node>(way->get()); }); }))
-					update_ways.clear();
+		if (std::ranges::none_of(update_ways, [](const rule_ways& x) {
+			return x.ways.size() > 1; })) update_ways.clear();
 
 		if (run.time_point > 0 && (revision_history_steps || run.history_.kept_from() > 0))
 			run.carry_past_operators(run.time_point - 1);
@@ -8720,8 +8718,18 @@ struct interpreter<node>::revision_input {
 			}
 			x = std::move(ready);
 		}
-		if (std::ranges::any_of(update_ways, [](const rule_ways& x) {
-			return x.ways.empty(); })) update_ways.clear();
+		// No side is open while a rule hangs on a constant still to be chosen. A goal,
+		// as a complement leaves one, may hold it: it is asked beside the sides.
+		auto hangs = [](const htref& way) {
+			trefs parts;
+			::idni::tau_lang::gather_top_conjuncts<node>(way->get(), parts);
+			return std::ranges::any_of(parts, [](tref c) {
+				return has_hidden_choice_constant<node>(c)
+					&& !revision_steps::is_goal(c); });
+		};
+		if (std::ranges::any_of(update_ways, [&](const rule_ways& x) {
+			return x.ways.empty() || std::ranges::any_of(x.ways, hangs); }))
+				update_ways.clear();
 		if (update_ways.empty()) {
 			TAU_TRY(shifted, prepared(update));
 			if (!shifted) return r;
@@ -9127,9 +9135,10 @@ struct interpreter<node>::revision_steps {
 	}
 
 	// Only a successful choice changes the update on the run's clock.
-	// With goals or no decision, revise the first ways as ordinary rules.
+	// Without a decision, or with a goal on an output of a choice, the hidden
+	// constants of the update choose, and no other way stays open.
 	result<std::optional<rules_that_stay<node>>> revise_ways(
-		const trefs& goals_beside, std::vector<rule_ways>& ways_after)
+		std::vector<rule_ways>& ways_after)
 	{
 		result<std::optional<rules_that_stay<node>>> r;
 		auto& by_way = input.update_ways;
@@ -9155,7 +9164,6 @@ struct interpreter<node>::revision_steps {
 				return x.ways.size() > 1; })) return r.with_value(std::nullopt);
 			by_way = input.ways_of(input.shifted);
 		}
-		if (!goals_beside.empty()) return r.with_value(std::nullopt);
 		// what the past operators of any way remember is asked in all of them
 		past_as_outputs<node> of_ways(time_point);
 		for (const auto* rules : { &older, &by_way })
@@ -9180,12 +9188,16 @@ struct interpreter<node>::revision_steps {
 		for (const ways_meeting& x : ways_that_meet<node>(older, by_way)) {
 			std::vector<stages> asks, by;
 			trefs ways;
+			// A goal shares no output with a choice where its own rules have none.
+			// It is asked beside the rules then, as without a choice.
+			const bool goals_beside = x.older.ways.size() == 1
+				&& x.by.ways.size() == 1 && bits.empty();
 			auto take = [&](const rule_ways& from, auto& to, bool incoming) {
 				trefs goals;
 				for (const htref& way : from.ways) {
 					ways.push_back(way->get());
 					auto one = rule_steps(way->get(), &goals, &of_ways, false, incoming);
-					if (!one || !goals.empty()) return false;
+					if (!one || (!goals.empty() && !goals_beside)) return false;
 					to.push_back(std::move(*one));
 				}
 				return true;
@@ -9249,6 +9261,8 @@ struct interpreter<node>::update_candidates {
 		std::vector<rules_met> met = {};
 		// The game can reuse the fixed steps read for expansion.
 		tref played = nullptr;
+		// Made of the revised rules: the other ways stay open beside it.
+		bool of_rules = false;
 	};
 	using list = std::vector<candidate>;
 
@@ -9259,7 +9273,7 @@ struct interpreter<node>::update_candidates {
 	interpreter& run = steps.run;
 	const revision_input& input = steps.input;
 	bool dropped_named = false;
-	// All candidates for the selected rules keep the same open ways.
+	// All candidates made of the revised rules keep the same open ways.
 	std::vector<rule_ways> ways = {};
 	list order = {};
 	std::unordered_set<tref> seen = {}, update_alone = {}, refuted = {};
@@ -9340,7 +9354,7 @@ struct interpreter<node>::update_candidates {
 			out.push_back({ both });
 		}
 		out.push_back(without_goals(std::move(asked), running, both));
-		for (candidate& c : out) c.met = met;
+		for (candidate& c : out) c.met = met, c.of_rules = true;
 		return out;
 	}
 
@@ -9654,7 +9668,7 @@ struct interpreter<node>::update_candidates {
 		tref both = with_kept(build_wff_and<node>(parts));
 		if (refuted.contains(both)) return c.fm;
 		order.insert(order.begin() + static_cast<std::ptrdiff_t>(at + 1),
-			candidate{ c.fm, kind::ordinary, both });
+			candidate{ .fm = c.fm, .keeps_goals = both, .of_rules = c.of_rules });
 		plan.info("the revision keeping every running goal is "
 			"refuted; the running goals whose game is still "
 			"won from the values already played are kept",
@@ -9708,7 +9722,8 @@ struct interpreter<node>::update_candidates {
 			if (update_alone.contains(fm)) update_alone.insert(written);
 			const auto& c = order[at];
 			order.insert(order.begin() + static_cast<std::ptrdiff_t>(at),
-				candidate{ written, c.how, c.keeps_goals, {}, {}, c.met });
+				candidate{ .fm = written, .how = c.how, .keeps_goals = c.keeps_goals,
+					.met = c.met, .of_rules = c.of_rules });
 		}
 		return true;
 	}
@@ -10032,7 +10047,7 @@ result<typename interpreter<node>::update_plan>
 	}
 	if (!one_by_one.body)
 		older_asks = steps.rule_steps(revised_part, &goals_beside, &remembered, clocked);
-	if (older_asks) { TAU_TRY(stay, steps.revise_ways(goals_beside, ways_after)); }
+	if (older_asks) { TAU_TRY(stay, steps.revise_ways(ways_after)); }
 	if (!shifted_update) {
 		TAU_TRY(shifted_update, input.prepared(update));
 		if (!shifted_update) return r;
@@ -10080,12 +10095,13 @@ result<typename interpreter<node>::update_plan>
 	using candidate = typename update_candidates::candidate;
 	using kind = typename update_candidates::kind;
 	auto& candidates = search.order;
-	if (by_rules) {
+	search.ways = std::move(ways_after);
+	if (by_rules)
 		candidates = search.beside_goals(rules_left, stay->met, goals_beside);
-		search.ways = std::move(ways_after);
-	} else if (one_by_one.body) search.by_definition(one_by_one, shifted_update);
+	else if (one_by_one.body) search.by_definition(one_by_one, shifted_update);
 	else if (nothing_to_revise)
-		search.add(candidates, { search.with_kept(shifted_update) });
+		search.add(candidates, { .fm = search.with_kept(shifted_update),
+			.of_rules = true });
 	else search.first(revision, revised_clause, shifted_update);
 
 	// Each game below plays its candidate from this step, as
@@ -10139,6 +10155,7 @@ result<typename interpreter<node>::update_plan>
 		typename update_candidates::trial trial{ given, alt };
 		TAU_TRY(const bool won, search.decide(trial, cand.how));
 		if (!won) continue;
+		if (!cand.of_rules) search.ways.clear();
 		TAU_TRY(auto plan, search.winner(trial, cand, revised_clause, one_by_one));
 		return r.with_assert_check_value(std::move(plan));
 	}
