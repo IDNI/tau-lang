@@ -1176,7 +1176,10 @@ std::variant<tref, inference_error, parse_error> update(
 		if (context(n)) type_environment.push_back(n);
 		return true;
 	};
-	post_order<node>(r).search(leave, enter);
+	// A part reads the same types at each place it has in this scope. Only the message
+	// about a default names the place.
+	if (log_defaults) post_order<node>(r).search(leave, enter);
+	else post_order<node>(r).search_unique(leave, enter);
 	if (error) return std::move(*error);
 	auto root = changes.find(r);
 	return root == changes.end() ? r : root->second;
@@ -1447,12 +1450,13 @@ template <NodeType node>
 std::variant<typeables_type_id_map<node>, inference_error> get_scope_typeables(tref n) {
 	using tau = tree<node>;
 	trefs todo{n}, found;
+	subtree_unordered_set<node> met;
 	while (!todo.empty()) {
 		poll_limits();
 		tref x = todo.back();
 		todo.pop_back();
 		const auto& t = tau::get(x);
-		if (t.is(tau::offset)) continue;
+		if (t.is(tau::offset) || !met.insert(x).second) continue;
 		// Exact min and max compute a width from their operands. Only
 		// the result shares the type of the function.
 		if (arith_overflow_off && (t.is(tau::bf_min) || t.is(tau::bf_max)))
