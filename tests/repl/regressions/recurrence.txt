@@ -2317,6 +2317,27 @@ finite_function_head_distinguishes_a_test_from_a_read_in_the_body
 	> sat always q()
 	> sat always r()
 
+# The same function behind k, which hands its argument on. At 0 and 1 the value is 0, and the
+# read of the next step is not used.
+finite_function_head_test_stands_behind_another_call
+	right T
+	> set ltl-semantics finite
+	> h[0](u:sbf, u:sbf, w:sbf):sbf := w. h[0](u:sbf, v:sbf, w:sbf):sbf := 0. h[n](u:sbf, v:sbf, w:sbf):sbf := h[n-1](u, v, w)
+	> k(v:sbf):sbf := v
+	> g[n](w:sbf, u:sbf, v:sbf):sbf := k(h[n](u, v, w))
+	> r[n]() := g[n](o1[t+1]:sbf, 0:sbf, 1:sbf) = 0
+	> sat always r()
+
+# Here the read of the next step is what the head of h tests, and the last step has none.
+finite_function_head_behind_another_call_cannot_test_a_missing_value
+	right refused
+	> set ltl-semantics finite
+	> h[0](u:sbf, u:sbf, w:sbf):sbf := w. h[0](u:sbf, v:sbf, w:sbf):sbf := 0. h[n](u:sbf, v:sbf, w:sbf):sbf := h[n-1](u, v, w)
+	> k(v:sbf):sbf := v
+	> g[n](w:sbf, u:sbf, v:sbf):sbf := k(h[n](u, v, w))
+	> r[n]() := g[n](1:sbf, o1[t+1]:sbf, 1:sbf) = 1
+	> sat always r()
+
 # Folding y | z to zero changes the subtree in which x occurs. The
 # equality still needs x. At the last step the other disjunct matters:
 # l(1) is false by its first conjunct. A star makes the equality true.

@@ -465,9 +465,10 @@ struct expansion_rules {
 	using slot = std::pair<rr_sig, size_t>;
 	// A parameter passed only to other unread positions brings no
 	// comparison. Head tests, indexes and unresolved calls count as uses.
-	// Of those uses, keep apart the ones that can select a rule.
+	// @p tested gets those of them that a head can test, also behind calls inside
+	// the arguments of a call.
 	std::set<slot> observed_arguments(std::set<slot>* tested = nullptr) const {
-		std::map<slot, std::vector<slot>> sources;
+		std::map<slot, std::vector<slot>> sources, nested;
 		std::vector<slot> heads, todo;
 		for (const auto& [head, body] : ordered) {
 			poll_limits();
@@ -502,34 +503,40 @@ struct expansion_rules {
 			for (tref n : tau::get(body->get()).select_top([](tref x) {
 				return is<node, tau::capture>(x) || is_definition_call<node>(x); })) {
 				const auto to = definition_call_signature<node>(n);
-				if (!to || !by_call.contains(*to)) { note(n, todo); continue; }
-				// Plain calls count as uses already. A head can still
-				// test an argument forwarded through one.
-				if (!to->offset_arity) {
+				if (!to || !to->offset_arity || !by_call.contains(*to)) {
 					note(n, todo);
-					if (!tested) continue;
+					continue;
 				}
 				const tref ref = unwrap_to_ref<node>(n);
 				note(tau::get(ref).find_top(is<node, tau::offsets>), todo);
 				const auto args = second_order::call_arguments<node>(ref);
 				for (size_t j = 0; j < args.size(); ++j) note(args[j], sources[{ *to, j }]);
 			}
+			if (tested) for (tref n : tau::get(body->get()).select_all(is_definition_call<node>))
+				if (const auto to = definition_call_signature<node>(n); to && by_call.contains(*to)) {
+					const auto args = second_order::call_arguments<node>(unwrap_to_ref<node>(n));
+					for (size_t j = 0; j < args.size(); ++j) note(args[j], nested[{ *to, j }]);
+				}
 		}
-		std::set<slot> used;
-		// Follow the same forwarding edges from head tests first, then
-		// from the remaining uses. A rule can permute its arguments.
-		auto follow = [&](std::vector<slot>& pending) {
+		// A rule can permute its arguments, so follow what is forwarded to its end.
+		auto reached = [](std::vector<slot> pending, std::map<slot, std::vector<slot>>& from) {
+			std::set<slot> found;
 			while (!pending.empty()) {
 				poll_limits();
 				const slot at = pending.back();
 				pending.pop_back();
-				if (used.insert(at).second)
-					for (const auto& from : sources[at]) pending.push_back(from);
+				if (!found.insert(at).second) continue;
+				const auto& next = from[at];
+				pending.insert(pending.end(), next.begin(), next.end());
 			}
+			return found;
 		};
-		follow(heads);
-		if (tested) *tested = used;
-		follow(todo);
+		todo.insert(todo.end(), heads.begin(), heads.end());
+		const std::set<slot> used = reached(std::move(todo), sources);
+		if (tested) {
+			*tested = reached(std::move(heads), nested);
+			std::erase_if(*tested, [&](const slot& s) { return !used.contains(s); });
+		}
 		return used;
 	}
 
