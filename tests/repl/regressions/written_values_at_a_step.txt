@@ -1,0 +1,35 @@
+# A value written in the rules flows into u and is compared after the steps the run
+# has played, as a typed one is (README, "The time of an update"). The goal of o3 is
+# met at step 0 and asks nothing of the others.
+
+# The update asks that the last o2 was 0, and it is 0 now: every program meets it.
+a_written_value_is_everything_after_the_move
+	right o1 1
+	> run 1 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 0 }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)
+
+# The update asks that the last o2 was 1, and it is 0 now: no program meets it.
+a_written_value_is_empty_after_the_move
+	right o1 1
+	> run 1 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && ((u[t] = 0) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)
+
+# Both updates hold after every step with o2 = 0, though only the second holds after
+# every step.
+two_written_values_are_equal_after_the_move
+	right o1 1
+	> run 1 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 0 }:tau && ((u[t] = { o2[-1]:bv[1] = 0 || o2[-1]:bv[1] = 1 }:tau) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)
+
+# After i2 = 0 the written update is empty, so it is no other choice than 0.
+a_written_value_beside_zero_leaves_a_choice
+	right o1 1
+	> i2:bv[1] := in console
+	> run 1 steps G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = i2[t]:bv[1] && (u[t] = { i2[-1]:bv[1] = 1 }:tau || u[t] = 0)) && F (o3[t]:bv[1] = 1)
+	> 0
+
+# At each step the update is compared with the o2 of that step.
+a_written_value_is_compared_anew_at_each_step
+	right o1 1 0 1
+	> i2:bv[1] := in console
+	> run 3 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 0 }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)
+	> 0
+	> 1
+	> 0

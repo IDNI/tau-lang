@@ -4599,12 +4599,14 @@ struct data_game_strategy {
 	using value_fn = std::function<tref(const std::string&, size_t, bool,
 		int_t)>;
 
-	// `own`: a bit in which the game remembers what is asked
-	// (is_remembered_bit_name), which the strategy keeps to itself
+	// `own`: a stream the strategy keeps to itself, a bit in which the game
+	// remembers what is asked (is_remembered_bit_name) or an input that stands
+	// for a value of the rules (is_written_value_name), which is `written`
 	struct stream {
 		std::string name;
 		size_t tid = 0;
 		bool input = false, own = false;
+		htref written{};
 	};
 	struct vertex { int picks = -1; std::vector<size_t> dst; };
 
@@ -4742,7 +4744,7 @@ struct data_game_strategy {
 			return get ? reads_now(i, w)
 				: std::vector<bool>(streams.size(), true); });
 		for (size_t s = 0; s < streams.size(); ++s)
-			if (asked[s]) names.insert(streams[s].name);
+			if (asked[s] && !streams[s].own) names.insert(streams[s].name);
 		return names;
 	}
 
@@ -4954,6 +4956,7 @@ protected:
 	tref value_at(const place& p, const value_fn& get, size_t s, size_t k,
 		int_t t) const
 	{
+		if (streams[s].written) return streams[s].written->get();
 		const int_t time = t - (int_t)k;
 		if (time < 0) return p.ready
 			? p.before[s][(size_t)(-time - 1)]->get() : nullptr;
@@ -7500,7 +7503,9 @@ template <NodeType node>
 bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	const std::vector<int>* from)
 {
-	if (!max_states) return false;
+	// a machine has no place for a value that its reader does not supply
+	if (!max_states || std::ranges::any_of(this->streams, [](const auto& s) {
+		return is_written_value_name(s.name); })) return false;
 	// Leave room for moves after a failed view. A program needs the view
 	// itself and can use all remaining nodes.
 	struct room_guard {
@@ -7797,7 +7802,8 @@ void describe_streams(data_game_strategy<node>& st,
 		for (tref x : tau::get(atom).select_top(is_child<node, tau::io_var>)) {
 			const size_t k = (size_t)get_io_var_shift<node>(x);
 			const auto [s, fresh] = index_stream<node>(st, x, k);
-			if (fresh) st.streams[s].own = is_remembered_bit_name(st.streams[s].name);
+			if (fresh) st.streams[s].own = is_remembered_bit_name(st.streams[s].name)
+				|| is_written_value_name(st.streams[s].name);
 			slot(s, k);
 		}
 }
@@ -8534,7 +8540,7 @@ trefs carried_constants(const game_atoms& atoms) {
 			const auto& c = tau::get(b)[0];
 			return is_spec_type<node>(c.get_ba_type()) && c.get_ba_constant_id()
 				&& with_spec<bool>(c, [](const auto& x) { return x.run_update; });
-		})) found.insert(b);
+		})) found.insert(tau::trim_right_sibling(b));
 	return { found.begin(), found.end() };
 }
 
@@ -8725,19 +8731,55 @@ result<data_game_verdict> solve_data_game(
 	}
 	if (start) made.start = &*start;
 	const auto& arena = direct ? *direct : made;
+	// The same game with each value of `written` read through an input of its
+	// own. A win there holds whatever the values are, so also at every step for
+	// the ones they have; a loss says nothing.
+	auto won_through_inputs = [&](const trefs& written) {
+		step_relations<node> inputs;
+		auto name_of = [](size_t i) { return "i__written" + std::to_string(i); };
+		for (size_t i = 0; i < written.size(); ++i)
+			inputs.changes.emplace(written[i], tau::build_in_var_at_t(
+				build_var_name<node>(name_of(i)), find_ba_type<node>(written[i])));
+		game_atoms read;
+		for (const auto& [f, name] : atoms)
+			read.emplace_back(inputs.label(f), name);
+		data_arena<node> through = arena;
+		through.start = nullptr;
+		for (auto& v : through.v) for (auto& e : v.edges)
+			e.label = inputs.label(e.label);
+		const data_game_work_scope small(data_game_most_work
+			? data_game_most_work : size_t{ 1 } << 20);
+		auto won = solve_data_game<node>(skeleton, read, input_props, output_props,
+			formulas, strategy, nullptr, codes_only, codes_again, &through,
+			constants_condition);
+		if (!won.has_value() || won.value() != data_game_verdict::realizable
+			|| !*strategy) return *strategy = nullptr, false;
+		auto& played = **strategy;
+		for (size_t i = 0; i < written.size(); ++i)
+			if (const auto s = played.index.find(name_of(i)); s != played.index.end())
+				played.streams[s->second].written = tau::geth(written[i]);
+		r.append(std::move(won).report());
+		return true;
+	};
 	// A constant named in the table has one code for the entire game.
 	// A carried constant, however, can coincide with 0 or another point
-	// at just one move. Where that can change what a step allows, prefer the
-	// strategy that keeps those comparisons as formulas. The second,
-	// unbounded table remains available.
+	// at just one move. Where that can change what a step allows, the value
+	// is compared at the step, as one typed for an input is. A rule that is
+	// not kept for every value there keeps the comparisons as formulas. The
+	// second, unbounded table remains available.
 	if constexpr (pack_has_tau_ba_v<node>) {
 		if (window && strategy && formulas && !codes_only
 			&& (!window->named.empty() || !window->sets.empty())
 			&& std::ranges::any_of(window->streams, [](const auto& s) {
-				return is_spec_type<node>(s.tid) && (s.input || s.comparisons > 1); })
-			&& !carried_constants<node>(atoms).empty()
-			&& !step_names_its_sets<node>(arena, atoms))
+				return is_spec_type<node>(s.tid) && (s.input || s.comparisons > 1); }))
+		{
+			const trefs written = carried_constants<node>(atoms);
+			if (!written.empty() && !step_names_its_sets<node>(arena, atoms)) {
+				if (won_through_inputs(written))
+					return r.with_value(data_game_verdict::realizable);
 				window.reset(), has_first_window = false;
+			}
+		}
 	}
 	LOG_DEBUG << "Data game arena built from "
 		<< (direct ? "the formula" : "the ltlsynt game") << ": "

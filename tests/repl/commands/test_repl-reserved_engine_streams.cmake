@@ -1,8 +1,8 @@
 # The hidden streams Tau makes for itself are reserved (src/engine_streams.h):
 # the hidden streams `w_ps...` of a compiled value of type tau (the universe
 # inputs `w_ps_u<j>`, predictions, selectors and memberships among them),
-# `o__ltl_alive`, the data game's `o__code<n>`, `o__class` and
-# `o__dg_before...`, and the direct route's `o__bit<n>`. The parse refuses a text that declares one or reads
+# `o__ltl_alive`, the data game's `o__code<n>`, `o__class`,
+# `o__dg_before...` and `i__written<n>`, and the direct route's `o__bit<n>`. The parse refuses a text that declares one or reads
 # one, in a specification or in the body of a constant, before the types
 # are inferred. A `w_ps` stream read in a specification is refused by `run`
 # and the verdicts as before (test_repl-refuses_like_run.cmake).
@@ -35,6 +35,7 @@ reserved_case(declare_update_selector_output "w_psup1_0_b:sbf := out console." w
 reserved_case(declare_alive_output "o__ltl_alive:sbf := out console." o__ltl_alive REQUIRES sbf)
 reserved_case(declare_code_output "o__code2:sbf := out console." o__code2 REQUIRES sbf)
 reserved_case(declare_bit_output "o__bit0:bv[1] := out console." o__bit0 REQUIRES bv)
+reserved_case(declare_written_value_input "i__written0:sbf := in console." i__written0 REQUIRES sbf)
 # a refused declaration declares nothing
 add_multiline_repl_test(reserved_engine_streams-refused_declaration_leaves_no_stream
 	"${_res_words}[^\n]*name=o__code3"
