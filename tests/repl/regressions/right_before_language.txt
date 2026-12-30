@@ -1,0 +1,457 @@
+# Reading only. GH = de8954ac14699a4981012fd64481ce14bc57a526.
+# Here = 5c6235967. Both predictions await the builder. Locations are
+# in src/ here unless marked GH. Commits identify relevant changes.
+# Only the "right" lines are expectations, all from our README.md.
+#
+# Choosing a head when a bare literal can also stand for a tuple.
+# README 7045-50 "The other arguments must still fit their parameters."
+# README 5301-03 "An argument written as a bare `0` or `1` has the type of the
+# parameter it is passed to". The two heads take two and three scalar
+# arguments respectively. GH adt/adt_flatten.tmpl.h:815-40 expands only
+# actual tuple variables. It keeps two arguments in each of the next
+# calls. Here adt/adt_flatten.tmpl.h:905-25,968-1002,1014-17 (27b25aea7)
+# lets the last head win if the scalar argument has no type yet.
+# ba_types.tmpl.h:451-58 looks on the node and its immediate typed child.
+
+# README 4129 "modular addition of bitvectors". 3+1 wraps to 0 in two
+# bits, equal to the second argument. GH F. Here expect a refusal.
+# At adt/adt_flatten.tmpl.h:989 the sum has no type of its own yet.
+a_sum_beside_zero_cannot_make_zero_a_pair
+	right F
+	> type P = {a:sbf, b:sbf}
+	> k(x:bv[2], y:bv[2]) := x != y
+	> k(x:sbf, y:P) := x = y.a
+	> sat k({3}:bv[2] + {1}:bv[2], 0)
+
+# README 4665,4683-86 "Each operator is computed at a width at which it
+# cannot wrap". Now 3+1 has three bits and differs from zero. GH T.
+# Here expect refusal at the two-bit parameter of the three-place k.
+# adt/adt_flatten.tmpl.h:989,919 chooses before computing the carry.
+the_carry_in_an_argument_decides_whether_zero_is_a_pair
+	right T
+	> overflow off
+	> type P = {a:sbf, b:sbf}
+	> k(x:bv[3], y:bv[3]) := x != y
+	> k(x:bv[2], y:P) := x = 0 && y.a = 0
+	> sat k({3}:bv[2] + {1}:bv[2], 0)
+
+# README 5347-49 "A call is short for its body". c() is the two-bit 2,
+# different from 0. GH T. Here expect refusal. adt/adt_flatten.tmpl.h:
+# 674-75,989 sees a bf_ref, without the type declared on the head of c.
+the_result_of_another_call_decides_the_shape_of_zero
+	right T
+	> type P = {a:sbf, b:sbf}
+	> c():bv[2] := {2}:bv[2]
+	> k(x:bv[2], y:bv[2]) := x != y
+	> k(x:sbf, y:P) := x = y.a
+	> sat k(c(), 0)
+
+# README 6377-81 "A variable passed as an argument needs its own type
+# or one from its context." z is a two-bit word, so z' can be 3 and
+# the second argument is the scalar 0. GH T. Here expect refusal.
+# adt/adt_flatten.tmpl.h:419-21 reads the binder only on a plain z.
+the_complement_of_a_bound_word_beside_a_possible_pair
+	right T
+	> type P = {a:sbf, b:sbf}
+	> k(x:bv[2], y:bv[2]) := x != y
+	> k(x:sbf, y:P) := x = y.a
+	> sat ex z:bv[2] (z = 0 && k(z', 0))
+
+# README 6144-46 "A name at the same depth denotes one symbol".
+# Both occurrences name one two-bit constant (also README 6377-81).
+# The first fixes it at 2, different from 0. GH T. Here expect refusal.
+# adt/adt_flatten.tmpl.h:419-22,554-55 collects declared aliases and
+# tuples, but misses the base type written on the first occurrence.
+a_second_occurrence_of_a_constant_decides_the_shape_of_zero
+	right T
+	> type P = {a:sbf, b:sbf}
+	> k(x:bv[2], y:bv[2]) := x != y
+	> k(x:sbf, y:P) := x = y.a
+	> sat <:d>:bv[2] = {2} && k(<:d>, 0)
+
+# README 7138-40 "a declared stream keeps its type for the rest of a
+# REPL session". The output can have value 2 at step 0. GH T. Here
+# expect refusal. adt/adt_flatten.tmpl.h:1662-64,1811-15,405,419
+# pins a tuple layout but gives k no scalar type for the declared read.
+the_type_of_a_declared_word_decides_the_shape_of_zero
+	right T
+	> type P = {a:sbf, b:sbf}
+	> o1:bv[2] := out console
+	> k(x:bv[2], y:bv[2]) := x != y
+	> k(x:sbf, y:P) := x = y.a
+	> sat o1[0] = {2}:bv[2] && k(o1[0], 0)
+
+# README 6329-30,6362-64 "The first command that uses it gives these
+# types". The three-argument call fixes x of that head at sbf. The
+# two-bit 2 of the next call therefore goes to the scalar head. GH T.
+# Here expect refusal. adt/adt_flatten.tmpl.h:932-52,1091 records x
+# when the head is entered. Nothing adds the learned type to that slot.
+a_previous_call_rules_out_the_tuple_head
+	right T
+	> type P = {a:sbf, b:sbf}
+	> k(x:bv[2], y:bv[2]) := x != y
+	> k(x, y:P) := x = 0 && y.a = 0
+	> valid k(0:sbf, 0:sbf, 0:sbf)
+	> sat k({2}:bv[2], 0)
+
+# README 6325-28 "The rules of a recurrence are one definition, so a type
+# that one of them writes holds for the others". The last rule inherits
+# sbf from row 0. Only the ordinary head accepts 2 and its answer is T.
+# GH T. Here expect refusal. adt/adt_flatten.tmpl.h:945-52 overwrites
+# the first row's layout with a layout missing the type of x.
+a_middle_row_cannot_forget_the_first_rows_scalar_type
+	right T
+	> type P = {a:sbf, b:sbf}
+	> k(x:bv[2], y:bv[2]) := x != y
+	> k[0](x:sbf, y:P) := x = y.a
+	> k[n](x, y:P) := k[n-1](x, y)
+	> sat k({2}:bv[2], 0)
+
+# README 7045-50 "The other arguments must still fit their parameters."
+# README 5347-49 "A call is short for its body". The first conjunct
+# requires the two-bit 2 for z. Only the scalar head fits and 2 differs
+# from 0. GH T. Here expect refusal. adt/adt_flatten.tmpl.h:1110-12,
+# 553-55 ignores the type given by z's equation (README 6377-81).
+a_forwarded_parameter_gets_its_type_after_tuple_expansion
+	right T
+	> type P = {a:sbf, b:sbf}
+	> k(x:bv[2], y:bv[2]) := x != y
+	> k(x:sbf, y:P) := x = y.a
+	> p(z) := z = {2}:bv[2] && k(z, 0)
+	> sat p({2}:bv[2])
+
+# A parameter and a call without arguments.
+# README 5272,5347-49,3553-57 "For a name that has a definition,
+# a(0) is its call". Here there is not even an argument to substitute
+# for a letter of the element. The head permits the empty list, and
+# README 3659-61 requires at least one argument for a free function.
+# These two probe the boundary of this reading for a parameter.
+# Here second_order/so_link.tmpl.h:60-64,282-301,835-41,860-89,1501
+# (92c80e234) counts even the empty list as an application of the
+# parameter and can report "c() has no arguments". GH substitutes for
+# the variable c and looks up the symbol c separately.
+
+# Putting 1 for c compares the value of c(), 0, with 1. GH F.
+# Here expect refusal at so_link.tmpl.h:884-90.
+a_parameter_and_a_nullary_function_share_a_spelling
+	right F
+	> c():sbf := 0
+	> p(c:sbf) := c() = c
+	> sat p(1)
+
+# README 6385-87 "One without arguments ... takes the type of the
+# function as well." Every row is 0, so the fixed point is 0 and
+# p(0) holds. GH T. Here expect the same refusal at so_link.tmpl.h:885.
+a_parameter_and_a_nullary_fixed_point_share_a_spelling
+	right T
+	> c[0]():sbf := 0
+	> c[n]():sbf := c[n-1]()
+	> p(c:sbf) := c() = c
+	> valid p(0)
+
+# Both wrong by reading. The type that disagrees appears only on an
+# operator or a Boolean literal. README 8949-52 says of solve --<type>
+# "A formula that names another type is refused". Here
+# repl_evaluator.tmpl.h:2251-66 and GH repl_evaluator.tmpl.h:2332-42
+# look only at variables and ba_constant. In both, expect a solution.
+
+# The target of the cast explicitly names bv[4]. The option says bv[2].
+# Without the type check the equation has the solution x = 0.
+the_cast_result_alone_contradicts_the_solve_option
+	open
+	right refused
+	right no x :=
+	> solve --bv[2] ((bv[4]) x:bv[2] = 0)
+
+# The second conjunct names bv[2] twice, though the two tops compare
+# equal. Here and on GH the literal 1 has its own node, bf_t.
+the_top_in_a_second_conjunct_contradicts_the_solve_option
+	open
+	right refused
+	right no x :=
+	> solve --sbf (x:sbf = 0 && 1:bv[2] = 1:bv[2])
+
+# Both wrong by reading. README 7063-65 "on a stream o without a tuple
+# type o[t].a names such a stream too". The two streams can independently
+# take top and bottom at step 0. Here adt/adt_flatten.tmpl.h:423-30,
+# GH adt/adt_flatten.tmpl.h:249-61, expect refusal because this text
+# declares a type, even though A is just an alias and belongs to neither.
+an_unrelated_local_alias_loses_an_independent_member_stream
+	right T
+	> sat type A = bv[2]. (o1[0].a:sbf = 1 && o1[0]:sbf = 0)
+
+# Both wrong by reading. README 7147-55 "that text defines the same g"
+# and "g(0) and g(0:P) are g(0, 0)". Enter exactly the listed head
+# and body. Its first member is 0. Here adt/adt_flatten.tmpl.h:526,
+# 1033-39,1091 records two scalars, losing the grouping needed by g(0).
+# GH adt/adt_flatten.tmpl.h:815-40 does not expand bare 0 either.
+# Expect refusal in both.
+the_definition_as_listed_loses_the_tuple_of_zeros
+	open
+	right T
+	> type P = {a:sbf, b:sbf}
+	> g(x.a:sbf, x.b:sbf) := (x.a:sbf = 0)
+	> sat g(0)
+
+# Both wrong by reading. The next three share a comma that belongs to
+# the bound variables of one argument. README 3357-61 "fex x f the
+# join of f over all values of x". README 7940-49 "it may be
+# defined after the definitions that call it". Here declared_names.h:
+# 442-69 (78c1cf113) counts a second argument, so repl_evaluator.tmpl.h:
+# 3332-40,2645-47,614-18 misses the unary definition on a second reading.
+
+# README 7954-56 "Ok(1) calls it, in a term too". The join contains 1
+# (x = y = 1). Ok returns 1. Here expect F from O applied to k(1) = 1,
+# since k(1) = 0. GH parser/tau.tgf:175-76 also prefers O to an
+# equation starting with Ok, so expect F there too.
+one_comma_inside_an_argument_keeps_a_prefix_in_place_of_the_call
+	right T
+	> k(z:sbf):sbf := z'
+	> p() := Ok(fex x:sbf, y:sbf (x & y)) = 1
+	> Ok(z:sbf):sbf := z
+	> sat p()
+
+# Both wrong, GH lacks int. The join is all bits set, i.e. -1 in
+# int[3] (README 4286-97,4309). The later identity gives -1, whereas
+# abs as a builtin gives +1. Here expect T from the retained builtin
+# (repl_evaluator.tmpl.h:2645-47).
+one_comma_inside_an_argument_keeps_the_builtin_magnitude
+	right F
+	> p() := abs(fex x:int[3], y:int[3] (x & y)) = {1}:int[3]
+	> abs(z:int[3]):int[3] := z
+	> sat p()
+
+# Both wrong, GH lacks f16. README 4403-10 "A function you define
+# with one of these names and as many operands wins over the
+# operation". A join of copies of 1.5 is 1.5. The local
+# floor is the identity. Here expect F from floor(1.5) = 1 instead
+# (repl_evaluator.tmpl.h:614-18).
+a_local_floor_misses_one_argument_with_two_binders
+	right T
+	> p() := floor(fex x:f16, y:f16 {1.5}:f16) = {1.5}:f16
+	> sat floor(z:f16):f16 := z. p()
+
+# Both wrong by reading, GH lacks int. README 4719-25 "min, max, the
+# Boolean operators and the sides of a comparison need operands of one
+# family" and "A result ... prints so that it reads back under overflow
+# off to the same widths". Here ba_types_inference_off.tmpl.h:494-96
+# marks even a written widening cast on a child. In tau_tree_printers.tmpl.h:
+# 1041-44,1067-72,1115-17 (cf306e855) the family mismatch leaves both
+# operands free to drop their casts. Casting the whole result leaves a
+# mixed comparison inside it, refused on re-entry.
+
+# x can be 15 and y can be -16. Comparing the numbers needs x as a
+# nonnegative signed word. Expect max(x:bv[4], y:int[5]) under a cast.
+normalizing_a_maximum_keeps_the_conversion_inside_it
+	right ends
+	right text \(int\[5\]\) *x
+	> overflow off
+	> n max((int[5]) x:bv[4], y:int[5]) = z:int[5]
+
+# README 9001-02 "eliminates the non-temporal quantifiers". Substituting
+# x for b leaves min(y, (int[5]) x) = z. Here expect the same missing
+# conversion in the other position via api.tmpl.h:1498-1506.
+eliminating_a_word_keeps_the_conversion_inside_a_minimum
+	right ends
+	right text \(int\[5\]\) *x
+	> overflow off
+	> qelim ex b:bv[4] (b = x:bv[4] && min(y:int[5], (int[5]) b) = z:int[5])
+
+# GH right by reading. README 925 "? ... : ..." means "if ... then
+# ... else ...". README 7018 "Anywhere a type annotation is accepted"
+# gives an alias its force. There is no annotation after the middle T.
+# The only colon there must introduce the else formula. GH parser/tau.tgf:
+# 95 uses optional spacing. Here tau_tree_from_parser.tmpl.h:1231-36,
+# declared_names.h:348-50 (2cd3d248f, 78c1cf113) turns that colon into
+# a type separator before parsing. parser/tau.tgf:882 accepts that mark
+# only for a type. Expect refusal in each case.
+
+# The last operand asks for w = 0, possible at the bottom of sbf.
+# GH T. Here declared_names.h:348 sees the declared alias w.
+a_type_name_after_the_only_conditional_colon_is_a_bound_variable
+	right T
+	> type w = bv[2]
+	> sat ex w:sbf (F ? T :w = 0)
+
+# The last operand is a call of a predicate. For 1 it is false.
+# GH F. Here declared_names.h:348 marks the colon even before a call.
+a_type_name_after_the_only_conditional_colon_is_a_predicate
+	right F
+	> type p = bv[2]
+	> p(x:sbf) := x = 0
+	> sat F ? T :p(1)
+
+# README 6055-56 "a variable can be any sequence of letters, numbers
+# and _" in this mode. The false branch asks whether every word is
+# 0. Word 1 witnesses failure. GH F. Here the base name itself, from
+# tau_tree_from_parser.tmpl.h:1232, suffices to consume the colon.
+the_else_variable_named_like_an_algebra_needs_no_space
+	right F
+	> set charvar off
+	> valid all sbf:bv[2] (F ? T :sbf = 0)
+
+# GH right, possible opposite verdicts here. README 6066-67 "Any other
+# number right behind the letter belongs to the name" and 6076-77
+# "A name that a quantifier of the text binds is that variable everywhere
+# in it". Here declared_names.h:360-64 (03698eee4) skips the name after
+# a colon touching both neighbours, before testing even bound names.
+# parser/tau.tgf:175-86,856 can then read G or H and a number. GH
+# parser/tau.tgf:239-40,274 has only 0 and 1 bare, so 2 and 3 cannot
+# split off. In each question the condition is false, so take the else.
+
+# The colon before z separates the two parts, though `< y : z >` also has the
+# form of a constant. x and z are bytes and z = 2 is above 1.
+a_comparison_on_each_side_of_the_separator_is_no_constant
+	right T
+	> type U8 = bv[8]
+	> sat F ? x:U8 < y : z > {1}:U8
+
+# G2 = 0 is a counterexample to G2 = 2. GH F. Here expect T from
+# always (2 = 2), with no occurrence left of G2.
+the_else_variable_g2_is_lost_after_a_colon_touching_both_sides
+	right F
+	> valid all G2:bv[2] (F ? T:G2 = {2}:bv[2])
+
+# H3 = 0 witnesses H3 != 3. GH T. Here expect F from historically
+# (3 != 3). The offending occurrence is the second read of H3.
+the_second_read_of_h3_after_a_colon_becomes_the_number_three
+	right T
+	> sat ex H3:bv[2] (H3 = 0 && (F ? T:H3 != {3}:bv[2]))
+
+# README 9001-02 "eliminates the non-temporal quantifiers". Set G2
+# to 3, so G2+1 wraps to 0. GH T. Here expect F from always (2+1 = 0).
+# The loss in declared_names.h:360-64 precedes quantifier elimination.
+a_word_after_the_colon_disappears_before_qelim
+	right T
+	> qelim ex G2:bv[2] (F ? T:G2 + {1}:bv[2] = 0)
+
+# GH right by reading. README 8939-44 "A bitvector variable gets its
+# numerically least or greatest value" in order of first appearance.
+# These check the resulting assignments, including what happens if a
+# name vanishes before solve sees it.
+
+# G2 is free in the else branch, and 2 is its only solution. GH G2 = 2.
+# Here declared_names.h:360-64 can erase the sole
+# coordinate, leaving solve --max a true sentence with no G2.
+the_greatest_solution_still_has_the_word_after_the_colon
+	right text G2(:bv\[2\])? := \{ 2 \}:bv\[2\]
+	> solve --max (F ? T:G2 = {2}:bv[2])
+
+# README 7045-50 "The other arguments must still fit their parameters."
+# The cast keeps the low two bits of 6, i.e. 2 (README 4673-74). The sum is
+# nonzero for x = 0, the least possible x. GH x = 0. Here expect
+# refusal at adt/adt_flatten.tmpl.h:989,914-22,1014-17 because the cast
+# is inside the sum. GH adt/adt_flatten.tmpl.h:815 keeps the scalar 0.
+the_least_solution_depends_on_a_cast_inside_the_first_argument
+	right text x(:bv\[2\])? := \{ 0 \}:bv\[2\]
+	> type P = {a:sbf, b:sbf}
+	> k(x:bv[2], y:bv[2]) := x != y
+	> k(x:sbf, y:P) := x = y.a
+	> solve --min (k(x:bv[2] + (bv[2]) {6}:bv[3], 0))
+
+# README 4674,4676 "Each argument must match its parameter". Under
+# overflow off the width of (bv) a is W(a). The cast therefore has two
+# bits and the bare 1 is 3 (README 4186-89), different from 2. GH T,
+# keeping two arguments at adt/adt_flatten.tmpl.h:815. Here expect
+# refusal. tau_tree_from_parser.tmpl.h:1720-23 stores the bare family
+# on the cast. At adt/adt_flatten.tmpl.h:912-14,989 it unifies with
+# both widths (ba_types.tmpl.h:368-76), so the later head gets the 1.
+a_cast_without_a_width_cannot_turn_the_other_argument_into_a_tuple
+	right T
+	> overflow off
+	> type P = {a:sbf, b:sbf}
+	> k(x:bv[2], y:bv[2]) := x != y
+	> k(x:bv[3], y:P) := x = 0 && y.b = 0
+	> sat k((bv) {2}:bv[2], 1)
+
+# Both wrong by reading. GH parser/tau.tgf:273-82 has element constants
+# only and should refuse these operator declarations. Here expect a
+# refusal about an argument with a variable. In second_order/
+# so_link_operators.tmpl.h:991-94,1018,1224-43 (0c275b13c) the walk
+# looking for a variable also sees a local binder within a closed term.
+# README 3357-61 "fall x f denotes the meet and fex x f the join of f
+# over all values of x". Neither argument below has a free variable.
+
+# README 3876,3904-06. A hom preserves top. The join contains top
+# at x = 1, so every hom sends it to top.
+a_constant_hom_receives_a_closed_join
+	open
+	right T
+	> valid <:h>:hom<sbf,sbf>(fex x:sbf x) = 1
+
+# README 3875,3904 "Each program chooses the operator ... once".
+# At x = 0 the body is p and at x = 1 it is 1. The meet is p.
+# No choice of h gives different images of the same p.
+a_constant_hemi_receives_a_closed_meet_on_its_second_call
+	open
+	right F
+	> sat <:h>:hemi<sbf,sbf>({p}:sbf) != <:h>(fall x:sbf (x | {p}:sbf))
+
+# Both wrong by reading, GH lacks f16. README 4865-71 "only the calls
+# you wrote take a new definition", explicitly including signbit. The
+# meet of copies of negative zero is negative zero. By README 4387-88
+# "Equality is that of the bits", so it differs from positive zero.
+# Here expect T from the original sign bit. declared_names.h:442-69
+# counts the binder comma in the arity. repl_evaluator.tmpl.h:3332-40,
+# 3087-96 then sees no unary call to read again in the stored formula.
+the_sign_bit_in_history_keeps_the_old_reading_after_a_binder_comma
+	right F
+	> signbit(fall x:f16, y:f16 {-0.0}:f16)
+	> signbit(z:f16) := z = {0.0}:f16
+	> sat %1
+
+# README 7045-50. The sum wraps to zero and fits only the tuple head.
+# With no other argument to constrain it, f(0) also fills both members.
+the_sum_can_require_a_pair_even_when_the_scalar_head_is_last
+	right T
+	> type P = {a:sbf, b:sbf}
+	> f(y:P) := y.a = 0 && y.b = 0
+	> k(x:bv[2], y:P) := x = 0 && y.a = 1 && y.b = 1
+	> k(x:sbf, y:sbf) := F
+	> sat f(0) && k({3}:bv[2] + {1}:bv[2], 1)
+
+# The first colon gives 2 its width. The second starts the branch in
+# which the bound word is 3, for exactly one of its four values.
+a_typed_middle_operand_keeps_its_colon_before_a_tight_else
+	right T
+	> valid all G2:bv[2] ((F ? G2 = {2}:bv[2]:G2 = {3}) <-> G2 = {3})
+
+# README 3530-34. Only the empty list calls the definition. Replacing
+# x1 in the parameter by 0 gives 0, and replacing it by 1 gives 1.
+a_nullary_definition_leaves_the_parameters_letter_in_place
+	right T
+	> c():sbf := 0
+	> p(c:sbf) := c() = c(0) && c(1) = 1
+	> sat p({x1}:sbf)
+
+# -----------------------------------------------------------------------
+# For the version notes only. None of the following is a repair request.
+#
+# CTL* (df2bd0ac0). GH README 2382-89 gives "fragment ctl_star" then
+# "realizable A F(o1[t] = 1)" as realizable. Our README 857-94 defines
+# local_spec by an exhaustive list. It keeps F, G, O and H and has no
+# path quantifiers A or E. There is no longer a fragment to select.
+#
+# Missing reads (3680aae5e). GH README 1241-43 starts a clause at
+# its lookback, so "sat always o1[t-1] = 1" could give T. Our README
+# 1327-42 says "Every statement is asked from step 0 on". At step 0
+# the equation is false, so the answer is F. Its negation is true there.
+#
+# Division by zero (189457bca). After "overflow off", GH README 3315-21
+# makes the atom in "sat {5}:bv[8] / {0}:bv[8] = {1}:bv[8]" false.
+# Our README 4788-92,4812-16 says "Tau answers only where the answer
+# is the same for every choice". Refuse this one. Comparing the same
+# quotient with itself for equality now gives T.
+#
+# Reserved type names (7530d725b). "type int = bv[8]" could declare
+# an alias on GH (adt/adt_types.tmpl.h:75-85, ba_types.tmpl.h:506-22).
+# Here int is a base type. README 7022-25 explicitly refuses this
+# declaration. See adt/adt_types.tmpl.h:88.
+#
+# Free t (fa815807f). After "p(x:sbf) := T", refuse "sat p(t:sbf)".
+# README 5315-18 says that a decision "refuses such a free t, also
+# where the definition does not read what the call gives it". An
+# intervening reading could give T by expanding p first. GH already
+# looks for free names in the written argument (repl_evaluator.tmpl.h:
+# 2380-92). This is a distinction to preserve, irrespective of GH.
+# See tau_tree_from_parser.tmpl.h:1168-91.
