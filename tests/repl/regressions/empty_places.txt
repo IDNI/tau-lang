@@ -274,12 +274,12 @@ empty_place_that_no_rule_reads
 rows_that_read_a_stream
 	right T
 	> y[n,0](x:sbf) := T. y[n,m](x:sbf) := y[n,m-1](x) && x = 0
-	> sat G y[,](o1[t])
+	> sat G y[,](o1[t]:sbf)
 
 rows_that_no_output_meets
 	right F
 	> y[n,0](x:sbf) := T. y[n,m](x:sbf) := y[n,m-1](x) && x = 0
-	> sat G (y[,](o1[t]) && o1[t] = 1)
+	> sat G (y[,](o1[t]:sbf) && o1[t] = 1)
 
 # At step 0 the read in the rule has no step.
 rows_that_read_the_step_before
@@ -297,4 +297,4 @@ rows_that_read_the_step_before_behind_a_clock
 earlier_row_at_the_step_before_behind_a_clock
 	right F
 	> y[0,m](x:sbf) := x = 0. y[n,m](x:sbf) := y[n-1,](x)
-	> sat G ([t < 1] || (y[,](o1[t-1]) && o1[t-1] = 1))
+	> sat G ([t < 1] || (y[,](o1[t-1]:sbf) && o1[t-1] = 1))
