@@ -34,7 +34,7 @@ an_output_chosen_first_by_a_wish
 	right o2 0 0 1
 	> run 3 steps G ([t > 0] -> (o1[t]:tau != o2[t]:tau && o2[t]:tau != o1[t-1]'))
 
-# Counting stops at 16. Of -18 through -32 the first in the signed order of a run is -18.
+# Integers are tried from 0 up, then from -1 down; c < -17 first holds at -18.
 negative_constant_beyond_the_counted_numbers
 	right o1 -18
 	> run 1 step G (o1[t]:int[6] = <:c>:int[6]) && <:c> < {-17}:int[6]

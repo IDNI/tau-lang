@@ -171,9 +171,7 @@ add_repl_test(quantifier_under_temporal-reference_witness_stays_off_inner_always
 # which a later definition may give a temporal operator: with
 # `k(y) := G(o1[t] = y)`, `k(x)` reads x at every step from the current one
 # on. So a witness that reads a stream at a relative time does not go into
-# the call. It did, and the normal form was `always k(o1[t]:sbf)`, which with
-# that definition admits o1 = 0, 1, 1, ... while the formula keeps o1
-# constant. With no definition of k the quantifier cannot be eliminated, and
+# the call.  With no definition of k the quantifier cannot be eliminated, and
 # the text is refused.
 add_repl_test(quantifier_under_temporal-witness_stays_out_of_predicate_call
 	"normalize G(ex x:sbf (x = o1[t]:sbf && k(x)))"

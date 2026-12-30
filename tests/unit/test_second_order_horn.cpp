@@ -348,9 +348,7 @@ TEST_SUITE("second order: Horn clauses at the corner and its neighbours") {
 		const tid x1 = args.front(), u = g.app(f, args);
 		std::rotate(args.begin(), args.begin() + 1, args.end());
 		const tid v = g.app(f, args);
-		// x1 <= f(x) <= f(x rotated): with a single 0 at x2, f is 1 where its
-		// second argument is 0, hence also where its first one is. There
-		// p & f(x) <= x1 asks for p = 0.
+		// The sentence holds only for p = 0.
 		const fid phi = g.ex({ f }, g.all(xs, g.eq0(g.disj({ g.conj(x1, g.neg(u)),
 			g.conj(u, g.neg(v)), g.conj({ g.var(p), u, g.neg(x1) }) }))));
 		eliminator e(g);

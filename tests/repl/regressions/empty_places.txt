@@ -53,7 +53,7 @@ last_empty_place_with_last
 	right F
 	> y[n,0]() := T. y[n,m]() := !y[n,m-1](). n y[3,]() fallback last
 
-# The alternating terms x and x' have no fixed point over all x.
+# x and x' alternate and never settle; a function without a limit takes its default 0.
 empty_place_function_cycle_uses_typed_zero
 	right T
 	> y[n,0](x:sbf):sbf := x. y[n,m](x:sbf):sbf := y[n,m-1](x)'. valid all x:sbf y[3,](x):sbf = 0
@@ -64,7 +64,7 @@ earlier_numbered_cell_of_a_row
 	right T
 	> y[0,m]() := F. y[n,0]() := T. y[n,m]() := y[n-1,0](). n y[,]()
 
-# At a fixed first index three negations reach the constant row T.
+# y[0,m] is T and each y[n,m] negates y[n-1,m], so y[3,] is F.
 cell_at_the_same_column_of_a_written_row
 	right F
 	> y[0,m]() := T. y[n,m]() := !y[n-1,m](). n y[3,]()
@@ -144,9 +144,8 @@ inner_column_starts_a_larger_row
 	right text inner.*row
 	> y[n,n]() := T. y[n,m]() := y[m,](). n y[0,]()
 
-# A diagonal test selects an arbitrarily late inner step. Here it
-# copies d[n] to the tail. The pairs (d,e) go TF, TT, FT, FF, ...
-# so even equal row results can hide a change on the diagonal.
+# The head y[n,n] ties the inner index to the outer one; the two rounds of y[,] are
+# independent, so this is refused.
 independent_rounds_compared_in_a_head
 	right refused
 	right text independent.*index
@@ -198,8 +197,7 @@ a_cell_still_cannot_choose_a_fallback
 	right text A fallback applies only to a fixed-point call
 	> y[n,m]() := T. n y[2,3]() fallback first
 
-# Two empty places in front of a written one and one behind it: the cell that the last
-# index reaches is T from 1 on, in each plane.
+# Three empty places: the last index goes F, T, T, ... and so do the outer rounds, so the value is T.
 three_empty_places_one_inside_the_other
 	right T
 	> y[a,b,0]() := F. y[a,b,c]() := T. n y[,,]()
@@ -254,7 +252,7 @@ inner_index_that_asks_for_a_row_of_another_relation
 	right T
 	> z[n,0]() := F. z[n,m]() := T. y[n,m]() := z[m,](). n y[,]()
 
-# Only where a definition with several indexes is asked for is the place missing.
+# k(0) names a relation with two indexes but gives no place for them; in a definition it is refused.
 bare_call_in_a_definition_needs_its_places
 	right refused
 	right text k\[, *\]\(0

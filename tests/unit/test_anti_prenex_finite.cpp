@@ -7,8 +7,7 @@
 // block of several finite types, joined by a cast, through ELIMINATE_BLOCK's
 // dispatch. Spec: anti_prenex.md §7, §1 (LINEAR), invariant 2.
 //
-// The element systems exercise the standalone methods on each Boolean
-// algebra in the pack. The finite cases call the router on a bitvector `∃P.ψ`,
+// The element systems exercise the standalone methods on bv[4], sbf, tau and qint, each when the pack has it. The finite cases call the router on a bitvector `∃P.ψ`,
 // split the way ELIMINATE_BLOCK hands a clause over: the block read off the
 // binder chain, the component's ctx over it, and the body prepared
 // (`prepare_terms`) and taken as its conjunct list. Every variable is typed
@@ -18,8 +17,7 @@
 // fixtures holding a chain are built with the library's chain constructor,
 // the rest are parsed.
 //
-// The tests of forced bits enumerate unsigned words. Elsewhere the oracle
-// is the solver: `bv_equivalent(a, b)` holds when the
+// The tests that check with `check_projection` enumerate every pair of unsigned words, or the four cells of a cut; elsewhere the oracle is the solver: `bv_equivalent(a, b)` holds when the
 // exclusive-or of the two FINISHED formulas is unsatisfiable, its free
 // variables read existentially. A reference and a chain are beyond it: those
 // claims are structural.

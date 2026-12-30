@@ -277,7 +277,7 @@ indexed_function_cannot_grow_at_every_step
 	> f[0](x:bv[4]) := x
 	> f[n](x:bv[4]) := f[n-1](x) + x
 
-# An alias returns the sum itself, 400 in nine bits, in either order.
+# A definition that only calls f returns the sum itself, 400 in nine bits, in either order.
 alias_before_its_callee_keeps_the_carry
 	right T
 	> overflow off
@@ -337,7 +337,7 @@ computed_result_inside_a_value_keeps_its_width
 	> overflow off
 	> sat f(a:bv[8]) := a + a. { f({200}:bv[8]) = {400}:bv[9] }:tau != 0
 
-# There is no intervening call to f. The inner value alone needs its
+# f is called directly inside the inner braces. The inner value alone needs its
 # result type to type the unannotated number 400.
 computed_result_reaches_a_value_inside_another_value
 	right T
@@ -379,7 +379,7 @@ stream_input_sees_the_alias_of_the_run_command
 	> G o2[t]:A = 0
 
 # The two fields may both be one, so this set is nonempty. The run
-# checks that fact on the first input after a pause.
+# checks that fact on the first input after it is resumed.
 resumed_run_keeps_its_tuple_declaration_for_stream_values
 	needs ltlsynt
 	right ends
@@ -807,7 +807,7 @@ directive_inside_a_value_keeps_the_width_of_a_later_sum
 	> sat { overflow off. h(x:bv[8]) := f(x). f(a:bv[8]) := a + a. h({200}:bv[8]) = {400}:bv[9] }:tau != 0
 
 # Only f adds. The directive before f gives its sum a carry, and the
-# earlier alias must preserve it through the switch back to wrapping.
+# earlier definition that only calls f must preserve it through the switch back to wrapping.
 alias_across_directives_uses_the_callees_arithmetic_mode
 	right T
 	> sat { h(x:bv[8]) := f(x). overflow off. f(a:bv[8]) := a + a. overflow on. h({200}:bv[8]) = {400}:bv[9] }:tau != 0
@@ -818,7 +818,7 @@ call_in_a_value_waits_for_the_result_of_a_forward_alias
 	> overflow off
 	> sat h(x:bv[8]) := f(x). f(a:bv[8]) := a + a. { h({200}:bv[8]) = {400}:bv[9] }:tau != 0
 
-# Passing the sum through two aliases still yields 400. The low byte
+# Passing the sum through two definitions that only call the next still yields 400. The low byte
 # alone, 144, makes the equality false and the set empty.
 call_in_a_value_keeps_the_carry_through_two_forward_aliases
 	right F
@@ -826,7 +826,7 @@ call_in_a_value_keeps_the_carry_through_two_forward_aliases
 	> sat k(z:bv[8]) := h(z). h(x:bv[8]) := f(x). f(a:bv[8]) := a + a. { k({200}:bv[8]) = {144}:bv[9] }:tau != 0
 
 # There was no f when h was entered. Its first definition supplies the
-# nine-bit result, so the earlier alias returns 200 + 200 = 400.
+# nine-bit result, so the earlier definition returns 200 + 200 = 400.
 stored_alias_learns_the_result_of_a_later_first_definition
 	right T
 	> overflow off
@@ -834,7 +834,7 @@ stored_alias_learns_the_result_of_a_later_first_definition
 	> f(a:bv[8]) := a + a
 	> sat h({200}:bv[8]) = {400}:bv[9]
 
-# Both aliases must pass on all eight bits of 15 squared. A braced call
+# Both definitions must pass on all eight bits of 15 squared. A braced call
 # of the first one cannot use only the four bits of the argument.
 earlier_aliases_pass_the_first_product_width_to_a_value
 	right T
@@ -844,7 +844,7 @@ earlier_aliases_pass_the_first_product_width_to_a_value
 	> f(a:bv[4]) := a * a
 	> sat { k({15}:bv[4]) = {225}:bv[8] }:tau != 0
 
-# The alias was typed with a nine-bit result. The replacement square
+# The definition h was typed with a nine-bit result. The replacement square
 # has a sixteen-bit result for the very same eight-bit argument.
 stored_alias_names_the_result_type_that_changed
 	right refused
@@ -1035,12 +1035,13 @@ parameter_types_a_shadowing_binder_in_one_rule_of_a_recurrence
 	> q[n](x,y) := q[n-1](x,y)
 	> valid all a:tau all b:sbf (q[2](a,b) <-> a = 0)
 
-# The join of x & z is x (take z = 1), and the meet of x | z is x (take z = 0).
+# The join over z of x & z is x (take z = 1).
 parameter_types_a_witness_through_a_join
 	right T
 	> p(x) := ex y y = (fex z (x & z))
 	> valid all a:sbf p(a)
 
+# The meet over z of x | z is x (take z = 0), so y = x and y != x cannot both hold.
 parameter_types_a_witness_through_a_meet
 	right F
 	> p(x) := ex y (y = (fall z (x | z)) && y != x)

@@ -472,8 +472,7 @@ TEST_CASE("Sentences over words") {
 		"&& !((a | b) = {1}) && !((a | b) = {2})))", true);
 }
 
-// Each of these keeps a quantifier when a rule ends at a number of
-// inequations or of cases.
+// For each of these families the quantifier is removed at each of the sizes tried (4, 8 and 12).
 TEST_CASE("Families with parameters lose their quantifier at every size") {
 	auto name = [](size_t i) { return "a" + std::to_string(i) + ":bv[4]"; };
 	source s{ std::mt19937(3) };
@@ -503,8 +502,7 @@ TEST_CASE("Families with parameters lose their quantifier at every size") {
 	}
 }
 
-// The first two disjunctions stand in the third one as well. A split that makes
-// them smaller where they stand alone leaves them as they are inside of it.
+// The first two disjunctions stand in the third one as well. A rule that makes the first two disjunctions smaller when they stand alone does not change them inside the third one.
 TEST_CASE("A disjunction that stands inside another one too") {
 	auto part = [](size_t i) { return "(x & a" + std::to_string(i) + ":bv[4]) "; };
 	const std::string first = "(" + part(0) + "!= 0 || " + part(1) + "= 0 || "
@@ -650,7 +648,7 @@ rule_options only(size_t k) {
 	for (const auto on : switches) o.*on = false;
 	if (k == switches.size()) return o;
 	o.*switches[k] = true;
-	// These two stand in the row of the bounds, which has no switch.
+	// tuple and pairs act inside the row of the bounds, which has no switch of its own and starts only when pinned, naming or inequations is on; so inequations is switched on with them.
 	if (switches[k] == &rule_options::tuple || switches[k] == &rule_options::pairs)
 		o.inequations = true;
 	return o;
@@ -704,7 +702,7 @@ TEST_CASE("Each rule for functions gives the answer of the last one") {
 	}
 }
 
-// The checking build compares the measure before and after each of these rows.
+// A build with assertions compares the measure of the formula before and after each of these rows.
 TEST_CASE("A row that takes a formula apart does not make it larger") {
 #ifdef TAU_PACK_HAS_BA_SBF
 	bdd_init<Bool>();
@@ -761,7 +759,7 @@ TEST_CASE("The table leaves no function, whatever rules are on") {
 			skipped += asked.gave_up || given.gave_up;
 		}
 	}
-	// of 3400, where the enumeration was too long
+	// Fewer than 100 of the cases may be skipped because the enumeration of values was too long.
 	CHECK(skipped < 100);
 }
 
@@ -836,7 +834,7 @@ TEST_CASE("Operators leave before the functions") {
 	check("all h:hom<sbf,sbf> h(1) = 1", true);
 	check("all h:hemi<sbf,sbf> h(1) = 1", false);
 	check("all h:hom<sbf,sbf> all x:sbf h(x) = x", false);
-	// true, but no rule takes a quantifier over the argument below `ex h`
+	// True (the identity is a hom), but refused: the argument of `h` is bound by `all` within the scope of `ex h`, which README does not support for an operator from an infinite algebra (What is not supported).
 	CHECK(dl::normalize<node_t>(parse(
 		"ex h:hom<sbf,sbf> all x:sbf h(x) = x")).has_error());
 }
@@ -1073,8 +1071,7 @@ TEST_CASE("What is left with a quantifier goes to the loop") {
 }
 
 #ifdef TAU_PACK_HAS_BA_SBF
-// The sentence is true. When a rule decides it one day, another one that stays
-// open has to stand here.
+// The sentence is refused (see above), so the loop returns it unchanged and prints no line.
 TEST_CASE("A question that stays open comes back without a printed line") {
 	bdd_init<Bool>();
 	const tref fm = parse("ex h:hom<sbf,sbf> all x:sbf h(x) = x");

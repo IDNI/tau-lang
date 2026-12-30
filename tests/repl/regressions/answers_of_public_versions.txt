@@ -20,7 +20,7 @@ debug_messages_name_the_method_that_decided
 	> set severity debug
 	> realizable always o1[t]:sbf = i1[t]:sbf
 
-# The word 00000011 supplies the requested value at either corner.
+# A word written with its type, applied to an argument, is the word itself: x:bv[8](1) is x, not x & 1.
 number_with_its_type_before_brackets_is_no_product
 	right T
 	> sat ex x:bv[8] x:bv[8](1) = {3}:bv[8]

@@ -344,9 +344,7 @@ TEST_SUITE("Tau API - tref - using definitions") {
 	// already registered, as the REPL types it, and checked against them
 	// before it is stored: a call whose argument type disagrees with its
 	// callee's parameter refuses the definition, and a refused definition
-	// leaves the registry as it was, every head and body. Accepted, the pair
-	// below made normalize_formula("typed_against_registered_a(y:sbf) = 0")
-	// enumerate the fixed point of typed_against_registered_a without end.
+	// leaves the registry as it was, every head and body.
 	// Each case starts and ends with an empty registry (api_fixture), so what
 	// it registers reaches no other case.
 	void check_conflict(const auto& before,
@@ -1204,9 +1202,7 @@ TEST_SUITE("Tau API - tref - procedures") {
 	// initialization"), also in the core: always o1[t] = 1 meets
 	// o1[0] = 0 at step 0, and always o3[t] = 1 meets o3[1] = 0. Unguarded,
 	// o2[t-1] reads before step 0 there, but the spec is false whatever that
-	// says. So it has a core, as it has guarded by [t > 0]: either pair in the
-	// parts the start at step 0 writes, which read back is unsatisfiable
-	// (unrealizable) under the same rule.
+	// says. So it has a core, as it has guarded by [t > 0]: it has a core either way: one of the two pairs, each with the start at step 0 written into its statements, is unsatisfiable under the same rule.
 	TEST_CASE_FIXTURE(api_fixture, "unsat_core starts every statement at "
 			"step 0") {
 		const std::string open = "(always (o2[t-1]:sbf = 0"

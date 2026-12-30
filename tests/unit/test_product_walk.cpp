@@ -1,7 +1,6 @@
 // To view the license please visit https://github.com/IDNI/tau-lang/blob/main/LICENSE.md
 
-// product_walk.h: the walk that jumps back by sets of choices against a walk
-// that never jumps. `plain_products` below is that walk: it shares no code
+// product_walk.h: the walk of product_walk.h against `plain_products` below, which multiplies the expression out from left to right and shares no code with it. `plain_products` below is that walk: it shares no code
 // with the other one and gives the products an expression has when it is
 // multiplied out from left to right.
 
@@ -364,8 +363,7 @@ TEST_SUITE("the walk over products") {
 		});
 	}
 
-	// Two rules that keep one well chosen number for each part in place of a
-	// set lose the products of this case and of the next one.
+	// Keeping one number for each part in place of a set would end the walk too early here.
 	TEST_CASE("the second side hangs on what spoilt the first") {
 		constexpr size_t L = 0, p = 1, q = 2, a = 3, b = 4;
 		contradictions against(5, std::vector<bool>(5));

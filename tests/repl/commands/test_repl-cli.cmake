@@ -141,8 +141,7 @@ add_raw_repl_test(cli-spec_file_function_called_in_a_value
 	"printf \"f(x:bv[8]) := x'.\\n{ f({255}:bv[8]) = 0 }:tau != 0 && G (o1[t]:bv[2] = {2}:bv[2]).\\n\" > cli_value_call.tau && ${TAU_RUN} cli_value_call.tau -q < /dev/null; r=$?; rm -f cli_value_call.tau; exit $r"
 	"o1\\[0\\] *:= 2" FAIL_REGEX "Error|Incompatible type" REQUIRES hostfs bv)
 
-# The file gives A its meaning. The copied program set keeps its
-# concrete stream type after the specification reader has gone away.
+# The file defines `A` as `sbf`. The specification that is printed names the stream with the type `sbf`, not with `A`.
 add_raw_repl_test(cli-spec_file_alias_in_a_tau_input
 	"printf 'type A = sbf.\\nG (o1[t]:tau = i1[t]:tau).\\n' > cli_value_type.tau && printf 'G o2[t]:A = 0\\nq\\n' | ${TAU_RUN} cli_value_type.tau -q; r=$?; rm -f cli_value_type.tau; exit $r"
 	"o1\\[0\\](:tau)? +:= [^\n]*o2\\[t\\]:sbf = 0"
@@ -205,9 +204,7 @@ add_raw_repl_test(cli-quit_for_a_set_ends_the_run_of_a_file
 # of the session (one namespace, one type per stream). o1:tau in the constant below and
 # o1:sbf in the formula around it give one stream two types in the text of
 # one specification, a type error of its typing (command_stream_types), and
-# the specification does not run. Before, the annotation stood, and the
-# update the constant carries was declined at each step with
-# `o1:tau in the update, o1:sbf in the run`.
+# the specification does not run.
 set(_cli_tau_refused "Incompatible type information[^\n]*(:sbf[^\n]*:tau|:tau[^\n]*:sbf)")
 set(_cli_tau_not_refused "Updated specification|in the update|Assertion|Aborted")
 add_raw_repl_test(cli-spec_file_tau_constant_annotated_with_another_type
@@ -221,8 +218,6 @@ add_raw_repl_test(cli-spec_file_tau_constant_annotated_with_another_type
 # read (also, the file run builds the specification more than once, and the
 # later builds read the constant with the type the first one recorded for
 # o1). The constant's o1 is the run's sbf o1 and the update is applied.
-# Before, the constant was typed by itself (o1 tau) and the update was
-# declined.
 foreach(_case
 	"untyped|always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau)."
 	"beside_a_declaration|o1 : sbf := out console.\\nalways (o1[t] = 0 && u[t] = { always o1[t] = 1 }:tau).")
@@ -238,8 +233,7 @@ endforeach()
 # The formula's own o1,
 # written without a type, is the sbf stream the constant annotates: the
 # formula is typed with the constant's body, the run's o1 is sbf, and the
-# update is applied. Before, the formula's o1 was tau, and the update was
-# declined at each step.
+# update is applied.
 add_raw_repl_test(cli-spec_file_formula_stream_takes_the_constant_type
 	"printf 'always (o1[t] = 0 && u[t] = { always o1[t]:sbf = 1 }:tau).\\n' > cli_tau_formula_typed.tau && printf '\\n\\nq\\n' | ${TAU_RUN} cli_tau_formula_typed.tau; r=$?; rm -f cli_tau_formula_typed.tau; echo rc=$r"
 	"Updated specification" FAIL_REGEX "in the update|another type than the run|Incompatible type information|Assertion|Aborted"

@@ -125,36 +125,36 @@ every_value_of_a_finite_type_comes_back
 	right T
 	> realizable G (all x:bv[2] F (o1[t]:bv[2] = x))
 
-# The points of an order, strings and sets of points can be listed too.
+# Values of qlt, str and qint can be listed too.
 every_value_of_another_infinite_type_comes_back
 	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
 	> realizable G (all x:qlt F (o1[t]:qlt = x))
 	> realizable G (all x:str F (o1[t]:str = x))
 	> realizable G (all x:qint F (o1[t]:qint = x))
 
-# The rule of README leaves values of type tau out, and no other rule is about them.
+# Values of type tau are not decided, so the command is refused.
 every_set_of_programs_again_and_again
 	right refused
 	right text no rule decides
 	> realizable G (all x:tau F (o1[t]:tau = x))
 
-# The list serves o1 beside an o2 that follows the input: the parts share no output.
+# o1 lists the values and o2 copies the input: the parts share no output.
 every_value_comes_back_beside_an_input
 	right T
 	> realizable (G (all x:sbf F (o1[t]:sbf = x))) && (G (o2[t]:sbf = i1[t]:sbf))
 
-# o2 binds o1 to the input, and no rule of README is about such an output.
+# o2 binds o1 to the input. This is not decided, so the command is refused.
 every_value_again_and_again_of_an_output_bound_to_an_input
 	right refused
 	right text no rule decides
 	> realizable (G (all x:sbf F (o1[t]:sbf = x))) && (G (o2[t]:sbf = (o1[t]:sbf & i1[t]:sbf)))
 
-# The list serves o1 beside an o2 that changes at each step.
+# o1 lists the values and o2 differs from its own last value at each step.
 every_value_comes_back_beside_a_carried_value
 	right T
 	> realizable (G (all x:sbf F (o1[t]:sbf = x))) && (G ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf))
 
-# Here o1 is bound to its last value, and no rule of README is about such an output.
+# Here o1 is bound to its last value. This is not decided, so the command is refused.
 every_value_again_and_again_of_an_output_bound_to_its_last_value
 	right refused
 	right text no rule decides
@@ -192,8 +192,7 @@ contradiction_about_the_second_of_two_quantified_values
 	right F
 	> realizable all x:sbf ex y:sbf ((G (o1[t]:sbf | y) = 1) && (F (o1[t]:sbf | y) != 1) && (G (ex w:sbf G (o2[t]:sbf = (w & x) | (w' & y)))))
 
-# "From some step on" in place of "again and again", beside a rule that carries a value: no rule of README
-# answers it. Inside braces it asks whether a set of programs is empty, and is refused as well.
+# "From some step on" in place of "again and again", beside a rule that carries a value: this is not decided, so the command is refused. Inside braces it asks whether a set of programs is empty, and is refused as well.
 set_of_programs_with_a_value_for_each_value_from_some_step_on
 	right refused
 	right text no rule decides this quantifier around a temporal operator
@@ -792,7 +791,7 @@ eventual_input_bit_has_the_prompt_hint
 	> sat sometimes i1[t]:bv[1] = 1
 
 # With machine arithmetic the output can copy the quotient. The input can also make the divisor 0,
-# so the outer question warns about it.
+# so the answer carries the warning.
 copying_a_quotient_warns_at_the_prompt
 	right T
 	right text overflow: the divisor is 0

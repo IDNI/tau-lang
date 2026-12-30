@@ -14,7 +14,7 @@ advice_shift_by_one_written_number
 	> sat ex x:bv[3] x << {2} = {12}:bv[5]
 
 # 7 divided by 3 leaves remainder 1. The predicate and the expression
-# both have a formula in which the divisor can be checked.
+# can divide; a function cannot.
 advice_predicate_or_expression_in_place_of_a_function_that_divides
 	right T
 	right text %[0-9]+: T.*%[0-9]+: T
@@ -73,7 +73,7 @@ advice_index_of_a_call_whose_indices_can_move_apart
 	> valid p[8](0:sbf) = 0
 	> valid p[7](0:sbf) = 0
 
-# Both the direct read and the stream carrying it force o1 to stay zero.
+# Both the direct read of o1 at the step before and the stream o3 that copies it make o1 zero (T, T); F (o1[t] = 1) cannot be met beside that (F).
 advice_stream_that_holds_the_value_of_an_earlier_step
 	right F
 	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: F

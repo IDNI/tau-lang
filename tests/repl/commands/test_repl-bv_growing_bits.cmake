@@ -4,8 +4,7 @@
 # Bitvector questions with quantifier alternation or a functional quantifier
 # that the bits decline on their first budget (a table of 2^20 nodes, no
 # product of two values past 10 bits) are tried on the bits again, on tables
-# that double, before cvc5 takes them: cvc5's instantiation ran for minutes
-# on such questions. The tables grow to 2^22 nodes, which hold products of
+# that double, before cvc5 takes them:  The tables grow to 2^22 nodes, which hold products of
 # two values of up to 12 bits. Past that budget cvc5 decides as before.
 # The bits decide exactly: a wrong verdict, an UNKNOWN or a limit fails a
 # case.

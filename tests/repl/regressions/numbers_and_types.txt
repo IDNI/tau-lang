@@ -1020,8 +1020,7 @@ two_exact_shifts_of_a_cast_read_each_count
 	> sat ((((bv[4]) {13}:bv[4]) >> {1}) >> {2}) = {1}:bv[4]
 
 # f has no definition, so normalizing keeps the call with both of its
-# arguments; n is no decision and does not refuse it. The pattern asks for
-# the printed answer, with its arguments apart, which the typed line lacks.
+# arguments; n is no decision and does not refuse it. The printed answer keeps both arguments, x and y, apart.
 exact_open_call_keeps_both_typed_arguments
 	right ends
 	right text %[0-9]+: [^\n]*f\(x(:bv\[4\])?, y(:bv\[4\])?\)
@@ -1071,7 +1070,7 @@ type_given_inside_a_command_is_not_kept_for_the_next
 	> sat G o2[t]:tau = 0
 	> sat G o2[t]:sbf = 0
 
-# o1 is a table at each step; the rows at 0 may differ from one step to the next, so the conjunction has a model.
+# o1 is a function at each step; its value at 0 may differ from one step to the next, so the conjunction has a model. from one step to the next, so the conjunction has a model.
 stream_of_type_bf_is_applied_and_changes_from_step_to_step
 	right T
 	> sat (o1[0]:bf<sbf>[1->1](0) = 0) && (o1[1]:bf<sbf>[1->1](0) = 1)

@@ -681,7 +681,7 @@ waiting_for_the_input_wins_without_a_guarantee
 	right T
 	> realizable ((ex x:sbf G(i1[t]:sbf != x)) || (F([t > 0] && i1[t]:sbf = o1[t-1]:sbf))) &&& -(F([t > 0] && i1[t]:sbf = o1[t-1]:sbf))
 
-# A list repeating every pair serves both binders, o2 copies i1 and o3 can complement the meet.
+# A list repeating every pair serves both binders, o2 copies i1 and o3 can differ from o3[t-1] & i1[t] at every step.
 recurring_pairs_beside_two_parts_reading_the_same_input
 	right T
 	> set ltl-compositional on
@@ -747,8 +747,7 @@ recurring_values_beside_a_change_need_an_infinite_trace
 	> set ltl-semantics finite
 	> realizable (G ([t > 0] -> o2[t]:sbf != o2[t-1]:sbf)) && (all x:sbf G F (o1[t]:sbf = x))
 
-# Two steps show two values, and z can be a third one. With one step less, 0 and 1 are
-# already too many for `z = 0 <-> o1[t] = 0`; two steps do it with 0 and then 1.
+# Two steps show two values, and z can be a third one: F.
 dropping_an_outer_move_loses_the_third_challenge
 	right F
 	> realizable all x:sbf all w:sbf ex y:sbf all z:sbf sometimes ([t < 2] && (x ^ w ^ y) = i1[t]:sbf && o1[t]:sbf = z)

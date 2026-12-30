@@ -107,10 +107,7 @@ TEST_SUITE("Tau API - string") {
 		// Every statement starts at step 0: in the last two the since a call
 		// brings in asks o3[0] = 1, against o3[0] = 0, whatever o2[t-1] reads at
 		// step 0, so the rule gives F, with or without a future operator
-		// (before, a since that joined the always part started at step 1
-		// with o2[t-1], and was T). A call of a body that reads a stream
-		// at a relative step beside a read back is refused for now; it
-		// never answers T.
+		// A call of a body that reads a stream at a relative step beside a read back is refused, and never answers T.
 		struct example { const char* text; bool sat; bool may_refuse = false; };
 		const example cases[] = {
 			{ "fwd_since_def() := (o2[t+1]:bv[1] = 1) "
@@ -1074,9 +1071,7 @@ TEST_SUITE("Tau API - string - execution") {
 	// stream): orev6b, named without a type, is the run's sbf stream, as
 	// in a step input or a constant of type tau, so the revision is
 	// accepted and applied once. A stream the run does not have (orev6c)
-	// is tau, the default type, and is accepted beside it. Before, the
-	// revision was typed by itself, orev6b was tau, and both calls were
-	// refused with `orev6b:tau in the update, orev6b:sbf in the run`.
+	// is tau, the default type, and is accepted beside it.
 	TEST_CASE("an update naming a running stream without a type takes "
 		"the run's type")
 	{
@@ -1098,8 +1093,7 @@ TEST_SUITE("Tau API - string - execution") {
 	// names without a type is the run's stream of that name, of the run's
 	// sbf type (one namespace of streams), so `always orev7[t] = 1.` is
 	// taken as `always orev7[t]:sbf = 1.` is, and the revision is applied
-	// once. Before, the value was typed by itself, orev7 was tau there,
-	// and that input was refused with the type error as well.
+	// once.
 	TEST_CASE("a step input typing a stream otherwise than the running spec "
 		"is a type error")
 	{
@@ -1127,9 +1121,7 @@ TEST_SUITE("Tau API - string - execution") {
 	// a type, is the run's sbf orev9, the type the formula's inference
 	// gives it while the constant is read. The step writes orev9[0] = 0
 	// and the update on u, which is applied: the specification is revised
-	// once and no type error is warned. Before, the constant was typed by
-	// itself, its orev9 was tau, and the update was declined with the
-	// warning `orev9:tau in the update, orev9:sbf in the run`.
+	// once and no type error is warned.
 	TEST_CASE("a step whose specification writes an update of its own "
 		"stream applies it")
 	{

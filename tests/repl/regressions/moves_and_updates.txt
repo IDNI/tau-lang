@@ -1,8 +1,7 @@
-# A move and its update agree whenever possible. With no such move,
-# an outside offer cannot stop the run (our choice in revision.md).
+# A move that agrees with its update is played. If there is none, the update is not applied and the run goes on.
 
 # With o1 = 1 the offered update reads that very one and has a program.
-# Zero is legal too. README, output-prefer, chooses one when possible.
+# Zero is allowed too; output-prefer picks 1.
 found_preference_between_consistent_moves
 	right o1 1
 	> set output-prefer "o1=1"
@@ -21,7 +20,6 @@ preference_uses_the_condition_for_a_future_program
 
 # Both choices for o1 are available. With the preferred zero
 # actually played, the next program cannot make its step -1 a one.
-# Leaving the output open when testing nonemptiness would give o3 = 0.
 found_current_output_counts_as_played
 	right o1 0
 	right o3 1
@@ -71,9 +69,7 @@ neither_preferred_rational_fits_the_update
 	> o1[-1]:qlt != {0}:qlt
 
 # The only consistent word is 2^31. Zero makes the offer empty and
-# excludes itself. Two makes it nonempty and excludes itself. Listing
-# every intervening word instead of the three allowed ones costs 2^31
-# guesses.
+# excludes itself. Two makes it nonempty and excludes itself.
 found_move_search_counts_through_excluded_words
 	slow
 	flags --time-limit 8 --memory-limit 512
@@ -131,8 +127,7 @@ an_offer_can_take_effect_after_a_circle_through_inclusion
 
 # At zero the quotation is universal and its complement empty, at
 # one the reverse. A witness at one makes the complement nonempty
-# with the output open. Choosing a witness before complementing
-# would give the opposite answer.
+# with the output open.
 an_offer_leaves_the_output_open_through_the_complement
 	right o1 0 1
 	> i0:tau := in console
@@ -142,7 +137,7 @@ an_offer_leaves_the_output_open_through_the_complement
 
 # No bit agrees with the first test. With the bit open the offer
 # has a program at one and a counterexample at zero, so it is
-# neither zero nor one. No single guessed bit gives both answers.
+# neither zero nor one.
 two_tests_of_an_offer_can_have_different_witnesses
 	right o1 0 1
 	right o2 0 0
@@ -263,8 +258,7 @@ a_goal_left_after_revision_still_restricts_the_next_move
 	> G (o5[t]:bv[1] = 1)
 	> o1[-1]:bv[2] != 0
 
-# The rule can copy the quantified text without solving it. Whether
-# that copy equals F is a wish only. The next wish still picks one.
+# The preference on o3 cannot be decided; the next preference still gives o1 = 1.
 a_wish_on_an_undecided_program_does_not_cost_a_move
 	right o1 1
 	> set output-prefer "o3=F,o1=1"
@@ -294,9 +288,7 @@ a_closed_temporal_test_can_decide_the_offered_value
 	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 <-> o2[t]:bv[1] = 1) && (o1[t]:bv[1] = 1 -> o2[t] = 1))
 	> G (all x:sbf F (i4[t]:sbf = x || o1[-1]:bv[1] & i5[t]:bv[1] = 0))
 
-# The first preference can be kept and excludes the second. Even
-# when the offer reads twelve independent comparisons, no answer in
-# another part can improve that rank.
+# The first preference can be kept and excludes the second.
 opposite_wishes_need_no_other_part_once_the_first_is_kept
 	slow
 	right o1 0
@@ -340,8 +332,7 @@ a_closed_answer_at_one_does_not_discard_five
 	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[3] = {5}:bv[3]))
 	> G (all x:sbf F (i4[t]:sbf = x || (o1[-1]:bv[3] + {3}:bv[3]) & i5[t]:bv[3] = 0))
 
-# Same argument in Z/(2^32). The preference cannot move the answer
-# to one. The winning part is a single point near the end of the word.
+# As the test above, at 32 bits. The preference cannot move the answer to one; the only move that works is a single value near the end of the word.
 the_offer_finds_an_unnamed_inverse_in_a_wide_word
 	right o1 4294967293
 	> set output-prefer "o1=1"
@@ -368,7 +359,6 @@ the_winning_value_can_itself_be_a_set_of_programs
 	> G (all x:sbf F (i4[t]:sbf = x || (o1[-1]:tau ^ { G (o9[t]:bv[1] = 1) }:tau) & i5[t]:tau = 0))
 
 # Each update compares with the bit played immediately before it.
-# Reusing the first answer to the same spelling would give two ones.
 a_comparison_is_remembered_only_with_its_played_bit
 	right o1 0 1 0
 	right o3 0 1 0
@@ -381,7 +371,7 @@ a_comparison_is_remembered_only_with_its_played_bit
 	> o1[-1]:bv[1] = 1
 
 # o9 is absent. Even a free choice for o9 cannot change the zero
-# forced on o1. Reopening both samples would permit a pair of ones.
+# forced on o1.
 a_missing_output_never_reopens_a_forced_move
 	right o1 0
 	right o3 1
@@ -389,9 +379,7 @@ a_missing_output_never_reopens_a_forced_move
 	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> o1[-1]:bv[1] = 1 && o9[-1]:bv[1] = 1
 
-# A witness of the second since is also a witness of the first,
-# with the same intervening i1 values. This holds even when the
-# system cannot predict i3. Hence the offer is nonempty at o1 = 1.
+# The update has a program at o1 = 1.
 offer_that_holds_is_not_empty_with_the_route_off
 	right o3 0
 	needs ltlsynt
@@ -406,9 +394,7 @@ offer_that_holds_is_not_empty_with_the_route_off
 	> 0
 	> 0
 
-# Reversing the implication allows a counterexample. At the first
-# step let i2, i3 and i5 be one and i1 zero. At o1 = 0 the mask
-# alone suffices. The exact region must still exclude one.
+# With the implication reversed there is a counterexample; o1 = 1 is excluded.
 a_loss_with_hidden_testers_really_excludes_the_move
 	right o3 1
 	needs ltlsynt
@@ -424,7 +410,7 @@ a_loss_with_hidden_testers_really_excludes_the_move
 	> 0
 
 # Zero is legal under either answer. Moreover a future program
-# choosing o5[0] = 0 makes the two goals identical for any o1.
+# choosing o5[0] = 0 makes the two formulas identical for any o1.
 move_that_wins_is_kept_beside_a_wish
 	right text o1
 	> set output-prefer "o1=1"
@@ -453,8 +439,7 @@ the_delayed_input_can_exclude_odd_words_but_keep_two
 	> G (o4[t]:bv[32] * o1[-1]:bv[32] = i5[t-1]:bv[32])
 	> 0
 
-# Same projection with a different previous sample. Subsequent
-# inputs are still arbitrary. Of the wishes only six agrees.
+# As the test above, with another earlier value of i5. Subsequent inputs are still arbitrary. Of the preferences only the sixth agrees.
 a_wish_for_an_odd_word_leaves_the_even_moves
 	right o1 6
 	right o9 1

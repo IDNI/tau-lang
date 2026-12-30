@@ -614,7 +614,7 @@ TEST_SUITE("satisfiability helpers") {
 		CHECK( sat("(always o1[t] = 0) && (sometimes o2[t-1] = 1).", 3) );
 	}
 
-	// The first equation named by the clock fixes x at o1[1]. The value
+	// The first step that `[t > 0]` requires is step 1, which fixes x at o1[1]. The value
 	// at step 0 is immaterial, but every later equation still binds.
 	TEST_CASE("is_clause_sat: the first required step fixes the quantified value") {
 		for (bool same : { true, false }) {

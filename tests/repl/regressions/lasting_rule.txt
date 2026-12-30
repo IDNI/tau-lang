@@ -13,9 +13,7 @@ rule_that_checks_updates_is_replaced_by_one_that_passes
 	> F
 	> F
 
-# Here an update has to keep o1 at 0 and to let through only updates that do. The rule of
-# the question before does that, and it falls as it did there: each text inside a text
-# costs one command more.
+# Here an update has to keep o1 at 0 and to let through only updates that do. The rule written into itself holds one command longer than the rule of the test before.
 rule_written_into_itself_once_falls_one_command_later
 	right o1 0 0 0 1 1
 	> i1:tau := in console
@@ -89,8 +87,7 @@ rule_held_by_a_stream_is_added_to_every_command
 	> always o1[t]:bv[1] = 1
 	> F
 
-# The start may give ok the rule at step 0 alone and let it stay from there on, and ask the
-# input about ok itself.
+# The start may give ok the rule at step 0 alone and let it stay from there on, and the input is compared with ok.
 rule_held_by_a_stream_from_step_0_on
 	right o1 0 0 0 0 0
 	right o2 x x x x 1
@@ -194,7 +191,7 @@ lasting_rule_behind_a_clock_leaves_the_first_step_of_an_update_free
 
 # An update counts [run < 1] from the start of the run and [t < 1] from its own first step.
 # The first command says the rule at every step but its first, where it hands the input to
-# u. So it does not imply the rule, though from step 0 the two clocks are one.
+# u. So it does not imply the rule, although at step 0 of the run both clocks give the same.
 rule_held_by_a_stream_and_the_clock_of_the_run
 	right o1 0 0 0 0
 	> i1:tau := in console
@@ -219,8 +216,7 @@ rule_held_by_a_stream_and_a_starred_read_of_the_step_before
 	> F
 	> F
 
-# Without the star the value of the step before is open, and the command does not imply the
-# rule for each of them.
+# Without the star the read of the step before is false at step 0, so the command does not imply the rule.
 rule_held_by_a_stream_and_a_read_of_the_step_before
 	right o1 0 0 0 0
 	> i1:tau := in console
@@ -232,7 +228,7 @@ rule_held_by_a_stream_and_a_read_of_the_step_before
 	> F
 	> F
 
-# A star beside the rule takes nothing from it: the command is taken, and o3 follows o2 from
+# A starred read does not change the rule: the command is taken, and o3 follows o2 from
 # its first step on.
 rule_held_by_a_stream_lets_a_starred_read_through_beside_it
 	right o1 0 0 0
@@ -247,7 +243,7 @@ rule_held_by_a_stream_lets_a_starred_read_through_beside_it
 
 # The first command contains the rule and gives u a value of its own. The O in that value
 # reads o2 = 1 at the steps the run played, so as an update it drops the rule at its first
-# step. Read from step 0, where o2 has no step before, it would imply the rule.
+# step.
 rule_held_by_a_stream_and_a_constant_with_a_past_operator
 	right o1 0 0 0 0 0
 	> i1:tau := in console
@@ -261,7 +257,7 @@ rule_held_by_a_stream_and_a_constant_with_a_past_operator
 	> F
 
 # The same value one constant deeper: the first command hands on an update that keeps the
-# rule and hands on the value of the question before.
+# rule and hands on the value of the test above.
 rule_held_by_a_stream_and_a_past_operator_two_constants_deep
 	right o1 0 0 0 0 0 0 0
 	> i1:tau := in console
@@ -301,8 +297,7 @@ lasting_rule_with_a_past_operator_is_not_implied_from_step_0_alone
 	> F
 	> F
 
-# A star in a constant of a definition is refused: only a value that comes in at a step can
-# read the step before so.
+# A starred read is refused in a constant of a definition; only a value that comes in at a step may read the step before with a star.
 lasting_rule_with_a_starred_read_is_asked_at_the_first_step_of_a_command
 	right refused
 	right text o2\[t-1\*\]
@@ -324,8 +319,7 @@ lasting_rule_with_the_clock_of_the_run_is_asked_at_the_first_step_of_a_command
 	> F
 	> F
 
-# The value of the question before last waits in o9, which flows into u only with the second
-# command.
+# The value is kept in o9 and reaches u with the second command.
 lasting_rule_beside_a_value_that_waited_in_another_stream
 	right o1 0 0 0 0 0
 	> i1:tau := in console
@@ -407,7 +401,7 @@ lasting_rule_with_since_lets_its_own_words_through
 	> F
 	> F
 
-# In the questions from here on the value at i1 can become the update, so it is compared as an
+# In the tests from here on the value at i1 can become the update, so it is compared as an
 # update, whatever the run played before.
 #
 # The input can be 0 at the next step, so the first value is empty.
@@ -597,8 +591,7 @@ update_on_two_bits_of_the_past_does_not_imply_the_rule_on_one
 	> always ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0)
 	> F
 
-# An update begins at step 0 of the run or later. So its first three steps hold those of the
-# first two of the run that are left, and those of the run need not hold any of its own.
+# An update starts at step 0 of the run or later; its first three steps are not guaranteed to be steps of the run.
 update_on_its_first_steps_implies_the_rule_on_those_of_the_run
 	right o1 1 1
 	> i1:tau := in console
@@ -682,7 +675,7 @@ update_that_has_to_foresee_an_input_is_empty
 	> (always ([run < 2] -> o3[t]:bv[1] = 1)) && (o2[0]:bv[1] = i2[2]:bv[1])
 	> F
 
-# The input can be 0 at the next step, whatever is said of the first hundred.
+# The input can be 0 at the next step, whatever it says of the first 100 steps.
 empty_update_that_names_a_far_step_of_its_own
 	right o1 1 1
 	> i1:tau := in console
@@ -690,7 +683,7 @@ empty_update_that_names_a_far_step_of_its_own
 	> always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1) && ([t < 100] -> o3[t]:bv[1] = 1))
 	> F
 
-# With i2 at 0 at the first step neither side holds.
+# With i2 = 0 at the first step neither alternative holds.
 empty_update_with_a_statement_or_a_condition
 	right o1 1 1
 	> i1:tau := in console
@@ -817,7 +810,7 @@ empty_update_with_a_goal_that_reads_an_input_back
 	> F
 
 # An update counts `run` from the start of the run. Taken at step 1 it is never asked at a step
-# with run < 1, so nothing depends on the step before o9 began.
+# with run < 1,
 update_whose_missing_read_stands_behind_an_expired_clock
 	right o3 x 1 1
 	right no no update was performed
@@ -1010,7 +1003,7 @@ two_complements_with_sixteen_goals_inside_a_past_operator
 	> { G (O (o2[t]:bv[1] = 1 && (all x:bv[4] F (o3[t]:bv[4] = x)))) }:tau' & { G (o4[t]:bv[1] = i2[t]:bv[1]) }:tau'
 	> F
 
-# The same cycle through 64 words meets every eventuality, independently of the size of a machine word.
+# The same cycle through 64 words meets every F, whatever the width.
 update_once_over_a_machine_word_of_future_witnesses
 	right o1 0 1
 	slow
@@ -1028,7 +1021,7 @@ update_once_fills_the_gap_to_one_distant_read
 	> (always !(O (o3[t]:bv[1] = 1))) && o3[-1024]:bv[1] = 0
 	> F
 
-# No program can force any input low from step 2 on. All seven right sides hold with zero outputs, leaving o6 free.
+# No program can force any input low from step 2 on. With all outputs 0 all seven conditions hold; o6 is not asked.
 clocked_unions_only_the_last_intersection_has_a_program
 	right o1 0 1
 	slow
@@ -1045,7 +1038,7 @@ update_quantifier_drops_a_stream_only_while_collecting_names
 	> (G (O (o2[t]:bv[1] = 0))) && (ex x:bv[2] G ((o4[t]:bv[2] & x) = 0))
 	> F
 
-# No program meets this rule before step 3 of the run. Both offers come earlier, so the rule
+# No program meets this rule before step 3 of the run. Both commands come earlier, so the rule
 # denotes the empty set there, and F equals it.
 update_equals_a_rule_that_only_a_later_step_of_the_run_meets
 	right o1 1 1
@@ -1054,7 +1047,7 @@ update_equals_a_rule_that_only_a_later_step_of_the_run_meets
 	> always ([run >= 3])
 	> F
 
-# At the second offer the rule forbids the very step at which it begins, so it equals F.
+# At the second command the rule forbids the very step at which it begins, so it equals F.
 update_equals_a_rule_that_the_second_step_of_the_run_breaks
 	right o1 1 1
 	> i1:tau := in console
@@ -1097,8 +1090,6 @@ update_whose_past_operator_holds_what_a_program_can_keep
 	> (always o2[t]:bv[1] = 0) && (O (o2[t]:bv[1] = 1 && (always o3[t]:bv[1] = 1)))
 	> F
 
-# The next updates are drawn at random. Their answers come from the meaning of `O`, `H`, `S`, `F` and
-# `G` alone, calculated outside Tau for every run of up to four steps before the update.
 update_with_what_holds_from_a_step_on_inside_once_and_since
 	right o1 1 1
 	> i1:tau := in console
@@ -1166,7 +1157,7 @@ update_with_two_equal_statements_about_the_future_inside_a_since
 
 # A run that played 0 and then 1 on o2 and an update with o3 = 1 at once meet every
 # once, and so the right side of the since, which needs no step before.
-# At this offer only one step has been played, so G [run >= 2] already fails at the start.
+# At this command only one step has been played, so G [run >= 2] already fails at the start.
 update_with_one_goal_on_both_sides_of_a_since
 	right o1 1 1
 	> i1:tau := in console
@@ -1174,7 +1165,7 @@ update_with_one_goal_on_both_sides_of_a_since
 	> (G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S (all x:bv[1] O (o2[t]:bv[1] != x && (F (o3[t]:bv[1] = 1)))))
 	> F
 
-# At this offer only one step has been played, so G [run >= 2] already fails at the start.
+# At this command only one step has been played, so G [run >= 2] already fails at the start.
 update_with_one_goal_on_both_sides_of_a_since_and_sixteen_onces
 	right o1 1 1
 	slow
@@ -1184,7 +1175,7 @@ update_with_one_goal_on_both_sides_of_a_since_and_sixteen_onces
 	> F
 
 # The right side need not last here. It holds at the first step of the update with o4 = 1.
-# At this offer only one step has been played, so G [run >= 2] already fails at the start.
+# At this command only one step has been played, so G [run >= 2] already fails at the start.
 update_with_one_goal_on_both_sides_of_a_since_that_starts_once
 	right o1 1 1
 	> i1:tau := in console

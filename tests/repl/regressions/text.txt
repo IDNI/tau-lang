@@ -528,8 +528,7 @@ past_quantifier_is_checked_before_it_is_stored
 	right no %1:
 	> all x:sbf (O(o1[t]:sbf != x))
 
-# The mode is not the type option. The user wrote x at column 24, before
-# the bound variable was renamed. Dropping the option keeps x of type tau.
+# --sbf sets the type of names written without one; x is written x:tau, at column 24, so the command is refused and says where.
 solve_names_the_type_beside_a_mode
 	right refused
 	right text solve --sbf contradicts x:tau at 1:24
@@ -557,7 +556,7 @@ help_dnf_keeps_the_three_usage_columns
 	right text dnf <repl_history>      converts the Tau expression stored at the specified repl history position to DNF
 	> help dnf
 
-# A repeat and a refusal take no position. Selecting T takes one even
+# A repeated T keeps its earlier position and a refused line stores nothing; select always gets a new position. Selecting T takes one even
 # beside T, so the last F is third and the selection is one place back.
 refusal_between_a_repeat_and_a_selection_leaves_the_positions_alone
 	right text %9 does not exist
@@ -579,7 +578,7 @@ normal_form_of_a_tautology
 	right text %[0-9]+: T\n
 	> n x:sbf = 0 || x != 0
 
-# The text of a value hangs on the value alone: after a command that used m and l first, the parity of
+# The text printed for a value does not depend on the commands before it: after a command that used m and l first, the parity of
 # thirteen names is written in the order of the names, starting with a.
 parity_of_thirteen_names_is_written_in_the_order_of_the_names_after_other_commands
 	right text %2: \{ ?\(?a

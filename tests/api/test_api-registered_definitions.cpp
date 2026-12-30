@@ -951,7 +951,7 @@ TEST_SUITE("Tau API - registered definitions") {
 		CHECK(API_VALUE(tau_api::sat("always (o2[t]:sbf = 1 && rd_same(o1[t]:sbf))")));
 	}
 
-	// README, `tau` as the default type: a variable passed as an argument needs its own type
+	// README, The type of a definition: a variable passed as an argument needs its own type
 	// or one from its context, and p(a) after p(x : sbf) is refused.
 	TEST_CASE_FIXTURE(registry_guard, "a call is typed alike with a definition of the text and a registered one"
 		* doctest::skip(!ltlsynt_available())) {

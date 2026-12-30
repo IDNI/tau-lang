@@ -1990,8 +1990,7 @@ TEST_SUITE("the size of the game") {
 			" (T (O (! p)) (F i))) (S (R (O i) (H (! i)))"
 			" (F (S q (! i))))))") < 10);
 	}
-	// Four waits that begin at different steps are four events. Asked together in every
-	// set of them, they were 78 flags.
+	// Four waits that begin at different steps are four events; the flags asked for stay few.
 	TEST_CASE("a way asks only for what needs its operators") {
 		std::string waits = "(-> i (U (! i) p))";
 		for (const char* x : { "q", "i@1", "q@1" })
@@ -2000,7 +1999,6 @@ TEST_SUITE("the size of the game") {
 		CHECK(game("(G (| q (S (<-> i (& (G p) (F (& i (! p))))) (! p))))")
 			.r.flags() <= 8);
 	}
-	// the rules follow these with 13 and 27 flags
 	TEST_CASE("of two descriptions the one with fewer flags is taken") {
 		CHECK(game("(G (F (! (S (| i (| (F p) (G i))) p))))").r.flags() <= 6);
 		CHECK(game("(U (<-> (G p) (O (& i (-> (F p) (G (& p i))))))"

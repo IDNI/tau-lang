@@ -316,8 +316,7 @@ add_repl_test(limit_effect-time_limit_short_lookback_decided
 	FLAGS --time-limit 30)
 
 # Decided within the limit: at step 0 o is 1, so 2 >= ((i[0] - 1) ^ 1) has to
-# hold for every input, and at i[0] = 3 the right side is 3. The elimination of
-# its quantifiers once ran for minutes past the limit without polling it.
+# hold for every input, and at i[0] = 3 the right side is 3.
 add_repl_test(limit_effects-time_limit_holds_where_polls_are_sparse
 	"sat (o[0]:bv[2] = {1}:bv[2]) && (always (o[t]:bv[2] = {0}:bv[2] || o[t]:bv[2]' >= ((i[t]:bv[2] - o[t]:bv[2]) ^ o[t]:bv[2]))) && (always ([t > 0] -> (((o[t-1]:bv[2] & o[t]:bv[2]) = ((i[t-1]:bv[2] - o[t-1]:bv[2]) ^ i[t-1]:bv[2]')) <-> (((o[t-1]:bv[2] ^ i[t-1]:bv[2]) & o[t]:bv[2]) = ((o[t]:bv[2] ^ i[t-1]:bv[2]) - o[t]:bv[2])))))"
 	"%1: F" NO_TRACE FAIL_REGEX "%1: T|limit reached|exceeded"

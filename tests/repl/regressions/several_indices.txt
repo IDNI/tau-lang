@@ -242,8 +242,7 @@ equal_arguments_reach_the_diagonal_through_a_second_head
 	> p[n](x:tau) := h[n,n](x,x)
 	> valid all a:tau p(a)
 
-# The repeated argument takes the balanced recursive rule. Each
-# trip negates once, so the two-round loop has the default F.
+# The repeated argument takes the balanced recursive rule. The call alternates between T and F as n grows and never settles, so the value is the default F.
 equal_arguments_keep_both_moving_indices_together
 	right F
 	> g[0,0](x:sbf,y:sbf) := T. g[n,n](x:sbf,x:sbf) := !g[n-1,n-1](x,x)

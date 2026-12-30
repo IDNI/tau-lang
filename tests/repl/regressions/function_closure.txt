@@ -1,5 +1,5 @@
-# With x open the product on x=0 cancels the first summand.
-# Take f(0,z)=1 and f(1,z)=z.
+# At x = 0 the product cancels the first summand.
+# Take f(0,z) = 1 and f(1,z) = z.
 closure_after_one_opening
 	right T
 	> sat ex f:bf<sbf>[2->1] all x,z:sbf (f(x,z) ^ f(x,z') ^ (x' & (f(x,z) & f(0,z)))) = 1
@@ -10,7 +10,7 @@ closure_after_two_openings
 	right F
 	> sat ex f:bf<sbf>[3->1] all x,y,z:sbf (f(x,y,z) ^ f(x,y,z') ^ ((x' & y') & (f(x,y,z) & f(0,0,z)))) = z
 
-# The first projection meets every equation without choosing a table.
+# The function that returns its first argument meets every equation.
 closure_definition_before_opening_twenty_arguments
 	right T
 	> sat ex f:bf<sbf>[20->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20:sbf f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) = x1
@@ -41,8 +41,8 @@ closure_two_inequations_cannot_reuse_one_atom
 	right F
 	> sat ex f:bf<bv[1]>[1->1] ((f(0) & f(1)) = 0 && f(0) != 0 && f(1) != 0)
 
-# On p the forbidden triple is 110, on its complement 001.
-# The constant function p works on both cells.
+# On p the three calls cannot be 1,1,0; on the complement of p they cannot be 0,0,1.
+# The constant function p works on both.
 closure_changes_direction_on_each_cell
 	right T
 	> sat ex f:bf<sbf>[2->1] all x,y:sbf (({p}:sbf & f(x,y) & f(x',y) & f(x,y')') | ({p}:sbf' & f(x,y)' & f(x',y)' & f(x,y'))) = 0
@@ -53,12 +53,13 @@ closure_pairs_on_one_copy_of_the_letters
 	right T
 	> sat ex f:bf<sbf>[8->1] all a,b,c,d,e,h,i,j:sbf ((f(a,b,c,d,e,h,i,j) ^ f(a',b,c,d,e,h,i,j)) = 1 && f(a,b,c,d,e,h,i,j) = f(a,b',c,d,e,h,i,j))
 
-# At 0 the product cancels the first value. Solve the corner rows.
+# At 0 the product cancels the first value.
 closure_random_0
 	right T
 	> sat ex f:bf<bv[2]>[2->1] all x,z:bv[2] (f(x,z) ^ f(x,z') ^ ((x') & (f(x,z) & f(0,z)))) = (x | z)
 
-# At 0,1 the product cancels the first value. Solve the corner rows.
+# At x = 1 the difference of f(1,y,z) and f(1,y,z') is the same for z = 0 and z = 1,
+# but would have to be 0 and 1.
 closure_random_1
 	right F
 	> sat ex f:bf<bv[2]>[3->1] all x,y,z:bv[2] (f(x,y,z) ^ f(x,y,z') ^ ((x' & y) & (f(x,y,z) & f(0,1,z)))) = (x & z)
@@ -78,20 +79,17 @@ closure_three_calls_two_moves_26
 	right T
 	> sat ex f:bf<sbf>[26->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26) ^ f(x1',x2,x3',x4,x5',x6,x7',x8,x9',x10,x11',x12,x13',x14,x15',x16,x17',x18,x19',x20,x21',x22,x23',x24,x25',x26) ^ f(x1,x2',x3,x4',x5,x6',x7,x8',x9,x10',x11,x12',x13,x14',x15,x16',x17,x18',x19,x20',x21,x22',x23,x24',x25,x26')) = x1
 
-# The two moves commute and each undoes itself, so the sum of the three calls is
-# its own inverse. Take x1 ^ a1 ^ b1 for f.
+# f(x) = x1 ^ a1 ^ b1 gives x1 ^ a1 ^ b1, x1 ^ b1 and x1 ^ a1 for the three calls; their sum is x1.
 closure_three_calls_at_unknown_offsets_4
 	right T
 	> valid all a1,a2,a3,a4,b1,b2,b3,b4:sbf ex f:bf<sbf>[4->1] all x1,x2,x3,x4:sbf (f(x1,x2,x3,x4) ^ f(x1^a1,x2^a2,x3^a3,x4^a4) ^ f(x1^b1,x2^b2,x3^b3,x4^b4)) = x1
 
-# The two moves commute and each undoes itself, so the sum of the three calls is
-# its own inverse. Take x1 ^ a1 ^ b1 for f.
+# f(x) = x1 ^ a1 ^ b1 gives x1 ^ a1 ^ b1, x1 ^ b1 and x1 ^ a1 for the three calls; their sum is x1.
 closure_three_calls_at_unknown_offsets_8
 	right T
 	> valid all a1,a2,a3,a4,a5,a6,a7,a8,b1,b2,b3,b4,b5,b6,b7,b8:sbf ex f:bf<sbf>[8->1] all x1,x2,x3,x4,x5,x6,x7,x8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8) ^ f(x1^a1,x2^a2,x3^a3,x4^a4,x5^a5,x6^a6,x7^a7,x8^a8) ^ f(x1^b1,x2^b2,x3^b3,x4^b4,x5^b5,x6^b6,x7^b7,x8^b8)) = x1
 
-# The two moves commute and each undoes itself, so the sum of the three calls is
-# its own inverse. Take x1 ^ a1 ^ b1 for f.
+# f(x) = x1 ^ a1 ^ b1 gives x1 ^ a1 ^ b1, x1 ^ b1 and x1 ^ a1 for the three calls; their sum is x1.
 closure_three_calls_at_unknown_offsets_20
 	right T
 	> valid all a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19,a20,b1,b2,b3,b4,b5,b6,b7,b8,b9,b10,b11,b12,b13,b14,b15,b16,b17,b18,b19,b20:sbf ex f:bf<sbf>[20->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1^a1,x2^a2,x3^a3,x4^a4,x5^a5,x6^a6,x7^a7,x8^a8,x9^a9,x10^a10,x11^a11,x12^a12,x13^a13,x14^a14,x15^a15,x16^a16,x17^a17,x18^a18,x19^a19,x20^a20) ^ f(x1^b1,x2^b2,x3^b3,x4^b4,x5^b5,x6^b6,x7^b7,x8^b8,x9^b9,x10^b10,x11^b11,x12^b12,x13^b13,x14^b14,x15^b15,x16^b16,x17^b17,x18^b18,x19^b19,x20^b20)) = x1
@@ -106,9 +104,7 @@ closure_three_calls_give_the_value_0_at_zero
 	right F
 	> sat ex f:bf<sbf>[22->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22) ^ f(x1',x2,x3',x4,x5',x6,x7',x8,x9',x10,x11',x12,x13',x14,x15',x16,x17',x18,x19',x20,x21',x22) ^ f(x1,x2',x3,x4',x5,x6',x7,x8',x9,x10',x11,x12',x13,x14',x15,x16',x17,x18',x19,x20',x21,x22')) = x1) && f(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0) = 0)
 
-# At x1 = x2 = x3 = 0 the first two calls are one value twice, so f(1,0,0) = 0. At 1,1,0
-# they are one value as well, so f(0,1,0) = 1. Then 1,0,0 gives f(0,0,0) = 0 and 0,1,0
-# gives f(1,1,0) = 1. The same at x3 = 1.
+# Take f(x1,x2,x3) = x2: the three calls are x2, x1 and x2, and their sum is x1.
 closure_three_calls_with_two_places_exchanged
 	right T
 	> sat ex f:bf<sbf>[3->1] all x1,x2,x3:sbf (f(x1,x2,x3) ^ f(x2,x1,x3) ^ f(x1',x2,x3)) = x1
@@ -127,20 +123,20 @@ solve_three_calls_of_many_places
 	right no no solution|y@
 	> solve all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22:sbf (f:bf<sbf>[22->1](x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22) ^ f(x1',x2,x3',x4,x5',x6,x7',x8,x9',x10,x11',x12,x13',x14,x15',x16,x17',x18,x19',x20,x21',x22) ^ f(x1,x2',x3,x4',x5,x6',x7,x8',x9,x10',x11,x12',x13,x14',x15,x16',x17,x18',x19,x20',x21,x22')) = x1
 
-# The sum of the four calls is the same at x and with x1, x3, .. complemented.
-# There x1 is not.
+# The sum of the four calls is unchanged when x1, x3, .. are complemented, but x1 is not,
+# so the sum cannot be x1.
 closure_four_calls_of_two_moves_6
 	right F
 	> sat ex f:bf<sbf>[6->1] all x1,x2,x3,x4,x5,x6:sbf (f(x1,x2,x3,x4,x5,x6) ^ f(x1',x2,x3',x4,x5',x6) ^ f(x1,x2',x3,x4',x5,x6') ^ f(x1',x2',x3',x4',x5',x6')) = x1
 
-# The sum of the four calls is the same at x and with x1, x3, .. complemented.
-# There x1 is not.
+# The sum of the four calls is unchanged when x1, x3, .. are complemented, but x1 is not,
+# so the sum cannot be x1.
 closure_four_calls_of_two_moves_22
 	right F
 	> sat ex f:bf<sbf>[22->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22) ^ f(x1',x2,x3',x4,x5',x6,x7',x8,x9',x10,x11',x12,x13',x14,x15',x16,x17',x18,x19',x20,x21',x22) ^ f(x1,x2',x3,x4',x5,x6',x7,x8',x9,x10',x11,x12',x13,x14',x15,x16',x17,x18',x19,x20',x21,x22') ^ f(x1',x2',x3',x4',x5',x6',x7',x8',x9',x10',x11',x12',x13',x14',x15',x16',x17',x18',x19',x20',x21',x22')) = x1
 
-# The sum of the four calls is the same at x and with x1, x3, .. complemented.
-# There x1 is not.
+# The sum of the four calls is unchanged when x1, x3, .. are complemented, but x1 is not,
+# so the sum cannot be x1.
 closure_four_calls_of_two_moves_26
 	right F
 	> sat ex f:bf<sbf>[26->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24,x25,x26) ^ f(x1',x2,x3',x4,x5',x6,x7',x8,x9',x10,x11',x12,x13',x14,x15',x16,x17',x18,x19',x20,x21',x22,x23',x24,x25',x26) ^ f(x1,x2',x3,x4',x5,x6',x7,x8',x9,x10',x11,x12',x13,x14',x15,x16',x17,x18',x19,x20',x21,x22',x23,x24',x25,x26') ^ f(x1',x2',x3',x4',x5',x6',x7',x8',x9',x10',x11',x12',x13',x14',x15',x16',x17',x18',x19',x20',x21',x22',x23',x24',x25',x26')) = x1
@@ -185,18 +181,20 @@ closure_a_difference_at_its_own_place
 	right F
 	> sat ex f:bf<sbf>[16->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16:sbf ((f(x1',x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x1 && (f(x1,x2',x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x10 && (f(x1,x2,x3',x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x11 && (f(x1,x2,x3,x4',x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x12 && (f(x1,x2,x3,x4,x5',x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x13 && (f(x1,x2,x3,x4,x5,x6',x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x14 && (f(x1,x2,x3,x4,x5,x6,x7',x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x15 && (f(x1,x2,x3,x4,x5,x6,x7,x8',x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x16 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9',x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x1 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10',x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x2 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11',x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x3 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12',x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x4 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13',x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x5 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14',x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x6 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15',x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x7 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16') ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x8)
 
-# From 0, .., 0 to 1, .., 1 the ten products x1 & x11, .. appear, an even number.
+# The ten products x1 & x11, .. add up to 0 (an even number) from 0, .., 0 to 1, .., 1,
+# so f(0, .., 0) and f(1, .., 1) must be equal.
 closure_differences_from_zero_to_one_0
 	right T
 	> sat ex f:bf<sbf>[20->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20:sbf ((f(x1',x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x11 && (f(x1,x2',x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x12 && (f(x1,x2,x3',x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x13 && (f(x1,x2,x3,x4',x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x14 && (f(x1,x2,x3,x4,x5',x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x15 && (f(x1,x2,x3,x4,x5,x6',x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x16 && (f(x1,x2,x3,x4,x5,x6,x7',x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x17 && (f(x1,x2,x3,x4,x5,x6,x7,x8',x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x18 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9',x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x19 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10',x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x20 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11',x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x1 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12',x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x2 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13',x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x3 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14',x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x4 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15',x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x5 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16',x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x6 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17',x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x7 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18',x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x8 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19',x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x9 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20') ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x10)) && f(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0) = 0 && f(1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1) = 0)
 
-# From 0, .., 0 to 1, .., 1 the ten products x1 & x11, .. appear, an even number.
+# The ten products x1 & x11, .. add up to 0 (an even number) from 0, .., 0 to 1, .., 1,
+# so f(0, .., 0) and f(1, .., 1) cannot be 0 and 1.
 closure_differences_from_zero_to_one_1
 	right F
 	> sat ex f:bf<sbf>[20->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20:sbf ((f(x1',x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x11 && (f(x1,x2',x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x12 && (f(x1,x2,x3',x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x13 && (f(x1,x2,x3,x4',x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x14 && (f(x1,x2,x3,x4,x5',x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x15 && (f(x1,x2,x3,x4,x5,x6',x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x16 && (f(x1,x2,x3,x4,x5,x6,x7',x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x17 && (f(x1,x2,x3,x4,x5,x6,x7,x8',x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x18 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9',x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x19 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10',x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x20 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11',x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x1 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12',x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x2 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13',x14,x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x3 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14',x15,x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x4 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15',x16,x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x5 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16',x17,x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x6 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17',x18,x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x7 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18',x19,x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x8 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19',x20) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x9 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20') ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20)) = x10)) && f(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0) = 0 && f(1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1) = 1)
 
-# Of the change along x1 and the one along x9 the first changes by a with x9, the
-# second by 1 with x1. For a = 1 take the sum of the products x1 & x9, x2 & x10, ..
+# The change along x1 changes by a with x9; the change along x9 changes by 1 with x1.
+# So a must be 1, and for a = 1 the sum of the products x1 & x9, x2 & x10, .. works.
 closure_differences_exact_condition
 	right T
 	> valid all a:sbf ((ex f:bf<sbf>[16->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16:sbf ((f(x1',x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = a & x9 && (f(x1,x2',x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x10 && (f(x1,x2,x3',x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x11 && (f(x1,x2,x3,x4',x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x12 && (f(x1,x2,x3,x4,x5',x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x13 && (f(x1,x2,x3,x4,x5,x6',x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x14 && (f(x1,x2,x3,x4,x5,x6,x7',x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x15 && (f(x1,x2,x3,x4,x5,x6,x7,x8',x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x16 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9',x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x1 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10',x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x2 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11',x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x3 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12',x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x4 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13',x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x5 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14',x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x6 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15',x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x7 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16') ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x8)) <-> a = 1)
@@ -212,7 +210,8 @@ closure_differences_of_a_function_with_bits
 	> sat ex f:sbf[16] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16:sbf ((f(x1',x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x9 && (f(x1,x2',x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x10 && (f(x1,x2,x3',x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x11 && (f(x1,x2,x3,x4',x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x12 && (f(x1,x2,x3,x4,x5',x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x13 && (f(x1,x2,x3,x4,x5,x6',x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x14 && (f(x1,x2,x3,x4,x5,x6,x7',x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x15 && (f(x1,x2,x3,x4,x5,x6,x7,x8',x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x16 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9',x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x1 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10',x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x2 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11',x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x3 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12',x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x4 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13',x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x5 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14',x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x6 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15',x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x7 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16') ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x8)
 
 # f(x1',x2,x3) ^ f(x1,x2,x3) = x2 at 0,1,0 asks f(1,1,0) ^ f(0,1,0) = 1, at 0,0,1 f(1,0,1) =
-# f(0,0,1). By the turning the four values are two, the same two each time.
+# f(0,0,1). Rotating the arguments gives f(1,1,0) = f(1,0,1) and f(0,1,0) = f(0,0,1),
+# so both differences would be equal, but they are 1 and 0.
 closure_a_difference_beside_a_turning
 	right F
 	> sat ex f:bf<sbf>[3->1] ((all x1,x2,x3:sbf (f(x1',x2,x3) ^ f(x1,x2,x3)) = x2) && (all x1,x2,x3:sbf f(x1,x2,x3) = f(x2,x3,x1)))
@@ -234,20 +233,20 @@ solve_differences
 	right no no solution|y@
 	> solve all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16:sbf ((f:bf<sbf>[16->1](x1',x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x9 && (f(x1,x2',x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x10 && (f(x1,x2,x3',x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x11 && (f(x1,x2,x3,x4',x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x12 && (f(x1,x2,x3,x4,x5',x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x13 && (f(x1,x2,x3,x4,x5,x6',x7,x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x14 && (f(x1,x2,x3,x4,x5,x6,x7',x8,x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x15 && (f(x1,x2,x3,x4,x5,x6,x7,x8',x9,x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x16 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9',x10,x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x1 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10',x11,x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x2 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11',x12,x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x3 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12',x13,x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x4 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13',x14,x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x5 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14',x15,x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x6 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15',x16) ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x7 && (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16') ^ f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16)) = x8)
 
-# Turned by k places, a is a' only if the places can be coloured in turns along every
-# cycle. Here the cycles have an odd length.
+# Rotated by any number of places, a can equal a' only if 0,1,0,1,.. can be written around
+# every cycle of places. Here the number of places is odd, so every cycle is odd.
 closure_turning_never_gives_the_complement_5
 	right T
 	> valid all a1,a2,a3,a4,a5:sbf ex f:bf<sbf>[5->1] ((all x1,x2,x3,x4,x5:sbf f(x1,x2,x3,x4,x5) = f(x2,x3,x4,x5,x1)) && f(a1,a2,a3,a4,a5) = 1 && f(a1',a2',a3',a4',a5') = 0)
 
-# Turned by k places, a is a' only if the places can be coloured in turns along every
-# cycle. Here the cycles have an odd length.
+# Rotated by any number of places, a can equal a' only if 0,1,0,1,.. can be written around
+# every cycle of places. Here the number of places is odd, so every cycle is odd.
 closure_turning_never_gives_the_complement_13
 	right T
 	> valid all a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13:sbf ex f:bf<sbf>[13->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13:sbf f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13) = f(x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x1)) && f(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13) = 1 && f(a1',a2',a3',a4',a5',a6',a7',a8',a9',a10',a11',a12',a13') = 0)
 
-# Turned by k places, a is a' only if the places can be coloured in turns along every
-# cycle. Here the cycles have an odd length.
+# Rotated by any number of places, a can equal a' only if 0,1,0,1,.. can be written around
+# every cycle of places. Here the number of places is odd, so every cycle is odd.
 closure_turning_never_gives_the_complement_21
 	right T
 	> valid all a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19,a20,a21:sbf ex f:bf<sbf>[21->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21:sbf f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21) = f(x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x1)) && f(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17,a18,a19,a20,a21) = 1 && f(a1',a2',a3',a4',a5',a6',a7',a8',a9',a10',a11',a12',a13',a14',a15',a16',a17',a18',a19',a20',a21') = 0)
@@ -277,7 +276,8 @@ closure_turning_keeps_zero
 	right T
 	> sat ex f:bf<sbf>[20->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20:sbf f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) = f(x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x1)) && f(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0) = 1 && f(1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1) = 0)
 
-# The complement that comes in at the last place fills the places with 1 from the end.
+# Each rotation drops the first place and appends its complement, so after twenty rotations
+# 0, .., 0 becomes 1, .., 1 with the same f; but f(0, .., 0) = 1 and f(1, .., 1) = 0.
 closure_turning_with_a_complement
 	right F
 	> sat ex f:bf<sbf>[20->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20:sbf f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) = f(x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x1')) && f(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0) = 1 && f(1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1) = 0)
@@ -297,17 +297,17 @@ closure_turning_and_exchanging
 	right F
 	> sat ex f:bf<sbf>[3->1] ((all x1,x2,x3:sbf f(x1,x2,x3) = f(x2,x3,x1)) && (all x1,x2,x3:sbf f(x1,x2,x3) = f(x2,x1,x3)) && f(1,0,0) = 1 && f(0,1,0) = 0)
 
-# The first projection has these values.
+# f(x) = x1 is monotone and has these values.
 closure_monotone_through_values_4
 	right T
 	> valid all a101,a102,a103,a104,a201,a202,a203,a204,a301,a302,a303,a304,a401,a402,a403,a404:sbf ex f:bf<sbf>[4->1] ((all x1,x2,x3,x4,y1,y2,y3,y4:sbf (f(x1,x2,x3,x4) & f(x1|y1,x2|y2,x3|y3,x4|y4)') = 0) && f(a101,a102,a103,a104) = a101 && f(a201,a202,a203,a204) = a201 && f(a301,a302,a303,a304) = a301 && f(a401,a402,a403,a404) = a401)
 
-# The first projection has these values.
+# f(x) = x1 is monotone and has these values.
 closure_monotone_through_values_8
 	right T
 	> valid all a101,a102,a103,a104,a105,a106,a107,a108,a201,a202,a203,a204,a205,a206,a207,a208,a301,a302,a303,a304,a305,a306,a307,a308,a401,a402,a403,a404,a405,a406,a407,a408,a501,a502,a503,a504,a505,a506,a507,a508,a601,a602,a603,a604,a605,a606,a607,a608,a701,a702,a703,a704,a705,a706,a707,a708,a801,a802,a803,a804,a805,a806,a807,a808:sbf ex f:bf<sbf>[8->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,y1,y2,y3,y4,y5,y6,y7,y8:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8) & f(x1|y1,x2|y2,x3|y3,x4|y4,x5|y5,x6|y6,x7|y7,x8|y8)') = 0) && f(a101,a102,a103,a104,a105,a106,a107,a108) = a101 && f(a201,a202,a203,a204,a205,a206,a207,a208) = a201 && f(a301,a302,a303,a304,a305,a306,a307,a308) = a301 && f(a401,a402,a403,a404,a405,a406,a407,a408) = a401 && f(a501,a502,a503,a504,a505,a506,a507,a508) = a501 && f(a601,a602,a603,a604,a605,a606,a607,a608) = a601 && f(a701,a702,a703,a704,a705,a706,a707,a708) = a701 && f(a801,a802,a803,a804,a805,a806,a807,a808) = a801)
 
-# The first projection has these values.
+# f(x) = x1 is monotone and has these values.
 closure_monotone_through_values_12
 	right T
 	> valid all a101,a102,a103,a104,a105,a106,a107,a108,a109,a110,a111,a112,a201,a202,a203,a204,a205,a206,a207,a208,a209,a210,a211,a212,a301,a302,a303,a304,a305,a306,a307,a308,a309,a310,a311,a312,a401,a402,a403,a404,a405,a406,a407,a408,a409,a410,a411,a412,a501,a502,a503,a504,a505,a506,a507,a508,a509,a510,a511,a512,a601,a602,a603,a604,a605,a606,a607,a608,a609,a610,a611,a612,a701,a702,a703,a704,a705,a706,a707,a708,a709,a710,a711,a712,a801,a802,a803,a804,a805,a806,a807,a808,a809,a810,a811,a812,a901,a902,a903,a904,a905,a906,a907,a908,a909,a910,a911,a912,a1001,a1002,a1003,a1004,a1005,a1006,a1007,a1008,a1009,a1010,a1011,a1012,a1101,a1102,a1103,a1104,a1105,a1106,a1107,a1108,a1109,a1110,a1111,a1112,a1201,a1202,a1203,a1204,a1205,a1206,a1207,a1208,a1209,a1210,a1211,a1212:sbf ex f:bf<sbf>[12->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12) & f(x1|y1,x2|y2,x3|y3,x4|y4,x5|y5,x6|y6,x7|y7,x8|y8,x9|y9,x10|y10,x11|y11,x12|y12)') = 0) && f(a101,a102,a103,a104,a105,a106,a107,a108,a109,a110,a111,a112) = a101 && f(a201,a202,a203,a204,a205,a206,a207,a208,a209,a210,a211,a212) = a201 && f(a301,a302,a303,a304,a305,a306,a307,a308,a309,a310,a311,a312) = a301 && f(a401,a402,a403,a404,a405,a406,a407,a408,a409,a410,a411,a412) = a401 && f(a501,a502,a503,a504,a505,a506,a507,a508,a509,a510,a511,a512) = a501 && f(a601,a602,a603,a604,a605,a606,a607,a608,a609,a610,a611,a612) = a601 && f(a701,a702,a703,a704,a705,a706,a707,a708,a709,a710,a711,a712) = a701 && f(a801,a802,a803,a804,a805,a806,a807,a808,a809,a810,a811,a812) = a801 && f(a901,a902,a903,a904,a905,a906,a907,a908,a909,a910,a911,a912) = a901 && f(a1001,a1002,a1003,a1004,a1005,a1006,a1007,a1008,a1009,a1010,a1011,a1012) = a1001 && f(a1101,a1102,a1103,a1104,a1105,a1106,a1107,a1108,a1109,a1110,a1111,a1112) = a1101 && f(a1201,a1202,a1203,a1204,a1205,a1206,a1207,a1208,a1209,a1210,a1211,a1212) = a1201)
@@ -327,8 +327,8 @@ closure_monotone_through_opposite_values_12
 	right F
 	> valid all a101,a102,a103,a104,a105,a106,a107,a108,a109,a110,a111,a112,a201,a202,a203,a204,a205,a206,a207,a208,a209,a210,a211,a212,a301,a302,a303,a304,a305,a306,a307,a308,a309,a310,a311,a312,a401,a402,a403,a404,a405,a406,a407,a408,a409,a410,a411,a412,a501,a502,a503,a504,a505,a506,a507,a508,a509,a510,a511,a512,a601,a602,a603,a604,a605,a606,a607,a608,a609,a610,a611,a612,a701,a702,a703,a704,a705,a706,a707,a708,a709,a710,a711,a712,a801,a802,a803,a804,a805,a806,a807,a808,a809,a810,a811,a812,a901,a902,a903,a904,a905,a906,a907,a908,a909,a910,a911,a912,a1001,a1002,a1003,a1004,a1005,a1006,a1007,a1008,a1009,a1010,a1011,a1012,a1101,a1102,a1103,a1104,a1105,a1106,a1107,a1108,a1109,a1110,a1111,a1112,a1201,a1202,a1203,a1204,a1205,a1206,a1207,a1208,a1209,a1210,a1211,a1212:sbf ex f:bf<sbf>[12->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12) & f(x1|y1,x2|y2,x3|y3,x4|y4,x5|y5,x6|y6,x7|y7,x8|y8,x9|y9,x10|y10,x11|y11,x12|y12)') = 0) && f(a101,a102,a103,a104,a105,a106,a107,a108,a109,a110,a111,a112) = a101' && f(a201,a202,a203,a204,a205,a206,a207,a208,a209,a210,a211,a212) = a201' && f(a301,a302,a303,a304,a305,a306,a307,a308,a309,a310,a311,a312) = a301' && f(a401,a402,a403,a404,a405,a406,a407,a408,a409,a410,a411,a412) = a401' && f(a501,a502,a503,a504,a505,a506,a507,a508,a509,a510,a511,a512) = a501' && f(a601,a602,a603,a604,a605,a606,a607,a608,a609,a610,a611,a612) = a601' && f(a701,a702,a703,a704,a705,a706,a707,a708,a709,a710,a711,a712) = a701' && f(a801,a802,a803,a804,a805,a806,a807,a808,a809,a810,a811,a812) = a801' && f(a901,a902,a903,a904,a905,a906,a907,a908,a909,a910,a911,a912) = a901' && f(a1001,a1002,a1003,a1004,a1005,a1006,a1007,a1008,a1009,a1010,a1011,a1012) = a1001' && f(a1101,a1102,a1103,a1104,a1105,a1106,a1107,a1108,a1109,a1110,a1111,a1112) = a1101' && f(a1201,a1202,a1203,a1204,a1205,a1206,a1207,a1208,a1209,a1210,a1211,a1212) = a1201')
 
-# In every part of the algebra a must be 1 and b be 0 at one place at least. Then take
-# for f(x) the part where a <= x.
+# At every point some a_i is 1 and b_i is 0; then f(x) = 1 where a <= x is monotone with these values.
+# Otherwise a <= b there, and a monotone f could not be 1 at a and 0 at b.
 closure_monotone_exact_condition
 	right T
 	> valid all a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,b1,b2,b3,b4,b5,b6,b7,b8,b9,b10,b11,b12:sbf ((ex f:bf<sbf>[12->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12:sbf (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12) & f(x1|y1,x2|y2,x3|y3,x4|y4,x5|y5,x6|y6,x7|y7,x8|y8,x9|y9,x10|y10,x11|y11,x12|y12)') = 0) && f(a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12) = 1 && f(b1,b2,b3,b4,b5,b6,b7,b8,b9,b10,b11,b12) = 0)) <-> ((a1 & b1') | (a2 & b2') | (a3 & b3') | (a4 & b4') | (a5 & b5') | (a6 & b6') | (a7 & b7') | (a8 & b8') | (a9 & b9') | (a10 & b10') | (a11 & b11') | (a12 & b12')) = 1)
@@ -355,7 +355,7 @@ solve_values_under_a_turning
 	right no no solution|y@
 	> solve ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20:sbf f:bf<sbf>[20->1](x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) = f(x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x1)) && f(1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0) = 1 && f(0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0) = 0)
 
-# x1 grows with x and has these values.
+# f(x) = x1 is monotone and has these values.
 solve_monotone_through_two_values
 	right ends
 	right text f\(x1,[^\n]*x12\) := .

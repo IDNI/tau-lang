@@ -1,7 +1,5 @@
 # A binder of the same name hides the tuple around it: under `ex x:sbf` the name x is a
-# value of sbf and has no members. With the inner variable named z the same line is
-# refused (z.a is free), and a bound variable can be renamed. The member is read of the
-# outer tuple instead, and the line is answered F.
+# value of sbf and has no members, so x.a in it is refused.
 a_member_read_below_a_scalar_binder_of_the_same_name_is_refused
 	right refused
 	right text x[.]a
@@ -9,7 +7,7 @@ a_member_read_below_a_scalar_binder_of_the_same_name_is_refused
 	> type P = {a:sbf, b:sbf}
 	> sat ex x:P (x.a = 1 && (ex x:sbf x.a = 0))
 
-# The same with an answer T, and with a binder without a type.
+# The same refusal with a binder written without a type: `all x` has no members either.
 a_member_read_below_an_untyped_binder_of_the_same_name_is_refused
 	right refused
 	right text x[.]a
@@ -18,8 +16,7 @@ a_member_read_below_an_untyped_binder_of_the_same_name_is_refused
 
 # The second definition of f replaces the first: it has the same two parameters of sbf. A
 # tuple stands for its members in a call, so f(X) is f(X.c, X.d), true where the two are
-# equal. Without the first definition the line is T. The members of P, which no definition
-# takes any more, are still asked of the argument, and the line is refused.
+# equal. Without the first definition the line is T.
 a_replaced_definition_over_a_tuple_no_longer_says_which_tuples_are_taken
 	right T
 	> type P = {a:sbf, b:sbf}
@@ -29,7 +26,7 @@ a_replaced_definition_over_a_tuple_no_longer_says_which_tuples_are_taken
 	> sat ex X:R f(X)
 
 # k takes two values of sbf now, and k(0) gives it one. Without the first definition the
-# line is refused. The 0 is still spread over the members of P, and the line is T.
+# line is refused. k takes two sbf values and k(0) gives one, so the line is refused.
 a_replaced_definition_over_a_tuple_no_longer_spreads_a_zero
 	right refused
 	right text takes 2 argument\(s\), the call gives 1
@@ -39,8 +36,7 @@ a_replaced_definition_over_a_tuple_no_longer_spreads_a_zero
 	> sat k(0)
 
 # A bound function hides a definition with its name. The function that is 1 everywhere
-# has f(0) = 1. The 0 is spread over the two members that the definition f takes, and the
-# bound f, which takes one argument, is refused.
+# has f(0) = 1. The 0 is spread over the two members that the definition f takes, and the bound f hides the definition f(x:P); f(0) is a call of the bound function, and the function that is 1 everywhere meets it: T.
 bound_function_named_as_a_definition_over_a_tuple_takes_one_zero
 	right T
 	> type P = {a:sbf, b:sbf}
@@ -48,7 +44,7 @@ bound_function_named_as_a_definition_over_a_tuple_takes_one_zero
 	> sat ex f:bf<sbf>[1->1] f(0) = 1
 
 # The bound f takes two arguments and is given one. Without the definition the line is
-# refused. The definition spreads the 0 to f(0, 0), and the line is T.
+# refused. The bound f takes two arguments and f(0) gives one, so the line is refused; the definition f(x:P) is hidden by the bound f.
 bound_function_named_as_a_definition_over_a_tuple_needs_all_arguments
 	right refused
 	right text f takes 2 argument\(s\), but is applied to 1
@@ -88,7 +84,7 @@ bound_function_through_an_alias_hides_a_tuple_definition
 	> f(x:P) := x.a = 0
 	> sat ex f:U f(0) = 1
 
-# Two results still require both inputs.
+# A bound function of two arguments and two results still needs two arguments: f(0) is refused.
 bound_transformation_takes_no_arguments_from_a_tuple_definition
 	right refused
 	right text f takes 2 argument\(s\), but is applied to 1
@@ -158,8 +154,7 @@ a_later_tuple_parameter_types_a_zero_in_an_earlier_definition
 	> sat h() := f(0). f(x:P) := x.a = 0. h()
 
 # A name with two numbers of arguments is two definitions. The two definitions have two
-# and three arguments. X supplies the two of the first one. As in
-# adt-control-zero_for_a_later_scalar_parameter, a bare 0 still uses the last head
+# and three arguments. X supplies the two of the first one. A bare 0 still uses the last head
 # written with one parameter. Its third member is 0.
 two_definitions_written_with_one_tuple_each_keep_their_own_members
 	right text %[0-9]+: T.*%[0-9]+: F
@@ -216,7 +211,7 @@ a_later_ordinary_definition_does_not_borrow_the_recurrence_tuple
 	> sat k(0)
 
 # Passing X is passing X.c and X.d. The first is an sbf and the replacement takes a
-# bv[4] there. The old names do not matter.
+# bv[4] there.
 the_replacement_itself_decides_which_member_has_the_wrong_type
 	right refused
 	right text argument of type sbf where the definition .* takes bv\[4\]

@@ -5203,9 +5203,7 @@ TEST_SUITE("Data game strategy") {
 			CHECK(won);
 			return data_bdd::walks;
 		};
-		// With the bound on t the work without the memo grows with nearly
-		// the third power of the distance; for G F alone the two differ by
-		// a factor of 2 to 3 only.
+		// With the bound on t the work without the memo is more than four times the work with it.
 		const size_t plain = walks(
 			"G ([t >= 48] -> F (o1[t-48]:bv[1] = 1)).", false);
 		const size_t kept = walks(
@@ -6098,7 +6096,7 @@ TEST_SUITE("[LT-3] ABA oracle guard parsing") {
 			"0&2&3 | 0&1&!2 | 0&!1&!2", aps, atoms));
 	}
 
-	// The answer is the same whatever the retired option holds.
+	// The answer is the same whatever `max-cover-products` holds; README says it has no effect.
 	TEST_CASE("[GF-34] the retired max_cover_products has no effect on the exact verdict") {
 		auto [atoms, aps] = mixed_two_type_fixture();
 		REQUIRE(atoms.size() == 4);

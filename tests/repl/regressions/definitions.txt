@@ -954,7 +954,7 @@ stored_function_calls_the_function_of_the_question
 	> f(x:bv[8]):bv[8] := g(x)
 	> sat g(x:bv[8]):bv[8] := x + {3}:bv[8]. f({2}:bv[8]) = {5}:bv[8]
 
-# As stored_function_calls_the_abs_of_the_question, inside a constant.
+# The same abs is x + 3 and f calls it: -2 + 3 = 1, here inside a constant.
 stored_function_calls_the_abs_of_a_constant
 	right T
 	> f(x:int[8]):int[8] := abs(x)
@@ -1364,8 +1364,8 @@ time_that_a_function_reads_with_is_not_free_in_a_constant
 	> rd(n):sbf := o1[n]:sbf
 	> sat { G (rd(t) = 0) }:tau != 0
 
-# One x must serve the whole trace. Inferring f still leaves that choice
-# outside G. Normalization must explain the failure, qelim can warn.
+# x is chosen once, outside G, but f(x) would have to differ at every step, so the call
+# cannot be kept: normalize refuses and names the quantified argument across time.
 normalize_cannot_silently_keep_an_inferred_call_under_a_binder_over_time
 	right refused
 	right text quantified argument across time
@@ -2564,7 +2564,7 @@ circle_through_a_later_second_index_at_a_fixed_point
 	> g[n,0](x:sbf) := g[n,1](x). g[n,1](x:sbf) := g[n,0](x)
 	> normalize g[,0](0)
 
-# g[,0](0) asks g[i,0], which is T at every i. The circle is at g[1,1].
+# g[,0](0) asks g[i,0], which is T at every i. The cycle is at g[1,1].
 fixed_point_beside_a_circle_it_does_not_reach
 	right T
 	> g[0,0](x:sbf) := T. g[n,0](x:sbf) := g[n-1,0](x). g[n,m](x:sbf) := g[m,n](x)
@@ -3097,8 +3097,7 @@ case_stated_again_after_a_definition_of_its_name
 	> h[0](x:sbf) := x = 0
 	> sat h(1)
 
-# The definition of abs makes Tau read h[0] again, which was not stated again: h(x)
-# is still the later one.
+# h(x) is still the later definition, although h[0] calls abs and abs is defined afterwards.
 case_read_again_after_a_definition_of_its_name
 	right T
 	> h[0](x:int[8]) := abs(x) = {5}:int[8]
@@ -5640,7 +5639,7 @@ history_quoted_text_cannot_name_an_operation
 	> abs(x:f16):f16 := x
 	> sat (%1) && <:d>:f16 = {-2.0}:f16
 
-# The letters in the sbf product are generators and the mask clears the sign of -2.
+# The letters in the sbf product are letters of the algebra, not calls, and the mask clears the sign of -2.
 history_product_in_sbf_braces_is_not_a_tau_call
 	right T
 	> <:s>:sbf = {abs(x)}:sbf && (<:d>:f16 & {-0.0}:f16') = {2.0}:f16
@@ -5783,7 +5782,7 @@ selected_float_call_is_pasted_as_a_sign_mask
 	> abs(x:f16):f16 := x
 	> sat g() != 0
 
-# Only the second entry says that the opposite of -1 equals the constant function's 1.
+# Only the second entry says that the opposite of c equals abs(d).
 moving_the_call_across_an_equality_keeps_a_second_history_entry
 	right T
 	> abs(<:c>:int[4]) = -<:d>:int[4]
@@ -5891,8 +5890,8 @@ a_stored_union_is_checked_at_its_place_in_the_formula
 	> (always o1[t]:sbf = 0) ||| (always o1[t]:sbf = 1)
 	> sat !(%1)
 
-# Removing h moves f down one slot. Its body still calls the later
-# identity, so f(-2) is -2 even though the built-in abs would give 2.
+# After h is removed, f still calls the later identity, so f(-2) is -2
+# even though the built-in abs would give 2.
 removing_an_earlier_definition_keeps_the_calls_of_the_next
 	right T
 	right text this recurrence replaces a definition without an index
@@ -5980,7 +5979,7 @@ the_second_substitution_keeps_the_width_of_the_first_match
 	> sat { %1 }:tau != 0
 
 # An entry in which one name is bound twice with two types, beside an
-# operator that typing replaces (a signed shift, - on int and on tau). Each x
+# operator that typing replaces (a minus and a shift). Each x
 # has the type of its own binder; a use of the entry reads it as typed.
 # x = 0 meets both halves, and the formula is closed, so it is valid.
 two_types_of_one_name_beside_a_signed_shift
@@ -6044,7 +6043,7 @@ two_types_of_one_name_beside_a_minus_on_tau
 	> (ex x:tau -x = 0) && (ex x:bv[4] x = 0)
 	> sat %1
 
-# The same as the first, with no type written at either binder: typing finds
+# As the test above, but with no type written at either binder: typing finds
 # int[4] for the first x and bv[4] for the second from their constants.
 # x = -1 gives 1 << 1 = 2 on the left, x = 1 gives 2 on the right.
 two_types_of_one_name_found_by_typing_alone
@@ -6052,8 +6051,7 @@ two_types_of_one_name_found_by_typing_alone
 	> (ex x -x << {1} = {2}:int[4]) && (ex x x << {1} = {2}:bv[4])
 	> valid %1
 
-# No x of int[4] makes (-x) << 3 equal 4: it is 0 or -8. Asked so that an
-# entry read with its names untyped cannot pass by being refused or T.
+# No x of int[4] makes (-x) << 3 equal 4: it is 0 or -8.
 two_types_of_one_name_and_no_witness
 	right F
 	> (ex x:int[4] -x << {3} = {4}:int[4]) && (ex x:bv[4] x << {3} = 0)
@@ -6099,9 +6097,7 @@ one_subtree_under_binders_of_two_types
 	> valid %1
 
 # whatis stores the whole conjunction. Read again after the definition of
-# abs, it still asks c = 1, so c = 0 makes it false. Read as %1 alone, it
-# would hold at d = 0, so a reading that loses the rest of the argument
-# shows here.
+# abs, it still asks c = 1, so c = 0 makes it false.
 whatis_of_a_reference_and_more_keeps_the_whole
 	right F
 	> abs(<:d>:int[4]) = 0
@@ -6408,8 +6404,7 @@ solve_short_call_from_history
 	> x:sbf = c(foo(1))
 	> solve %1
 
-# Solving for a free function requires reading its definition context
-# before applying the default type. The other call is still short.
+# The question also has a free function h; the call of foo with one argument is still refused.
 solve_short_call_beside_a_free_function
 	right refused
 	right text takes 2 argument\(s\), the call gives 1 .*value=foo\(1
@@ -6417,7 +6412,8 @@ solve_short_call_beside_a_free_function
 	> c(x) := <:a>
 	> solve x:sbf = c(foo(1)) && h(0:sbf) = 1
 
-# The start of a trace can already write c out. Its argument still has to type.
+# At the start of a trace c needs no lookback, but its argument still has to type:
+# foo has two arguments and is called with one.
 short_call_before_a_lookback_is_shifted
 	right refused
 	right text takes 2 argument\(s\), the call gives 1
@@ -6443,12 +6439,12 @@ short_call_in_the_selected_index
 	> k[1](x) := c(x)
 	> sat k[0](0) = 1
 
-# Both names denote the current step. The same read cannot be zero and
-# nonzero, and one of the alternatives must hold at every step.
+# Both names denote the current step. The same read cannot be zero and nonzero, so there is no trace.
 two_letters_for_one_step_in_a_conjunction
 	right F
 	> n G (o2[j]:sbf = 0 && o2[k]:sbf != 0)
 
+# One of the two alternatives holds at every step.
 two_letters_for_one_step_in_a_disjunction
 	right T
 	> n G (o2[j]:sbf = 0 || o2[k]:sbf != 0)

@@ -41,13 +41,12 @@ a_nonconstant_forced_part_can_vanish
 	right F
 	> sat ex y:bv[1] ex x:bv[1] ((y & x') = 0 && x != 0 && x' != 0)
 
-# The dual counterexample would require two bits outside the low three.
+# A counterexample would need two bits outside the low three, and bv[4] has only one.
 dual_of_competition_on_one_bit
 	right T
 	> valid all x:bv[4] ((x' & {7}:bv[4]) != 0 || (x & {9}:bv[4]) = 0 || (x & {10}:bv[4]) = 0 || (x & {8}:bv[4]) = 0 || x' = 0)
 
-# The first bit meets x & 3 != 0. On the other bit the two rows need
-# x and y simultaneously, which the equation forbids.
+# The first bit meets x & 3 != 0. On the other bit the two inequations need x and y at once, which the equation forbids.
 a_tuple_still_has_to_satisfy_the_equation
 	right F
 	> sat ex x:bv[2], y:bv[2] (((x & y) | (x' & {1}:bv[2])) = 0 && (x & {3}:bv[2]) != 0 && (x & {2}:bv[2]) != 0 && (y & {2}:bv[2]) != 0)
@@ -73,19 +72,18 @@ two_excluded_points_beside_an_equation
 	right T
 	> valid all a:qlt ((ex x:qlt (x = a && x != {0}:qlt && x != {1}:qlt)) <-> (a != {0}:qlt && a != {1}:qlt))
 
-# Each row except the last already contains a different fixed bit.
-# All of them also ask for the very bit the last row wants low.
+# Each inequation except the last already contains a different fixed bit.
+# All of them also ask for the bit that the last inequation wants to be 0.
 many_inequations_already_met_on_fixed_bits
 	right T
 	> valid all a:bv[16] ((ex x:bv[16] ((x' & {255}:bv[16]) = 0 && (x & {257}:bv[16]) != 0 && (x & {258}:bv[16]) != 0 && (x & {260}:bv[16]) != 0 && (x & {264}:bv[16]) != 0 && (x & {272}:bv[16]) != 0 && (x & {288}:bv[16]) != 0 && (x & {320}:bv[16]) != 0 && (x & {384}:bv[16]) != 0 && (x' & a) != 0)) <-> ((a & {65280}:bv[16]) != 0))
 
-# The open meet over a of a | x is x. Choose x = b.
+# The meet over all a of a | x is x. Choose x = b.
 counting_keeps_the_scope_of_a_variable_in_a_chain
 	right T
 	> valid all b:bv[2] ex x:bv[2] ((fall a:bv[2] (a | x)) = b)
 
-# On a, x must be zero, hence y one and z zero. On b, z must be one.
-# If a and b are disjoint take x = a', y = a, z = b.
+# The system is solvable exactly when a and b are disjoint. On a & b, x = 0 forces y = 1 and z = 0, but z must be 1 there. If a and b are disjoint, x = a', y = a, z = b is a solution.
 two_pairs_inside_a_three_variable_term
 	right T
 	> valid all a:bv[4] all b:bv[4] ((ex x:bv[4] ex y:bv[4] ex z:bv[4] (((x' & y') | (y & z)) = 0 && (x & a) = 0 && (z' & b) = 0)) <-> ((a & b) = 0))
@@ -137,14 +135,12 @@ two_values_kept_apart_over_two_bits_always_leave_one
 	right T
 	> n ex x:bv[2] (x != a:bv[2] && x != b:bv[2])
 
-# x and its complement each take a bit of a, so a has two. The quantifier
-# around it has to read that condition.
+# x and its complement each take a bit of a, so a has at least two bits.
 a_word_that_can_be_divided_has_two_bits
 	right T
 	> valid all a:bv[3] ((ex x:bv[3] ((x & a) != 0 && (x' & a) != 0)) <-> (a != 0 && a != {1}:bv[3] && a != {2}:bv[3] && a != {4}:bv[3]))
 
-# n rules `x = c -> ...` have 2^n cases, and the rational order needs none of
-# them: x lies beside every c.
+# x can lie beside every c, so every implication holds.
 twenty_four_rules_about_one_point
 	right T
 	> qelim ex x:qlt ((x:qlt = {1}:qlt -> y:qlt = {0}:qlt) && (x:qlt = {2}:qlt -> y:qlt = {1}:qlt) && (x:qlt = {3}:qlt -> y:qlt = {1}:qlt) && (x:qlt = {4}:qlt -> y:qlt = {2}:qlt) && (x:qlt = {5}:qlt -> y:qlt = {2}:qlt) && (x:qlt = {6}:qlt -> y:qlt = {3}:qlt) && (x:qlt = {7}:qlt -> y:qlt = {3}:qlt) && (x:qlt = {8}:qlt -> y:qlt = {4}:qlt) && (x:qlt = {9}:qlt -> y:qlt = {4}:qlt) && (x:qlt = {10}:qlt -> y:qlt = {5}:qlt) && (x:qlt = {11}:qlt -> y:qlt = {5}:qlt) && (x:qlt = {12}:qlt -> y:qlt = {6}:qlt) && (x:qlt = {13}:qlt -> y:qlt = {6}:qlt) && (x:qlt = {14}:qlt -> y:qlt = {7}:qlt) && (x:qlt = {15}:qlt -> y:qlt = {7}:qlt) && (x:qlt = {16}:qlt -> y:qlt = {8}:qlt) && (x:qlt = {17}:qlt -> y:qlt = {8}:qlt) && (x:qlt = {18}:qlt -> y:qlt = {9}:qlt) && (x:qlt = {19}:qlt -> y:qlt = {9}:qlt) && (x:qlt = {20}:qlt -> y:qlt = {10}:qlt) && (x:qlt = {21}:qlt -> y:qlt = {10}:qlt) && (x:qlt = {22}:qlt -> y:qlt = {11}:qlt) && (x:qlt = {23}:qlt -> y:qlt = {11}:qlt) && (x:qlt = {24}:qlt -> y:qlt = {12}:qlt))
@@ -179,8 +175,7 @@ twenty_four_rules_about_strings_the_rule_names
 	right T
 	> valid all y:str ((ex x:str ((x = {"6"}:str || x = {"7"}:str) && (x:str = {"1"}:str -> y = {"0"}:str) && (x:str = {"2"}:str -> y = {"1"}:str) && (x:str = {"3"}:str -> y = {"1"}:str) && (x:str = {"4"}:str -> y = {"2"}:str) && (x:str = {"5"}:str -> y = {"2"}:str) && (x:str = {"6"}:str -> y = {"3"}:str) && (x:str = {"7"}:str -> y = {"3"}:str) && (x:str = {"8"}:str -> y = {"4"}:str) && (x:str = {"9"}:str -> y = {"4"}:str) && (x:str = {"10"}:str -> y = {"5"}:str) && (x:str = {"11"}:str -> y = {"5"}:str) && (x:str = {"12"}:str -> y = {"6"}:str) && (x:str = {"13"}:str -> y = {"6"}:str) && (x:str = {"14"}:str -> y = {"7"}:str) && (x:str = {"15"}:str -> y = {"7"}:str) && (x:str = {"16"}:str -> y = {"8"}:str) && (x:str = {"17"}:str -> y = {"8"}:str) && (x:str = {"18"}:str -> y = {"9"}:str) && (x:str = {"19"}:str -> y = {"9"}:str) && (x:str = {"20"}:str -> y = {"10"}:str) && (x:str = {"21"}:str -> y = {"10"}:str) && (x:str = {"22"}:str -> y = {"11"}:str) && (x:str = {"23"}:str -> y = {"11"}:str) && (x:str = {"24"}:str -> y = {"12"}:str))) <-> y = {"3"}:str)
 
-# The elimination tries x at the points of `=` and `>=` and just above those of
-# `>` and `>=`. What is left of a stretch has to be found from these.
+# In the rationals an interval [a, b] with a < b stays nonempty when one point is taken out; an interval of one point does not.
 a_closed_stretch_without_one_of_its_points
 	right T
 	> valid all a:qlt all b:qlt all c:qlt ((ex x:qlt (x >= a && x <= b && x != c)) <-> (a < b || a = b && a != c))
@@ -193,7 +188,7 @@ a_point_or_a_stretch_above_another
 	right T
 	> valid all a:qlt all b:qlt all c:qlt all d:qlt ((ex x:qlt ((x = a || x >= b) && x < c && x != d)) <-> (a < c && a != d || b < c))
 
-# Under `^^` and `<->` a comparison counts with both signs.
+# Under `^^` and `<->` the comparison x = a is true at x = a and false at every other value of x.
 one_of_two_points_and_not_both
 	right T
 	> valid all a:qlt all b:qlt ((ex x:qlt ((x = a) ^^ (x = b))) <-> a != b)
@@ -215,8 +210,7 @@ a_string_apart_from_one_and_equal_to_another
 	> valid all a:str all b:str ((ex x:str ((x != a || x = b) && (x = a || x = b))) <-> T)
 
 # Every bill is paid once, on one of five days and not after its due day, and no day pays
-# more than its budget. Each variable is 0 or the amount of its bill, so an elimination by
-# cases doubles with each of them, while the solver of words needs a second.
+# more than its budget. Each variable is 0 or the amount of its bill.
 fourteen_bills_do_not_fit_their_daily_budget
 	right F
 	> sat ex p1:bv[24] ex p2:bv[24] ex p3:bv[24] ex p4:bv[24] ex p5:bv[24] ex p11:bv[24] ex p12:bv[24] ex p21:bv[24] ex p22:bv[24] ex p23:bv[24] ex p24:bv[24] ex p31:bv[24] ex p32:bv[24] ex p41:bv[24] ex p51:bv[24] ex p61:bv[24] ex p62:bv[24] ex p71:bv[24] ex p72:bv[24] ex p73:bv[24] ex p74:bv[24] ex p81:bv[24] ex p82:bv[24] ex p83:bv[24] ex p84:bv[24] ex p85:bv[24] ex p91:bv[24] ex p92:bv[24] ex p93:bv[24] ex p94:bv[24] ex p101:bv[24] ex p102:bv[24] ex p111:bv[24] ex p112:bv[24] ex p113:bv[24] ex p114:bv[24] ex p115:bv[24] ex p121:bv[24] ex p122:bv[24] ex p123:bv[24] ex p124:bv[24] ex p125:bv[24] ex p131:bv[24] ((p1:bv[24] = {0}:bv[24] || p1:bv[24] = {238}:bv[24]) && (p2:bv[24] = {0}:bv[24] || p2:bv[24] = {238}:bv[24]) && (p3:bv[24] = {0}:bv[24] || p3:bv[24] = {238}:bv[24]) && (p4:bv[24] = {0}:bv[24] || p4:bv[24] = {238}:bv[24]) && (p5:bv[24] = {0}:bv[24] || p5:bv[24] = {238}:bv[24]) && (p1:bv[24] + p2:bv[24] + p3:bv[24] + p4:bv[24] + p5:bv[24] = {238}:bv[24]) && (p11:bv[24] = {0}:bv[24] || p11:bv[24] = {982}:bv[24]) && (p12:bv[24] = {0}:bv[24] || p12:bv[24] = {982}:bv[24]) && (p11:bv[24] + p12:bv[24] = {982}:bv[24]) && (p21:bv[24] = {0}:bv[24] || p21:bv[24] = {299}:bv[24]) && (p22:bv[24] = {0}:bv[24] || p22:bv[24] = {299}:bv[24]) && (p23:bv[24] = {0}:bv[24] || p23:bv[24] = {299}:bv[24]) && (p24:bv[24] = {0}:bv[24] || p24:bv[24] = {299}:bv[24]) && (p21:bv[24] + p22:bv[24] + p23:bv[24] + p24:bv[24] = {299}:bv[24]) && (p31:bv[24] = {0}:bv[24] || p31:bv[24] = {297}:bv[24]) && (p32:bv[24] = {0}:bv[24] || p32:bv[24] = {297}:bv[24]) && (p31:bv[24] + p32:bv[24] = {297}:bv[24]) && (p41:bv[24] = {0}:bv[24] || p41:bv[24] = {429}:bv[24]) && (p41:bv[24] = {429}:bv[24]) && (p51:bv[24] = {0}:bv[24] || p51:bv[24] = {998}:bv[24]) && (p51:bv[24] = {998}:bv[24]) && (p61:bv[24] = {0}:bv[24] || p61:bv[24] = {303}:bv[24]) && (p62:bv[24] = {0}:bv[24] || p62:bv[24] = {303}:bv[24]) && (p61:bv[24] + p62:bv[24] = {303}:bv[24]) && (p71:bv[24] = {0}:bv[24] || p71:bv[24] = {889}:bv[24]) && (p72:bv[24] = {0}:bv[24] || p72:bv[24] = {889}:bv[24]) && (p73:bv[24] = {0}:bv[24] || p73:bv[24] = {889}:bv[24]) && (p74:bv[24] = {0}:bv[24] || p74:bv[24] = {889}:bv[24]) && (p71:bv[24] + p72:bv[24] + p73:bv[24] + p74:bv[24] = {889}:bv[24]) && (p81:bv[24] = {0}:bv[24] || p81:bv[24] = {804}:bv[24]) && (p82:bv[24] = {0}:bv[24] || p82:bv[24] = {804}:bv[24]) && (p83:bv[24] = {0}:bv[24] || p83:bv[24] = {804}:bv[24]) && (p84:bv[24] = {0}:bv[24] || p84:bv[24] = {804}:bv[24]) && (p85:bv[24] = {0}:bv[24] || p85:bv[24] = {804}:bv[24]) && (p81:bv[24] + p82:bv[24] + p83:bv[24] + p84:bv[24] + p85:bv[24] = {804}:bv[24]) && (p91:bv[24] = {0}:bv[24] || p91:bv[24] = {359}:bv[24]) && (p92:bv[24] = {0}:bv[24] || p92:bv[24] = {359}:bv[24]) && (p93:bv[24] = {0}:bv[24] || p93:bv[24] = {359}:bv[24]) && (p94:bv[24] = {0}:bv[24] || p94:bv[24] = {359}:bv[24]) && (p91:bv[24] + p92:bv[24] + p93:bv[24] + p94:bv[24] = {359}:bv[24]) && (p101:bv[24] = {0}:bv[24] || p101:bv[24] = {940}:bv[24]) && (p102:bv[24] = {0}:bv[24] || p102:bv[24] = {940}:bv[24]) && (p101:bv[24] + p102:bv[24] = {940}:bv[24]) && (p111:bv[24] = {0}:bv[24] || p111:bv[24] = {890}:bv[24]) && (p112:bv[24] = {0}:bv[24] || p112:bv[24] = {890}:bv[24]) && (p113:bv[24] = {0}:bv[24] || p113:bv[24] = {890}:bv[24]) && (p114:bv[24] = {0}:bv[24] || p114:bv[24] = {890}:bv[24]) && (p115:bv[24] = {0}:bv[24] || p115:bv[24] = {890}:bv[24]) && (p111:bv[24] + p112:bv[24] + p113:bv[24] + p114:bv[24] + p115:bv[24] = {890}:bv[24]) && (p121:bv[24] = {0}:bv[24] || p121:bv[24] = {793}:bv[24]) && (p122:bv[24] = {0}:bv[24] || p122:bv[24] = {793}:bv[24]) && (p123:bv[24] = {0}:bv[24] || p123:bv[24] = {793}:bv[24]) && (p124:bv[24] = {0}:bv[24] || p124:bv[24] = {793}:bv[24]) && (p125:bv[24] = {0}:bv[24] || p125:bv[24] = {793}:bv[24]) && (p121:bv[24] + p122:bv[24] + p123:bv[24] + p124:bv[24] + p125:bv[24] = {793}:bv[24]) && (p131:bv[24] = {0}:bv[24] || p131:bv[24] = {151}:bv[24]) && (p131:bv[24] = {151}:bv[24]) && (p1:bv[24] + p11:bv[24] + p21:bv[24] + p31:bv[24] + p41:bv[24] + p51:bv[24] + p61:bv[24] + p71:bv[24] + p81:bv[24] + p91:bv[24] + p101:bv[24] + p111:bv[24] + p121:bv[24] + p131:bv[24] <= {2070}:bv[24]) && (p2:bv[24] + p12:bv[24] + p22:bv[24] + p32:bv[24] + p62:bv[24] + p72:bv[24] + p82:bv[24] + p92:bv[24] + p102:bv[24] + p112:bv[24] + p122:bv[24] <= {2070}:bv[24]) && (p3:bv[24] + p23:bv[24] + p73:bv[24] + p83:bv[24] + p93:bv[24] + p113:bv[24] + p123:bv[24] <= {2070}:bv[24]) && (p4:bv[24] + p24:bv[24] + p74:bv[24] + p84:bv[24] + p94:bv[24] + p114:bv[24] + p124:bv[24] <= {2070}:bv[24]) && (p5:bv[24] + p85:bv[24] + p115:bv[24] + p125:bv[24] <= {2070}:bv[24]))

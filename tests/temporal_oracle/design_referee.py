@@ -26,18 +26,12 @@ Families:
              Referee 2 is game_oracle.py, which shares nothing with referee 1.
              Both must agree, and so must the fixed points with exits, the
              nested form and the parity form of basic_form_fixed_points.py,
-             on the game of windows the text describes. Named in the
-             comments: where W, T, U without exits answer F although the
-             specification is realizable, and where the nested form with phi
-             left out inside W answers T although it is not.
+             on the game of windows the text describes.
   nested     two and three nested temporal operators over one input and one
              output bit: realizable and valid by game_oracle.py.
   elements   one equation and inequations over bv[1], bv[2], bv[3] (one, two
              and three atoms), as closed questions and with a parameter; the
-             right answer is the search over every value. Where the rule of an
-             atomless algebra (one test for each inequation) or a fixed
-             grouping of the inequations would answer otherwise, the question
-             says so: those guard the special ways for elements.
+             right answer is the search over every value.
   functions  Boolean functions over the same algebras, f(x) = f(1) & x |
              f(0) & x' (two arguments: four corners); the right answer is the
              search over every choice of the coefficients.
@@ -219,17 +213,9 @@ def basic_questions(oracle=True, log=None):
     for n, (c, phi, psi, chi, right, paper) in enumerate(basic_family(oracle, log), 1):
         why = ['The basic form over one input and one output bit, look-back 1.']
         if right:
-            why.append('A positional strategy of the controller wins from o1[0] = %d '
-                       '(referee 1 tried all 16), and game_oracle.py agrees.' % c)
+            why.append('The controller wins from o1[0] = %d.' % c)
         else:
-            why.append('No positional strategy wins from o1[0] = %d (referee 1 tried all '
-                       '16; parity games need no more), and game_oracle.py agrees.' % c)
-        if right and not paper['without_exits']:
-            why.append('The three fixed points W, T, U without exits answer F here: '
-                       'the point after which the forbidden event stops is timed by the inputs.')
-        if paper['phi_outside'] and not right:
-            why.append('The nested fixed point with phi left out inside W answers T here: '
-                       'a route built from it claims a win that is none.')
+            why.append('The controller does not win from o1[0] = %d.' % c)
         out.append(('basic_form_%02d' % n, why, ['right ' + 'TF'[not right]],
                     ['realizable ' + basic_text(c, phi, psi, chi)]))
     return out
@@ -299,7 +285,7 @@ def nested_questions(log=None):
         f = G.parse(text)
         for cmd, right in (('realizable', G.realizability(f)), ('valid', G.validity(f))):
             why = [f'{depth} nested temporal operators over one input and one output bit.',
-                   f'{cmd} is {"TF"[not right]} by game_oracle.py (two constructions that must agree).']
+                   f'{cmd} is {"TF"[not right]}.']
             out.append((f'nested_{depth}_{n:02d}_{cmd}', why, ['right ' + 'TF'[not right]],
                         [f'{cmd} {text}']))
     if log:
@@ -401,18 +387,13 @@ def element_questions(log=None):
             seen.add(key)
             made += 1
             text = system_text(f, gs, k)
-            why = [f'Over bv[{k}] ({k} atom{"s" if k > 1 else ""}): the search over all '
-                   f'{1 << k} values of x.']
+            why = []
             wit = [x for x in range(1 << k) if holds_at(x, f, gs, k)]
             why.append(f'x = {wit[0]} is a solution.' if wit else 'No value of x is a solution.')
             if atomless != right:
                 flagged['atomless'] += 1
-                why.append('The rule of an atomless algebra (one test for each inequation) '
-                           f'answers {"TF"[not atomless]}: wrong here.')
             if singles != right and len(gs) > 1:
                 flagged['singles'] += 1
-                why.append('Giving each inequation an atom of its own (a grouping fixed '
-                           f'beforehand) answers {"TF"[not singles]}: wrong here.')
             out.append((f'elements_bv{k}_{made:02d}', why, ['right ' + 'TF'[not right]],
                         [f'sat ex x:bv[{k}] ({text})']))
         # with a parameter a in place of one constant of an inequation
@@ -440,8 +421,7 @@ def element_questions(log=None):
             else:
                 cond = ' || '.join(f'a = {bvc(v, k)}' for v in values)
             name = f'elements_bv{k}_parameter_{j + 1}'
-            why = [f'Over bv[{k}], for each of the {1 << k} values of a the search over all '
-                   f'values of x: a solution exists exactly for a in {values}.']
+            why = [f'Over bv[{k}]: a solution exists exactly for a in {values}.']
             body = phi_text(f'a:bv[{k}]')
             out.append((name + '_general', why, ['right T'],
                         [f'valid all a:bv[{k}] ((ex x:bv[{k}] ({phi_text("a")})) <-> ({cond}))']))
@@ -449,8 +429,7 @@ def element_questions(log=None):
                 ['right F'],
                 [f'valid all a:bv[{k}] ((ex x:bv[{k}] ({phi_text("a")})) <-> '
                  f'({missing_one(values, k)}))']))
-            out.append((name + '_qelim', why + ['The text that qelim prints says the same at '
-                                                'each value (the special way against the search).'],
+            out.append((name + '_qelim', why + ['qelim prints the same condition for every value.'],
                         *printed_text(f'qelim ex x:bv[{k}] ({body})', values, k)))
             j += 1
     if log:
@@ -529,8 +508,7 @@ def function_questions(log=None):
             made[right] += 1
             n = sum(made.values())
             text = ' && '.join(a for a, _ in atoms)
-            why = [f'f:bf<bv[{k}]>[1->1] is f(1) & x | f(0) & x\': the search over all '
-                   f'{len(coeffs)} pairs (f(1), f(0)).']
+            why = [f'f:bf<bv[{k}]>[1->1] is f(1) & x | f(0) & x\'.']
             why.append('f(1) = %d, f(0) = %d is a solution.' % sols[0] if sols
                        else 'No pair is a solution.')
             out.append((f'functions_bv{k}_{n:02d}', why, ['right ' + 'TF'[not right]],
@@ -556,8 +534,7 @@ def function_questions(log=None):
                 continue
             made += 1
             cond = ' || '.join(f'a = {bvc(v, k)}' for v in values)
-            why = [f'f:bf<bv[{k}]>[1->1], a:bv[{k}]: for each value of a the search over all '
-                   f'{len(coeffs)} pairs (f(1), f(0)); a function exists exactly for a in {values}.']
+            why = [f'f:bf<bv[{k}]>[1->1], a:bv[{k}]: a function exists exactly for a in {values}.']
             name = f'functions_bv{k}_parameter_{made}'
             out.append((name + '_general', why, ['right T'],
                         [f'valid all a:bv[{k}] ((ex f:bf<bv[{k}]>[1->1] ({text("a")})) <-> ({cond}))']))
@@ -597,9 +574,8 @@ def function_questions(log=None):
     ]
     for j, (text, test) in enumerate(two, 1):
         sols = [c for c in corners if test(c)]
-        why = ['f:bf<bv[2]>[2->1] is fixed by its four corner coefficients: the search over '
-               'all 256 choices.',
-               'Corners (f(1,1), f(1,0), f(0,1), f(0,0)) = %s solve it.' % (sols[0],) if sols
+        why = ['f:bf<bv[2]>[2->1] is fixed by its four values f(1,1), f(1,0), f(0,1), f(0,0).',
+               'The values (f(1,1), f(1,0), f(0,1), f(0,0)) = %s solve it.' % (sols[0],) if sols
                else 'No choice solves it.']
         out.append((f'functions_two_arguments_{j}', why, ['right ' + 'TF'[not sols]],
                     [f'sat ex f:bf<bv[2]>[2->1] ({text})']))
@@ -611,11 +587,7 @@ def function_questions(log=None):
 # ---------------------------------------------------------------------------
 
 HEAD = """\
-# Questions for the steps of the normalization, with right answers worked out
-# from the meaning by tests/temporal_oracle/design_referee.py (written by it; do
-# not edit by hand). Each is asked by
-#   cmake -DTAU=<tau> -DCORPUS=<this file> -P tests/repl/check_regressions.cmake
-# and the comment above a question says how its answer was found.
+# Written by tests/temporal_oracle/design_referee.py; do not edit by hand.
 """
 
 

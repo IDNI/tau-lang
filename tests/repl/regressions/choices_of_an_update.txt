@@ -76,7 +76,6 @@ a_complement_beside_a_union_of_4
 	> F
 	> F
 
-# The list of the sides of a union grows with their number, and not with that of their sets.
 a_complement_beside_a_union_of_16
 	right o1 1 1 1 1
 	right text Updated specification
@@ -196,7 +195,7 @@ the_side_that_the_running_rule_allows_second
 	> F
 	> F
 
-# The same with the sides changed over in the running rule.
+# The same, with the running rule asking o2 = 0 where the test before asked o2 = 1.
 the_side_that_the_running_rule_allows_first
 	right o2 0 0 0 0
 	right text Updated specification
@@ -221,7 +220,7 @@ no_side_keeps_the_running_rule
 	> F
 	> F
 
-# A side that was not taken stays open to a later update, and so does the first one after it.
+# A side that was not taken stays open to a later update: one later update asks o2 = 1, a still later one o2 = 0.
 a_later_update_takes_the_other_side
 	right o2 x x x 1 1 0 0
 	flags --time-limit 12 --memory-limit 512
@@ -294,7 +293,7 @@ the_other_side_beside_a_goal_on_its_own_output
 	> F
 	> F
 
-# The same with nothing that holds the program: every one of the five ways is open.
+# The same with nothing that holds the program: every one of the 16 intersections of an odd number of the five sets is open.
 a_difference_of_five_with_every_way_open
 	right o1 1 1 1 1
 	right text Updated specification

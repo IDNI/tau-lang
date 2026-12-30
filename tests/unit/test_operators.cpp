@@ -483,8 +483,7 @@ struct first_atomless : sorted_masks {
 /// Truth of a sentence there. The names of the algebra 0 sort its points by type:
 /// the part of the constants that a point is in, and which names hold it. A
 /// formula only sees which types have a point, and the types of the points at
-/// which the homs read. A new name holds all points of a type, none, or some
-/// and not all, and then it is free to hold one at which a hom reads.
+/// which the homs read.
 struct type_game {
 	using type = std::vector<unsigned>;
 	struct position {

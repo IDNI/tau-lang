@@ -1,7 +1,6 @@
 # Parity of solvable equations.
 
-# Write u = b | c. Use x = 0 if a = 0, x = 1 if a and u are nonzero.
-# For nonzero a and u = 0 split a and take x to be one nonzero piece.
+# sbf is atomless, so a nonzero a can be split: for every a, b, c some x makes an odd number of the three equations hold.
 odd_equations_can_split_every_nonzero_element
 	right T
 	> valid all a,b,c:sbf ex x:sbf (((x & a) = 0) ^^ ((x' & a) = 0) ^^ ((x & (b | c)) = 0))
@@ -34,8 +33,7 @@ one_of_two_ordered_entries_is_forbidden
 	right F
 	> sat ex a:qlt, b:qlt all x:qlt ex y:qlt (a < b && (x < {0}:qlt -> y = a) && (x >= {0}:qlt -> y = b) && y < b)
 
-# x = 0 requires disjoint samples. Conversely the selected value at x
-# and the selected value at x' intersect exactly in their common part.
+# For every x the values chosen at x and at x' meet exactly in i1[0] & i2[0], so they are disjoint just when i1[0] and i2[0] are.
 opposite_entries_must_be_disjoint_at_the_sample
 	right T
 	> valid (all x:sbf ex y:sbf (y = ((x' & i1[0]:sbf) | (x & i2[0]:sbf)) && (y & ((x & i1[0]) | (x' & i2[0]))) = 0)) <-> ((i1[0] & i2[0]) = 0)

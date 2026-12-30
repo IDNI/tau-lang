@@ -985,7 +985,7 @@ odd_rounds_that_differ_after_step_0_force_the_loop_fallback
 # The even rounds are T; the odd ones are T after step 0 and, from round 3 on, true at step 0 where
 # `o1[t-1] = 0` is. With it true there the relation rests at T and G holds; with it false it
 # alternates, and the fallback F breaks G. So the text is refused, though the least truth of the
-# odd rows (`[t > 0]`) differs from the even rows.
+# odd rounds (`[t > 0]`) differs from the even rounds.
 rows_whose_ends_differ_can_still_meet
 	right refused
 	right text (is a read|are reads) before step 0
@@ -1241,7 +1241,6 @@ long_round_with_a_clock_in_the_calls
 	right text (is a read|are reads) before step 0
 	> q[0]() := [t < 1] || o1[t-2]:bv[4] = {1}. q[1]() := q[0](). q[n]() := q[n-1]() && q[n-2](). r[0]() := T. r[1]() := q[40]() <-> q[40](). r[n]() := r[n-2](). sat G ([t > 1] -> r())
 
-# The same with the timings, as Tau starts without an option: they count each rule by its name.
 long_round_with_a_clock_in_the_calls_and_the_timings
 	flags --benchmarks true
 	right refused
@@ -1453,7 +1452,7 @@ missing_copies_in_the_prefix_move_the_last_round_of_the_loop
 	> p[n]() := r[n]() || (q[n]() && !q[n]())
 	> sat G (p() fallback last)
 
-# After two rounds the row is oddness, which adding two preserves.
+# After two rounds the round is oddness, which adding two preserves.
 a_stable_parity_test_walks_the_entire_even_cycle
 	flags --time-limit 8 --memory-limit 512
 	right F
@@ -1461,7 +1460,7 @@ a_stable_parity_test_walks_the_entire_even_cycle
 	> f[n](x:bv[32]) := (x & {3}) = {1} || f[n-1](x + {2})
 	> valid f({0}:bv[32])
 
-# Doubling gives an even word and adding two preserves parity. The row stays oddness.
+# Doubling gives an even word and adding two preserves parity. The round stays oddness.
 two_successors_visit_even_words_after_the_whole_relation_settles
 	flags --time-limit 8 --memory-limit 512
 	right F
@@ -1520,7 +1519,7 @@ a_current_operand_also_belongs_to_a_forwarded_comparison
 	> r[0]() := (o1[t-1]:bv[2] & o2[t]:bv[2]) = 0. r[1]() := q[2](o1[t-1]:bv[2],o2[t]:bv[2]). r[n]() := r[n-2]()
 	> sat G (r() fallback T)
 
-# The term returns its argument. Both rows compare the same previous sample.
+# The term returns its argument. Both rounds compare the same previous sample.
 an_indexed_identity_in_a_forwarded_argument_keeps_the_comparison
 	right refused
 	right text read before step 0
@@ -1538,7 +1537,7 @@ a_prefix_separated_from_the_last_row_leaves_first_at_true
 	> p[n]() := r[n]() || s[n]() || (q[n]() && !q[n]())
 	> sat G (p() fallback first)
 
-# Both starts have the same two different rows. Neither can settle.
+# Both starts have the same two different rounds. Neither can settle.
 a_moving_start_does_not_change_an_explicit_fallback
 	right T
 	> q[0]() := o1[t-1]:bv[1] = 0. q[n]() := F
@@ -1561,7 +1560,7 @@ a_sample_reaches_a_comparison_after_a_swap
 	> p[0](x:bv[1],y:bv[1]) := x = 0. p[n](x:bv[1],y:bv[1]) := x = 0 && p[n-1](y,x)
 	> sat G p(0:bv[1],o1[t-1]:bv[1])
 
-# Every row is T and the growing argument reaches no comparison.
+# Every round is T and the growing argument reaches no comparison.
 a_growing_unused_argument_needs_no_pairing
 	right T
 	flags --time-limit 8 --memory-limit 512
@@ -1575,7 +1574,7 @@ a_guard_can_make_two_forwarded_comparisons_irrelevant
 	> p[0]() := T. p[1]() := [t = 0] || q[2](o1[t-1]:bv[2]) || !q[2](o1[t-1]:bv[2]). p[n]() := p[n-2]()
 	> sat G p()
 
-# At zero both rows hold. At one the copies can disagree and force fallback F for every tuple.
+# At zero both rounds hold. At one the copies can disagree and force fallback F for every tuple.
 copies_at_another_argument_can_force_the_fallback_at_zero
 	right refused
 	> q[0](x:bv[2]) := x = 0. q[n](x:bv[2]) := q[n-1](x)
@@ -1589,7 +1588,7 @@ a_single_written_comparison_can_move_the_first_round
 	> p[0]() := [t = 0] && o1[t-1]:bv[1] = 0. p[1]() := T. p[2]() := F. p[n]() := p[n-2]()
 	> sat G (p() fallback first)
 
-# The first row always differs from F at step one, so T starts the loop.
+# The first round always differs from F at step one, so T starts the loop.
 a_single_written_comparison_can_leave_the_first_round_fixed
 	right T
 	> p[0]() := [t > 0] || o1[t-1]:bv[1] = 0. p[1]() := T. p[2]() := F. p[n]() := p[n-2]()
@@ -1597,7 +1596,7 @@ a_single_written_comparison_can_leave_the_first_round_fixed
 
 # Rounds 0 and 2 hold one comparison, written once in each rule: two comparisons, each with its
 # own truth at step 0. If they agree, round 0 repeats round 2, the loop starts at round 0 and its
-# first row is T at 0. If they differ, round 0 never comes back, the loop starts at round 1, and
+# first round is T at 0. If they differ, round 0 never comes back, the loop starts at round 1, and
 # F comes first. The choice changes the truth, so the text is refused.
 two_comparisons_written_in_two_rules_can_move_the_first_round
 	right refused
@@ -1668,8 +1667,7 @@ one_comparison_beside_another_relation_with_two_asked_at_step_0
 	> sat G (r() && p())
 
 # Each odd round is T at step 0 by its clock and `a || !b` after it, where both copies have their
-# samples. The written index only lengthens the chain of calls to q[0]: one key for each index
-# would be a hundred thousand rules for one comparison.
+# samples. The written index only lengthens the chain of calls to q[0].
 a_guard_covers_forwarded_calls_at_a_large_written_index
 	right T
 	flags --time-limit 8 --memory-limit 512
@@ -1701,14 +1699,14 @@ the_prefix_cannot_be_false_at_both_arguments_for_one_choice
 	> p[0](x:bv[1]) := [t = 0] && ((i1[t-1]:bv[1] = 0) <-> (x = 0)). p[1](x:bv[1]) := T. p[2](x:bv[1]) := F. p[n](x:bv[1]) := p[n-2](x)
 	> sat G (p(0:bv[1]) fallback first)
 
-# All even rows are T. If any choice prevents rest the fallback is also T.
+# All even rounds are T. If any choice prevents rest the fallback is also T.
 the_fallback_can_be_the_only_possible_limit
 	right T
 	> p[0]() := T. p[1]() := F
 	> p[n]() := p[n-2]() || o1[t-1]:sbf = 0 || [t > 0]
 	> sat G (p() fallback T)
 
-# From index two every row is true at zero, even when other entries keep changing.
+# From index two every round is true at zero, even when other entries keep changing.
 the_last_entry_is_independent_of_missing_copies_at_other_arguments
 	right T
 	> p[0](x:bv[2]) := T. p[1](x:bv[2]) := F
@@ -1721,7 +1719,7 @@ two_first_rows_can_differ_away_from_the_requested_argument_at_8_bits
 	> p[0](x:bv[8]) := [t > 0] || i1[t-1]:bv[8] = 0. p[1](x:bv[8]) := x = 0. p[2](x:bv[8]) := F. p[3](x:bv[8]) := T. p[n](x:bv[8]) := p[n-3](x)
 	> sat G (p(0:bv[8]) fallback first)
 
-# With the earlier start the first row is T. With the later one x = 0 fails at one.
+# With the earlier start the first round is T. With the later one x = 0 fails at one.
 two_first_rows_can_differ_at_the_requested_argument
 	right refused
 	right text (is a read|are reads) before step 0
@@ -2027,7 +2025,7 @@ a_read_ahead_given_to_a_head_that_repeats_a_parameter_is_refused
 	> h[0](u:sbf, u:sbf) := T. h[0](u:sbf, v:sbf) := F. h[n](u:sbf, v:sbf) := h[n-1](u, v)
 	> sat always h(o1[t+1]:sbf, o2[t]:sbf)
 
-# README, Recurrence relations. The rows x and x' alternate. The default
+# README, Functions and predicates. The rows x and x' alternate. The default
 # value 0 reads nothing. Even on the last step 0 = 1 is false. Guarding
 # the call before choosing the fallback makes a one-step trace a witness.
 found_star_on_unused_loop_argument
@@ -2046,16 +2044,15 @@ found_plain_read_on_unused_loop_argument
 
 # At step zero the first two predicates differ on x = 0. They alternate,
 # so the whole relation falls back to F. If the actual argument guards
-# both rows before the search they agree and can hold at step one.
+# both rounds before the search they agree and can hold at step one.
 found_outer_read_hides_a_predicate_loop
 	right F
 	> set ltl-semantics finite
 	> r[0](x:sbf) := x = 0. r[1](x:sbf) := [t > 0] && x = 0. r[n](x:sbf) := r[n-2](x)
 	> sat sometimes r(o1[t-1]:sbf)
 
-# Only the even rows read x. The rows x and 1 disagree at zero, so
+# Only the even rounds read x. The rounds x and 1 disagree at zero, so
 # the explicit fallback is always used. Its type is sbf even though
-# the internal question about whether a row reads x is a predicate.
 found_term_fallback_copied_to_a_predicate
 	right T
 	> set ltl-semantics finite
@@ -2076,7 +2073,7 @@ three_round_default_under_negation
 	> f[0](x:sbf):sbf := x. f[1](x:sbf):sbf := x'. f[2](x:sbf):sbf := x & x'. f[n](x:sbf):sbf := f[n-3](x)
 	> sat always !(f(o1[t+1*]:sbf) = 1)
 
-# In this cycle the middle row alone ignores x. The written value 1
+# In this cycle the middle round alone ignores x. The written value 1
 # makes the comparison true independently of the final sample.
 three_round_written_value_ignores_the_argument
 	right T
@@ -2107,7 +2104,7 @@ three_round_first_and_last_have_different_reads
 	> sat always (f(o1[t+1]:sbf):sbf fallback first) = 1
 	> sat always (f(o1[t+1]:sbf):sbf fallback last) = 0
 
-# At step zero the rows say x = 0, F and x = 1. Inserting a missing
+# At step zero the rounds say x = 0, F and x = 1. Inserting a missing
 # lookback before comparing them would make all three false there.
 three_predicate_rounds_differ_before_substitution
 	right F
@@ -2121,7 +2118,7 @@ three_predicate_rounds_use_the_written_truth_under_negation
 	> r[0](x:sbf) := x = 0. r[1](x:sbf) := [t > 0] && x = 0. r[2](x:sbf) := ([t > 0] && x = 0) || ([t = 0] && x = 1). r[n](x:sbf) := r[n-3](x)
 	> sat sometimes !(r(o1[t-1]:sbf) fallback T)
 
-# This negated predicate is true everywhere because the two rows
+# This negated predicate is true everywhere because the two rounds
 # disagree at step zero. A two-step trace with o1[0] = 0 exposes a
 # comparison that treated them as equal.
 two_predicate_rounds_default_under_negation
@@ -2130,7 +2127,7 @@ two_predicate_rounds_default_under_negation
 	> r[0](x:sbf) := x = 0. r[1](x:sbf) := [t > 0] && x = 0. r[n](x:sbf) := r[n-2](x)
 	> valid always !r(o1[t-1]:sbf)
 
-# The inner loop chooses 0 at every step. The two rows of r are
+# The inner loop chooses 0 at every step. The two rounds of r are
 # therefore both T, including on the last step of a finite trace.
 a_rule_reads_the_fallback_of_its_inner_function
 	right T
@@ -2139,7 +2136,7 @@ a_rule_reads_the_fallback_of_its_inner_function
 	> r[0]() := T. r[1]() := (f(o1[t+1]:sbf):sbf fallback 0) = 0. r[n]() := r[n-2]()
 	> sat always r()
 
-# The fallback itself reads back, so the two rows of r differ at
+# The fallback itself reads back, so the two rounds of r differ at
 # zero. The outer loop defaults to F even after the first step.
 a_rule_sees_the_previous_sample_in_a_written_fallback
 	right F
@@ -2236,7 +2233,7 @@ finite_operator_argument_reads_the_step_in_an_inner_function_rule
 	> sat always p(hemi(1:sbf -> 1:sbf)(f(o1[t]:sbf)))
 	> sat always ((hemi(1:sbf -> 1:sbf)(o1[t]:sbf & o2[t+1]:sbf) & 0) = 0)
 
-# The rows alternate between zero and one. Only the first text uses x.
+# The rounds alternate between zero and one. Only the first text uses x.
 # The last text and the explicit zero have no missing read.
 finite_operator_argument_is_read_only_by_the_selected_round
 	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T

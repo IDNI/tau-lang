@@ -1,6 +1,5 @@
 # No comparison reads two of these numbers, yet each bit of one hangs on the same bit of the
-# other. A table of the bits has to hold these bits side by side: with all bits of one number
-# before those of the other it needs 2^16 nodes for them.
+# other.
 
 # y = x is tied to x in every bit.
 each_bit_of_a_number_tied_to_the_same_bit_of_another

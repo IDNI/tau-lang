@@ -12,8 +12,6 @@
 # declare and read them anywhere, and a printed value typed back names the
 # same stream.
 #
-# Written 21 Dec 2026 with the change; revised the same day (o__split and
-# o__chk accepted); not run yet.
 
 include(add_repl_test)
 

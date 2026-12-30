@@ -107,8 +107,7 @@ add_raw_repl_test(temporal_commands-unrealizable_core_beside_a_cast_reads_back
 # initialization"): always o1[t] = 1 meets o1[0] = 0 at step 0, and
 # always o3[t] = 1 meets o3[1] = 0. Unguarded, o2[t-1] at step 0 reads
 # before step 0. The specification is false whatever that says, so it has
-# a core. It is one of the two pairs, in the parts the start at step 0
-# writes, and read back conflicts under the same start: sat of it is F.
+# a core. It is one of the two pairs, each with the start at step 0 written into its statements, and they conflict under the same start: sat of it is F.
 add_raw_repl_test(temporal_commands-unrealizable_core_read_before_step_0
 	"c=$(${TAU_RUN} -e 'unrealizable_core (always (o2[t-1]:bv[1] = 0 && o3[t]:bv[1] = 1 && o1[t]:bv[1] = 1)) && (o3[1]:bv[1] = 0) && (o1[0]:bv[1] = 0)' 2>&1 | grep '^always ' | awk '{ printf \"%s(%s)\", (NR > 1 ? \" && \" : \"\"), $0 }'); echo \"core=$c\"; ${TAU_RUN} -e \"sat $c\" 2>&1 | grep '^%'"
 	"core=\\(always [^~]*%1: F" FAIL_REGEX "%1: T|core=(\r|\n|$)|o2"

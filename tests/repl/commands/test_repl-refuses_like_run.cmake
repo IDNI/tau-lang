@@ -197,9 +197,8 @@ add_multiline_repl_test(refuses_like_run-prompt_before_step_0_called
 	"run 1 steps always past(1:sbf)" FAIL_REGEX "${_before_start_fail}"
 	REQUIRES sbf)
 
-# ADMISSION.md. Every pair is one specification. The all-zero trace shows
-# that the choice for L can change the truth at step zero. N is a fixed
-# position which a new run never plays. Q and V give different advice.
+# README, Lookback initialization. Every pair is one specification. The all-zero trace shows
+# that the choice for L can change the truth at step zero. Each row is one specification of the clauses named by its letters (below); the columns are the entry points.
 set(_clause_T "o201[t]:bv[1] = 0")
 set(_clause_R "G(o__ltl_s1[t]:bv[1] = 0)")
 set(_clause_V "G(o202[t]:bv[1] = y:bv[1])")
@@ -223,8 +222,7 @@ foreach(_row "T T T T T" "R R R R R" "V Q V V V" "N N N N N" "L L L L S"
 	if(NOT _right STREQUAL "")
 		string(APPEND _spec " && (${_clause_${_right}})")
 	endif()
-	# After one step the revision has no past value of either output.
-	# This command translates its refusal to an error. R alone is playable.
+	# After one step no past value of either output exists to read. `realizable` and `unrealizable` after the step report each refusal as an error. A specification of R alone is answered (T and F).
 	if(_case MATCHES "T")
 		set(_after "${_error_T}")
 	elseif(_case MATCHES "V")

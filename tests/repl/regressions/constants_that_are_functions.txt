@@ -1,6 +1,5 @@
-# Expect verdicts for function constants. The two coefficients of a unary
-# Boolean function are independent. The zero function witnesses the first
-# question and the one function refutes the second.
+# The values at 0 and at 1 of a unary Boolean function are independent. The zero function
+# witnesses the first test and the one function refutes the second.
 constant_function_can_send_zero_to_zero
 	right T
 	> sat <:c>:bf<sbf>[1->1](0) = 0
@@ -55,8 +54,8 @@ constant_function_cannot_move_a_bit
 	right F
 	> sat <:c>:bf<bv[2]>[1->1](0) = 0 && <:c>({1}:bv[2]) = {2}:bv[2]
 
-# The rows of sbf[1] are bits. The identity has rows 0 and 1,
-# and the proper part p is neither available row value.
+# A function of type sbf[1] has the value 0 or 1 at 0 and at 1. The identity has 0 at 0
+# and 1 at 1; the proper part p is neither of them.
 constant_bit_function_can_be_identity
 	right T
 	> sat <:c>:sbf[1](0) = 0 && <:c>(1) = 1
@@ -89,7 +88,7 @@ constant_function_at_two_arguments_in_a_rule_and_its_caller
 	> J(x:sbf) := <:c>:bf<sbf>[1->1](x) = 0
 	> sat J(0) && <:c>:bf<sbf>[1->1](1) = 1
 
-# Expect a literal in x1 for a solution over sbf. The unused corner
+# The solution over sbf is a literal in x1. The unused value at 1
 # can be zero, giving a & x1'. No value at zero can be both a and a'.
 constant_function_solution_names_the_function
 	right ends
@@ -107,7 +106,7 @@ constant_function_solution_in_a_definition
 	> J(x:sbf) := <:c>:bf<sbf>[1->1](x) = 0
 	> solve J(0) && <:c>:bf<sbf>[1->1](0) = 1
 
-# Expect verdicts. The two depths choose independently. The intersection
+# The two depths choose independently. The intersection
 # of two blocks at the same depth has to make both choices at once.
 constant_function_inside_and_outside_a_block
 	right T
@@ -117,8 +116,8 @@ constant_function_in_two_blocks_at_one_depth
 	right F
 	> sat { <:c>:bf<sbf>[1->1](0) = 0 }:tau & { <:c>:bf<sbf>[1->1](0) = 1 }:tau != 0
 
-# Expect a run. At the first step the zero corner is fixed to one.
-# Every step and the rule lifted from the update use that choice.
+# At the first step the value at 0 is fixed to one.
+# Every step and the update use that choice of the function.
 constant_function_keeps_its_choice_in_a_run_and_an_update
 	needs ltlsynt
 	right o1 1 1 1
@@ -126,15 +125,15 @@ constant_function_keeps_its_choice_in_a_run_and_an_update
 	> run 3 steps <:c>:bf<sbf>[1->1](0) = 1 && G (o1[t]:sbf = <:c>(0)) && G (u[t] = { G (o2[t]:sbf = <:c>:bf<sbf>[1->1](0)) }:tau)
 	> q
 
-# Before lifting, the quoted rule and this[t] both have depth one.
-# Their intersection asks for opposite images at the same corner.
+# The update and this[t] both use the same constant at depth one. The update wants
+# c(0) = 0 and this[t] has c(0) = 1, so their intersection is empty.
 constant_function_of_the_update_and_this
 	needs ltlsynt
 	right o2 1
 	> run 1 steps <:c>:bf<sbf>[1->1](0) = 1 && G (o1[t]:sbf = <:c>(0)) && G (u[t] = { G (o3[t]:sbf = 0) && <:c>:bf<sbf>[1->1](0) = 0 }:tau) && G (o2[t]:bv[1] = 1 <-> (u[t]:tau & this[t]:tau = 0))
 	> q
 
-# Expect verdicts for definitions applied to fixed arguments. Identity
+# Definitions applied to fixed arguments. Identity
 # fixes p. The zero map sends this nonempty p somewhere else.
 constant_hemi_in_a_predicate_can_be_identity
 	right T
@@ -170,9 +169,9 @@ constant_hemi_preserves_zero_when_called
 	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
 	> valid J(0)
 
-# Expect verdicts. A hom preserves complements, and an xhemi
-# preserves xor. Equality at two distinct arguments is possible
-# for a zero xhemi. An identity hom separates complements.
+# A hom preserves complements, and an xhemi preserves xor. Equality at two
+# distinct arguments is possible for a zero xhemi. A hom takes the complement of p to the
+# complement of J(p), so J(p') = J(p) is impossible.
 constant_hom_in_a_definition_preserves_complement
 	right T
 	> J(x:sbf) := <:r>:hom<sbf,sbf>(x)
@@ -193,7 +192,7 @@ constant_xhemi_in_a_definition_can_be_zero
 	> J(x:sbf) := <:r>:xhemi<sbf,sbf>(x)
 	> sat J({p}:sbf) = J({q}:sbf)
 
-# Expect verdicts for indexed rounds. The map taking every nonempty
+# Indexed rounds. The map taking every nonempty
 # set to q and zero to zero preserves unions. Zero stays zero.
 constant_hemi_three_rounds
 	right T
@@ -360,7 +359,7 @@ constant_hemi_union_keeps_the_seed_in_each_round
 	> k[n](x:sbf) := {q}:sbf | <:h>:hemi<sbf,sbf>(k[n-1](x))
 	> sat k[3]({p}:sbf) = 0
 
-# Expect a written operator. A block p contributes q exactly where
+# The solution is written as an operator. A block p contributes q exactly where
 # the argument meets p. In particular it contributes nothing at zero.
 constant_hemi_solution_names_the_operator
 	right ends
@@ -377,8 +376,8 @@ constant_hemi_solution_cannot_move_zero
 	right text no solution
 	> solve <:h>:hemi<sbf,sbf>(0) = {q}:sbf
 
-# Expect verdicts. A stream provides a different table at each step.
-# Two reads of the same corner at one step agree.
+# A stream provides a different function at each step.
+# Two reads of the value at 0 at one step agree.
 declared_function_stream_changes_its_zero_corner
 	right T
 	> o1:bf<sbf>[1->1] := out console
@@ -426,14 +425,14 @@ constant_hemi_solution_splits_overlapping_arguments
 	right no <:h\(
 	> solve <:h>:hemi<sbf,sbf>({p}:sbf) = {p}:sbf && <:h>({q}:sbf) = {q}:sbf
 
-# A fixed symbol has one value even without an update. A table stream
+# A constant symbol has one value at every step. A function stream
 # could do this, but a constant cannot change between steps.
 constant_function_cannot_change_between_steps
 	right F
 	> sat G (o1[t]:sbf = <:c>:bf<sbf>[1->1](0)) && o1[0] = 0 && o1[1] = 1
 
-# In a term definition each application currently has one element
-# type. Expect a refusal for two different algebras.
+# A term definition has one element type, so an operator between two
+# different algebras is refused.
 constant_operator_in_a_term_needs_one_algebra
 	right refused
 	right text same element algebra on both sides
@@ -478,7 +477,7 @@ an_update_reading_this_names_an_unbounded_operator_between_algebras
 	> q
 
 # The zero map works for every input. Identity at input 1 refutes
-# validity. Negating the predicate asks for the other extremum.
+# validity.
 constant_hemi_zero_map_meets_a_moving_predicate
 	right T
 	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
@@ -489,8 +488,7 @@ constant_hemi_identity_refutes_a_moving_predicate
 	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
 	> valid G J(i1[t]:sbf)
 
-# Every choice respects zero. In the converse direction the zero
-# map also kills one, even though the greatest hemi would keep it.
+# Every choice respects zero, so J(0) holds for every hemi.
 constant_hemi_at_zero_on_every_trace
 	right T
 	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
@@ -523,7 +521,7 @@ constant_hemi_can_keep_a_join_with_one_nonzero
 	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
 	> sat G !J(i1[t]:sbf | o1[t]:sbf)
 
-# A term definition acquires its direction from the caller. At t=1
+# A term definition is read as the caller reads it. At t=1
 # the previous input can be zero, and identity works on output one.
 constant_hemi_in_a_term_keeps_the_previous_output
 	right T
@@ -616,8 +614,9 @@ binary_function_on_moving_arguments_shares_the_zero_row
 	> J(x:sbf,y:sbf) := <:c>:bf<sbf>[2->1](x,y) = y
 	> sat !J(0,0) && (G (o1[t]:sbf = 0 && J(i1[t]:sbf,o1[t])))
 
-# Neither direction alone suffices. A hom or xhemi also has no
-# general pair of extrema for this reduction over the infinite domain.
+# The first test asks one operator for opposite bounds; the hom and xhemi tests put a
+# condition on all arguments of an infinite algebra. Tau does not decide these, so they
+# are refused.
 constant_hemi_with_opposed_moving_requirements_needs_one_map
 	right refused
 	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
@@ -633,15 +632,15 @@ constant_xhemi_without_a_cover_needs_one_map
 	> J(x:sbf) := <:r>:xhemi<sbf,sbf>(x) = x
 	> sat G J(i1[t]:sbf)
 
-# A literal is still an operand. Choosing zero inside its complement
-# would erase the counterexample given by identity at one.
+# Tau can use a bound in one direction only when it can choose the operator for the whole
+# command; a constant in braces under a complement cannot, so this is refused.
 constant_hemi_cannot_choose_zero_inside_a_complement
 	right refused
 	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
 	> sat { G J(i1[t]:sbf) }:tau' != 0
 
-# A fixed point can already have given r(1) an image name. A local
-# choice of zero for J would wrongly allow that image to be one.
+# The recurrence already fixes r(1) = 1, while the condition under G needs the zero
+# operator; no single choice of the operator serves both, so this is refused.
 constant_hemi_cannot_forget_the_image_in_an_earlier_round
 	right refused
 	> J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
@@ -668,8 +667,7 @@ binary_constant_direct_call_agrees_at_one_corner
 	right F
 	> sat <:c>:bf<sbf>[2->1](0,1) != <:c>(0,1)
 
-# The prime applies to the whole call. The third projection separates
-# the last two triples. A trailing comma supplies no argument.
+# The prime complements the whole call, so the call differs from its own complement.
 binary_constant_direct_call_complements_the_image
 	right T
 	> valid <:c>:bf<sbf>[2->1](0,1)' != <:c>(0,1)
@@ -689,6 +687,7 @@ binary_constant_in_a_rule_takes_its_type_from_the_caller
 	> J(x:sbf,y:sbf) := <:c>(x,y) = 0
 	> sat J(0,1) && <:c>:bf<sbf>[2->1](0,1) = 1
 
+# A trailing comma supplies no argument.
 binary_constant_call_requires_an_argument_after_the_comma
 	right refused
 	> sat <:c>:bf<sbf>[2->1](0,) != 0
@@ -799,7 +798,7 @@ constant_hemi_repeats_a_long_argument_across_quotations
 	> sat { J(<:abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstu>:sbf) }:tau & { !J(<:abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstu>:sbf) }:tau != 0
 
 # One constant has one type at the depth where its rules are used.
-# Even when the requested rows exist separately, give both types.
+# The refusal names both types.
 constant_function_has_one_type_in_two_rules
 	right refused
 	right text bf<sbf>\[1->1\]
@@ -892,8 +891,8 @@ an_sbf_constant_in_a_stored_rule_replaces_its_letter
 	> J(a:sbf) := <:c>(a)' = 1
 	> sat J(0) && !J(1)
 
-# The outer element is zero. At depth one a single x1 belongs to both
-# sets of assignments, with its low part zero and its high part one.
+# The outer element is zero. At depth one the same x1 is used in both blocks:
+# its value at 0 is 0 and at 1 is 1.
 sibling_sets_can_read_opposite_projections_of_one_sbf_constant
 	right T
 	> sat <:c>:sbf = 0 && ({ <:c>:sbf(0) = 0 }:tau & { <:c>:sbf(1) = 1 }:tau) != 0
@@ -927,7 +926,8 @@ a_run_chooses_one_sbf_element_before_applying_it_to_inputs
 	> run 3 steps <:c>:sbf(0) = 0 && <:c>(1) = 1 && G (o1[t]:sbf = <:c>(i1[t]:sbf))
 	> q
 
-# An undeclared constant in a stored rule can be one too.
+# An undeclared constant in a rule is still applied to its argument, not multiplied with it;
+# it can be 1, so J(0) is not valid.
 constant_in_a_rule_is_applied_even_without_a_function_type
 	right F
 	> J(x:sbf) := <:c>(x) = 0
@@ -943,8 +943,8 @@ constant_word_at_two_and_three_arguments
 	right T
 	> valid <:c>:bv[2](0, 1) = <:c>:bv[2](1, 0, 0) && <:c>:bv[2](0) = <:c>:bv[2]
 
-# A lifted rule reads the running hemi. The new image must include
-# one. A conflicting request cannot replace the old output, whereas a
+# The update reads the running hemi, and the run chose r(p) = 1, so the image of 1 must
+# also be 1. A conflicting request cannot replace the old output, whereas a
 # compatible update can copy that image to the new output.
 constant_hemi_chosen_by_a_run_must_extend_to_a_written_update
 	needs ltlsynt
@@ -966,8 +966,7 @@ constant_hemi_chosen_by_a_run_must_extend_to_an_input_update
 	> F
 
 # README, One signature at each depth. Both sides of the intersection
-# ask about c(1). A member cannot give it two different values. Reading
-# the second use as a product instead gives it a separate unknown.
+# ask about c(1). A member cannot give it two different values.
 found_one_corner_across_two_blocks
 	right F
 	> sat { <:c>:bf<sbf>[1->1](1) = 1 }:tau & { <:c>(1) = 0:sbf }:tau != 0
@@ -978,8 +977,7 @@ found_one_hemi_across_two_blocks
 	right F
 	> sat { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 }:tau & { <:r>(1) = 0:sbf }:tau != 0
 
-# The constant one function meets both conditions at zero. A product
-# with zero in the block without an annotation could never do so.
+# The constant one function meets both conditions at zero.
 found_zero_corner_across_two_blocks
 	right T
 	> sat { <:c>:bf<sbf>[1->1](0) = 1 }:tau & { <:c>(0) = 1:sbf }:tau != 0
@@ -1054,7 +1052,7 @@ nested_siblings_take_the_signature_at_their_own_depth
 	right F
 	> sat { { <:c>(1) = 0:sbf }:tau & { <:c>:bf<sbf>[1->1](1) = 1 }:tau != 0 && <:c>:bf<sbf>[2->1](0,1) = 0 }:tau != 0
 
-# The element at the other depth can itself be one. Two consecutive
+# At the other depth the same name is another constant, an element, and it can be 1. Two consecutive
 # equal answers can share a history entry. Both commands must answer T.
 a_signature_stops_at_the_command_and_depth
 	right text %[0-9]+: T.*%[0-9]+: T
@@ -1071,7 +1069,7 @@ an_update_uses_the_function_named_in_a_sibling_of_the_run
 	> q
 
 # The declaration is after the update. A hemi can take p to one.
-# The running map must do so, whereas a product with p is at most p.
+# The running map must do so.
 an_update_uses_the_hemi_named_later_in_the_run
 	needs ltlsynt
 	right o2 x 1 1
@@ -1182,9 +1180,8 @@ a_guard_can_fix_the_value_of_a_moving_constant_application
 	> sat <:c>:sbf = {x1}:sbf && (ex h:hom<sbf,bv[1]> G (<:c>(i1[t]:sbf) = {p}:sbf -> h(<:c>(i1[t]:sbf)) = 1))
 	> sat <:c>:sbf = {x1}:sbf && (ex h:hom<sbf,bv[1]> G (<:c>(i1[t]:sbf) = 0 -> h(<:c>(i1[t]:sbf)) = 1))
 
-# Keep a nonzero part k. If the input meets it, output a proper nonzero
-# part of the intersection and keep that part, otherwise output zero.
-# One ultrafilter extends the chain. Zero witnesses the extra projection.
+# For every trace there is a hom with h(o1) = h(i1) at every step: the nonzero parts that the
+# inputs keep form a chain, and one result extends it. c(0) = 0 is met by the zero function.
 a_fixed_constant_application_allows_one_ultrafilter_for_the_trace
 	right T
 	> sat ex h:hom<sbf,bv[1]> always ((o1[t]:sbf < i1[t]:sbf && h(o1[t]) = h(i1[t]:sbf) || i1[t]:sbf = 0) && <:c>(0) = 0:sbf)

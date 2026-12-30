@@ -8,7 +8,6 @@ include(add_repl_test)
 # Crashes, assertions and UNKNOWN fail a case besides the given words.
 set(_far_crash "ssertion|terminate called|Segmentation|Aborted|dumped|UNKNOWN")
 
-# The commands of the report crashed or ran for minutes without a limit.
 # With a short time limit they stop at it (or answer, on a machine fast
 # enough), and the run plays no wrong step.
 add_repl_test(far_fixed_step-time_constraint_run

@@ -58,7 +58,7 @@ one_join_of_calls_of_a_bare_name_in_two_orders
 	right T
 	> n ((f(0,0) & f(0,1) | f(1,0) & f(1,1)) = 0) <-> ((f(1,1) & f(1,0) | f(0,1) & f(0,0)) = 0)
 
-# On all sixteen rows both terms are true exactly when xy or zw is true.
+# On all sixteen assignments of x, y, z, w the two joins have the same value.
 one_join_of_free_names_in_two_orders
 	right T
 	> n ((x:sbf & y:sbf | z:sbf & w:sbf) = 0) <-> ((z:sbf & w:sbf | x:sbf & y:sbf) = 0)
@@ -297,8 +297,7 @@ bare_name_over_bit_vectors_defined_afterwards_beside_a_sum
 	> f(x:bv[4]):bv[4] := x & (<:c>:bv[4] + {3}:bv[4])
 	> valid %1
 
-# hemi takes only the values 0 and 1, so the question holds of it. The entry has the values
-# at 0 and 1 alone, which do not give an operator.
+# The command was typed when q was unknown, so it reads q as a Boolean function; hemi(1 -> 1) is an operator, not a function, so it is refused and has to be typed again.
 bare_name_defined_afterwards_by_an_operator
 	right refused
 	right text takes q for a Boolean function

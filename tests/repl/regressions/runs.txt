@@ -14,7 +14,7 @@ the_report_names_the_program_of_two_recurring_goals
 	> run 4 steps (G F (o1[t]:bv[1] = 0)) && (G F (o1[t]:bv[1] = 1))
 	> stop
 
-# No rule handles the until under this invariant. Setting o2 to 1
+# The until under F G is followed step by step (ltl_reduction_tracked). Setting o2 to 1
 # forever meets it, whichever value o1 takes.
 the_report_names_tracking_an_until_under_an_invariant
 	flags --ltl-fixpoint-route on
@@ -888,9 +888,7 @@ named_point_on_either_side_leaves_a_later_difference
 	right T
 	> realizable G({a}:sbf = o1[t]:sbf && o2[t]:sbf != {a}:sbf) && F(o2[t]:sbf != o1[t]:sbf)
 
-# Under the default propositions o1 = 0 and o1 = 1 are one comparison over bv[1],
-# one the negation of the other, and they stand in two different subformulas, so
-# each becomes a proposition of its own. Putting 1 on o1 and on o2 at every step
+# Putting 1 on o1 and on o2 at every step
 # meets both rules.
 complementary_comparisons_of_one_stream_in_two_rules
 	needs ltlsynt
@@ -1044,7 +1042,6 @@ choice_that_needs_two_names
 	> run 1 steps G (o1[t]:sbf != 0 && o1[t]:sbf & {a}:sbf = 0 && o1[t]:sbf & {b}:sbf = 0)
 
 # Each value lies strictly below the one before and is not 0, so it has one name more.
-# The work of a step may not double with each name.
 values_over_sbf_that_fall_for_thirty_steps
 	right text o1\[3\] := x1' x2' x3'\n
 	right text o1\[29\] := x1' x

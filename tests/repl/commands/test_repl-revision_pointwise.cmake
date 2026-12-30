@@ -13,10 +13,7 @@ include(add_repl_test)
 #   psi2 = o1 != 0.     chi1 && psi2 = {}:   chi2 = psi2 = {1,2,3} (step 2)
 #   psi3 = o1 != 2.     chi2 && psi3 = {1,3}: chi3 = {1,3}    (step 3)
 #   psi4 = o1 != 3.     chi3 && psi4 = {1}:  chi4 = {1}       (steps 4, 5)
-# An update written at step s takes effect at s+1. Before, the alternatives
-# of the part were conjoined with each update and the update alone was
-# appended only when no conjunction held anywhere: step 4 played o1 = 0
-# (psi2 lost where it still held) and i3 was no longer read. Where i3 is 0, the
+# An update written at step s takes effect at s+1.  Where i3 is 0, the
 # first two rules together ask o1 = 0, so each of the three values that the update
 # at step 2 leaves changes o1 once. The run plays the preferred one of them
 # (output-prefer): 1 of {1,2,3} at step 2 and of {1,3} at step 3.
@@ -33,8 +30,6 @@ add_multiline_repl_test(revision_pointwise-updates_in_a_row
 # phi = o2 = 1:
 #   ex o. phi && psi = (i3 != 1), so chi = psi && (i3 = 0 -> o2 = 1):
 #   step 3, i3 = 0: o2 = 1; step 4, i3 = 1: o2 = 0.
-# Before, the game refuted phi && psi as a whole (i3 = 1 breaks it), and
-# played psi alone at every step: o2[3] = 0.
 add_multiline_repl_test(revision_pointwise-data_game_keeps_phi_where_compatible
 	"Execution step: 3\n.*o2\\[3\\] *:= (\\{ )?1( \\})?\n.*Execution step: 4\n.*o2\\[4\\] *:= (\\{ )?0( \\})?\n"
 	STDIN "run 5 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1) && G(o4[t]:bv[1] = i3[t]:bv[1])\\nalways o5[t]:bv[1] = i3[t-1]:bv[1]\\n1\\nF\\n0\\nalways ((i3[t]:bv[1] = 1 -> o2[t]:bv[1] = 0) && o6[t]:bv[1] = 1)\\n0\\nF\\n0\\nF\\n1\\nq\\nq\\nq\\n"
@@ -49,9 +44,7 @@ add_multiline_repl_test(revision_pointwise-data_game_keeps_phi_where_compatible
 # the game refutes each of its candidates and revises by the next clause).
 # The operator by psi2 is a candidate either way: chi = psi2 && (i3 = 0 ->
 # o2 = 1), step 3, i3 = 0: o2 = 1; step 4, i3 = 1: o2 = 0.
-# Before, a revision by a later clause gave the conjunction and the guard
-# "psi2 where o2 = 1 solves" (psi2 alone as a whole) and no operator: the
-# game played psi2 alone at every step, o2[3] = 0. When the game refuted the
+#  When the game refuted the
 # operator by the first clause, the run also warned that the revision was
 # unrealizable while the operator by psi2 was still to be tried and won.
 # Which clause the revision reads first is the order of the paths of the
@@ -87,7 +80,6 @@ add_multiline_repl_test(revision_pointwise-outputs_behind_two_guards_of_the_text
 # revision as well, reading the value played at the revision step.
 #   o1 alternates from step 1: o1[0] = 0, o1[1] = 1, o1[2] = 0, so
 #   o1[3] = 1 and o1[4] = 0; o4 = 1 from step 3 (update written at 2).
-# Before, the restart suspended the kept clause for a step: o1[3] = 0.
 add_multiline_repl_test(revision_pointwise-kept_clause_holds_at_every_step
 	"Execution step: 3\n.*o1\\[3\\] *:= (\\{ )?1( \\})?\n.*o4\\[3\\] *:= (\\{ )?1( \\})?\n.*Execution step: 4\n.*o1\\[4\\] *:= (\\{ )?0( \\})?\n"
 	STDIN "run 5 steps always ([t > 0] -> (u[t] = i1[t] && o1[t]:bv[1] != o1[t-1]:bv[1]))\\nF\\nalways o4[t]:bv[1] = 1\\nF\\nF\\nq\\nq\\nq\\n"
@@ -200,10 +192,6 @@ add_multiline_repl_test(revision_pointwise-running_clause_holds_at_the_first_ste
 #   so chi = phi && psi: o1 = i3. The revision lists phi && psi, which holds
 #   only for the inputs i3 != 3, then psi alone. i3 = 1, 2, 1 at steps 2 to
 #   4: o1[2] = 1 (the goal is met), o1[3] = 2, o1[4] = 1.
-# Before, an alternative that holds for some inputs only was kept only when
-# it had no sometimes statement: phi && psi was dropped, and psi alone,
-# which does not read i3, played every step; with the goal met at step 3
-# and step 4 alike, it played one value at both.
 add_multiline_repl_test(revision_pointwise-update_with_a_goal_keeps_phi_where_compatible
 	"o1\\[2\\] *:= (\\{ )?1( \\})?\n.*o1\\[3\\] *:= (\\{ )?2( \\})?\n.*o1\\[4\\] *:= (\\{ )?1( \\})?\n"
 	STDIN "run 5 steps G(u[t] = i1[t]) && G(o1[t]:bv[2] = i3[t]:bv[2])\\nF\\n0\\n(always o1[t]:bv[2] != { 3 }:bv[2]) && (sometimes o1[t]:bv[2] != 0)\\n0\\nF\\n1\\nF\\n2\\nF\\n1\\nq\\nq\\nq\\n"
@@ -247,9 +235,6 @@ add_multiline_repl_test(revision_pointwise-complement_update
 #   chi = psi && ((ex o. phi && psi) -> phi): phi && psi holds at every step
 #   exactly when s != 0 and o3 = 0 (with s = 0 it asks o2 = 1 and o2 = 0),
 #   so the revision keeps phi: s != 0, o2 = 1 and o3 = 0 at steps 1, 2, 3.
-# Before, the selector was a hidden stream the data game read as 0 before
-# the revision step (a stream the run never had): the first operand always,
-# o2 = 0 from step 1 and phi lost.
 add_multiline_repl_test(revision_pointwise-union_update_keeps_phi
 	"o2\\[3\\] *:= (\\{ )?1( \\})?\n.*o3\\[3\\] *:= (\\{ )?0( \\})?\n|o3\\[3\\] *:= (\\{ )?0( \\})?\n.*o2\\[3\\] *:= (\\{ )?1( \\})?\n"
 	STDIN "run 4 steps G(u[t] = i1[t]) && G(o2[t]:bv[1] = 1)\\n{ always o2[t]:bv[1] = 0 }:tau | { always o3[t]:bv[1] = 0 }:tau\\nF\\nF\\nF\\nq\\nq\\nq\\n"
@@ -348,8 +333,6 @@ add_multiline_repl_test(revision_pointwise-rejected_then_accepted_union_update
 # from the run's line), not a tau stream of its own. The update psi = G o2
 # = 0, read at step 0, takes effect at step 1. phi = G o2 = 1 and psi
 # contradict, so the operator gives psi there: o2 = 0 at steps 1 and 2.
-# Before, the constant was typed by itself, o2 was tau, and the update was
-# declined ("a type other than the running one"): o2 stayed 1.
 add_multiline_repl_test(revision_pointwise-untyped_stream_in_a_constant_is_the_run_stream
 	"Updated specification.*o2\\[1\\] *:= (\\{ )?0( \\})?\n.*o2\\[2\\] *:= (\\{ )?0( \\})?\n"
 	STDIN "run 3 steps G(o2[t]:bv[1] = 1) && G(u[t] = i3[t])\\n{ always o2[t] = 0 }:tau\\nF\\nF\\nq\\nq\\nq\\n"
@@ -365,8 +348,7 @@ add_multiline_repl_test(revision_pointwise-untyped_stream_in_a_constant_is_the_r
 #     & { always o2[t]:bv[1] = 0 }:tau'
 # (the kept part with the played values in it), so o3[2] prints the
 # complement as written and no w_ps name; so does the "Updated
-# specification" line. Before, `this` packed the compiled clauses, hidden
-# predictions included, and o3 printed them.
+# specification" line.
 add_multiline_repl_test(revision_pointwise-this_after_complement_update_names_no_hidden_stream
 	"Updated specification[^\n]*o2\\[t\\](:bv\\[1\\])? = 0[^\n]*\n.*o3\\[2\\] *:= [^\n]*o2\\[t\\](:bv\\[1\\])? = 0"
 	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1 && o3[t]:tau = this[t])\\n{ always o2[t]:bv[1] = 0 }:tau'\\nF\\nF\\nq\\nq\\nq\\n"
@@ -451,7 +433,7 @@ add_multiline_repl_test(revision_pointwise-this_after_a_fixed_complement_choice_
 
 # An update by a complement, `{ always o2 = 0 }'`, compiles to a choice between
 # two goals. The next update changes the rule of o4: the rules of u and o1
-# stay. Before, the second update took the place of every rule.
+# stay.
 add_multiline_repl_test(revision_pointwise-an_update_after_a_complement_keeps_the_other_rules
 	"o4\\[1\\] *:= 0\n.*o1\\[2\\] *:= 1\n.*o4\\[2\\] *:= 1\n.*u\\[2\\] *:= always o5.*o1\\[3\\] *:= 1\n.*o5\\[3\\] *:= 1\n"
 	STDIN "run 4 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1 && o4[t]:bv[1] = 0)\\n{ always o2[t]:bv[1] = 0 }:tau'\\nalways o4[t]:bv[1] = 1\\nalways o5[t]:bv[1] = 1\\nF\\nq\\nq\\n"
@@ -473,10 +455,6 @@ add_multiline_repl_test(revision_pointwise-an_update_after_a_complement_keeps_th
 #   the clause of A' is still there); with 1, `{ phi }:tau & ({B}:tau |
 #   {A}:tau')`. The union is phi & (B | A'), exact, and it holds both
 #   operands as written, A' last: o2 then o4, and the complement mark.
-# Before, with_played_values put the chosen value of <:s> back, so `this`
-# showed only the operand the run chose (phi && B with <:s> = 0, no o4),
-# while the Updated line showed the union: two answers for one
-# specification.
 add_multiline_repl_test(revision_pointwise-this_and_updated_line_show_a_union_update_as_written
 	"Updated specification[^\n]*o2\\[t\\](:bv\\[1\\])? = 0[^\n]*o4\\[t\\](:bv\\[1\\])? = 0[^\n]*'[^\n]*\n.*o3\\[1\\] *:= [^\n]*o2\\[t\\](:bv\\[1\\])? = 0[^\n]*o4\\[t\\](:bv\\[1\\])? = 0[^\n]*'"
 	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1 && o3[t]:tau = this[t])\\n{ always o2[t]:bv[1] = 0 }:tau | { always o4[t]:bv[1] = 0 }:tau'\\nF\\nF\\nq\\nq\\nq\\n"
@@ -500,9 +478,6 @@ add_multiline_repl_test(revision_pointwise-this_and_updated_line_show_a_union_up
 #     or complement value after it took effect ..."): `this` at step 2 is
 #     an error that starts "a revision".
 #   - C dropped: nothing hidden is left, and o3[2] is phi && G o4 = 1.
-# Before, `this` at step 2 was `{ phi && G o4 = 1 }:tau & ({G o2 = 0}:tau' &
-# {G o4 = 0}:tau)`: the term's old `o4 = 0` beside the new `o4 = 1`, 0 for a
-# realizable specification.
 add_multiline_repl_test(revision_pointwise-this_after_a_revised_clause_of_a_term_is_exact_or_an_error
 	"o3\\[1\\] *:= [^\n]*o4\\[t\\](:bv\\[1\\])? = 0[^\n]*\n.*(no exact written form: a revision|o3\\[2\\] *:= [^\n]*o4\\[t\\](:bv\\[1\\])? = 1)"
 	STDIN "run 4 steps G(u[t] = i1[t] && o1[t]:bv[1] = 1 && o3[t]:tau = this[t])\\n{ always o2[t]:bv[1] = 0 }:tau' & { always o4[t]:bv[1] = 0 }:tau\\n{ always o4[t]:bv[1] = 1 }:tau\\nF\\nF\\nq\\nq\\nq\\n"

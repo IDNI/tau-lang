@@ -561,7 +561,7 @@ def g_time(g):
             ('widen', 'o1[t]:int[8] = (int[8]) i1[t]:int[4]', lambda v: v),
             ('least', 'o1[t]:int[4] = min(i1[t]:int[4], {-2}:int[4])', lambda v: min(v, -2)),
             ('bits', 'o1[t]:bv[4] = (bv[4]) i1[t]:int[4]', lambda v: v & 15)):
-        # the number one of a bitvector is written braced, as today
+        # the number one of a bitvector is written braced
         g.run(slug, 'always ' + spec, ('[{] 1 [}]' if v == 1 else v for v in map(fn, ins)), ins)
 
 

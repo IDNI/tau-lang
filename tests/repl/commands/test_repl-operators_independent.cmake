@@ -556,7 +556,7 @@ operators_refused(refusals-gh_on_elements "is one on functions"
 # a tuple that is a constant
 operators_refused(refusals-gh_constant "a tuple or a kernel"
 	"sat <:s>:gh<sbf[1],sbf[1]>({x1}:sbf) = 0")
-# The zero map sends every unary table to the zero table and preserves zero and unions.
+# The zero map sends every element of sbf[1] to 0; it keeps zero and unions, so it is a hemi.
 operators_answer(refusals-constant_on_functions T
 	"sat <:r>:hemi<sbf[1],sbf[1]>({x1}:sbf) = 0")
 # a function of two arguments where one of one stands
@@ -704,7 +704,7 @@ operators_answer(names-cast_without_value_in_a_pair F
 
 # --- refusals
 
-# with c = 0 the quotient is any number: at 10 or 11 the image is p and r can keep it, at 00 or 01 it is 0 and so is r of it, so the answer hangs on the quotient
+# with c = 0 the answer depends on the quotient, so the question is refused
 operators_refused(refusals-divisor_constant_operator "the divisor can be 0"
 	"overflow off. sat <:c>:bv[2] = 0 && !(<:r>:hemi<sbf,sbf>(hemi({#b10}:bv[2] -> {p}:sbf)({#b10}:bv[2] / <:c>:bv[2])) = 0)" REQUIRES bv)
 # they are not looked for in the formula where widths are kept

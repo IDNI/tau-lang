@@ -123,8 +123,7 @@ two_entries_with_signed_shifts_keep_distinct_types_of_two
 	> subst %3 [{2}:bv[3] / {3}:bv[3]]
 	> sat (%4) && <:d>:bv[3] = {3} && <:e>:bv[4] = {2}
 
-# The shift was already typed before the call was added. Reading the
-# conjunction again must keep that count valid. Set c = 1 and d = 0.
+# The shift was already typed before the call was added. The shift typed in the first line keeps its count in the second line. Set c = 1 and d = 0.
 relinking_a_call_leaves_a_previously_typed_shift_alone
 	right T
 	> <:c>:int[4] << {1} = {2}

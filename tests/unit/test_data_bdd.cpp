@@ -680,7 +680,7 @@ TEST_SUITE("data_bdd quantifications and renamings kept in the memo") {
 		CHECK( one.first == std::vector<size_t>{ 0, 1, 2, 3 } );
 	}
 
-	// Numbers 0 and 2 are read by one atom, 2 and 3 have an atom that picks out bits.
+	// Numbers 0 and 2 are read by one atom; 2, 3 and 4 each have an atom that picks out bits.
 	TEST_CASE("the numbers of one junction that are read in parts are side by side") {
 		const std::vector<size_t> widths{ 4, 4, 4, 4, 4 };
 		const std::vector<bool> in_parts{ false, false, true, true, true };

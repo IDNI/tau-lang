@@ -703,8 +703,7 @@ TEST_CASE("pwr/history: a dropped step matters after an unknown carry is settled
 // Clause j, `(o2j = 1) || !O ((i2 != 0) && G (ij != 1))`, leaves the value
 // of its `O` at step 1 open: `G (ij != 1)` from step 2 on, which no step
 // before knows.
-// Each clause gains just the test of its own past. A product of choices
-// used to give 2^n disjuncts at the top even for independent clauses.
+// Each clause gains just the test of its own past. The disjuncts of independent clauses are not multiplied out at the top.
 TEST_CASE("pwr/history: an open value stays in its own clause") {
 	auto clause = [](size_t j) {
 		const std::string s = std::to_string(j);

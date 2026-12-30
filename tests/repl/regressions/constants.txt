@@ -34,7 +34,7 @@ same_quotation_has_the_type_declared_in_its_own_parent
 	> sat { type A = bv[1]. { ex x:A (x != 0 && x != 1) }:tau = 0 }:tau != 0 && { type A = bv[2]. { ex x:A (x != 0 && x != 1) }:tau != 0 }:tau != 0
 
 # The last step has no successor. The printed quotation carries its
-# declaration so its original read is meaningful in a fresh session.
+# declaration, so it means the same in a fresh session.
 finite_quotation_prints_the_declaration_needed_by_its_read
 	flags --ltl-semantics finite
 	right text type A = bv\[1\]\. [^\n]*o1\[t\+1\]:A
@@ -44,8 +44,7 @@ finite_quotation_prints_the_declaration_needed_by_its_read
 	> { always o1[t+1]:A = 0 }:tau = 0
 	> sat %1
 
-# A designates sbf when the definition is read. The two sets have the
-# same member condition even after another declaration takes its place.
+# A designates sbf when the definition is read. The two sets are the same even after another declaration of A takes its place.
 definition_keeps_the_type_of_its_value
 	right T
 	> type A = sbf
@@ -53,7 +52,7 @@ definition_keeps_the_type_of_its_value
 	> type A = bv[2]
 	> valid saved() = { G o1[t]:sbf = 0 }:tau
 
-# A history entry read in another mode retains the type of its original stream.
+# A history entry used again, even in another mode or after A is declared as another type, keeps the type of the stream it was written with.
 history_keeps_the_type_of_its_value
 	right T
 	> type A = sbf
@@ -71,7 +70,7 @@ history_in_a_quotation_keeps_its_original_stream_type
 	> sat { %1 }:tau != 0 && { G o1[t]:sbf = 0 }:tau != 0
 
 # The run copies its input. The output must be readable with the concrete
-# stream type, even in a session without A.
+# stream type: the printed text says :sbf, not :A, so it can be read in a session that does not declare A.
 stream_value_sees_the_alias_and_prints_its_type
 	needs ltlsynt
 	right ends
@@ -80,7 +79,7 @@ stream_value_sees_the_alias_and_prints_its_type
 	> run 1 step G (o1[t]:tau = i1[t]:tau)
 	> { G o2[t]:A = 0 }:tau
 
-# README reserves the nonempty suffix of o__zero_ for reads before step zero.
+# A stream name that starts with o__zero_ and is longer is reserved and refused.
 value_refuses_the_reserved_stream_of_a_read_before_zero
 	right refused
 	right text Stream name uses a reserved internal prefix \(name=o__zero_k\)
@@ -572,8 +571,7 @@ braces_around_a_term_before_a_definition
 	right no Multiple main formulas
 	> normalize { { always o1[t]:bv[1] = 0 }:tau. g(x:bv[1]) := x = 0. }:tau != 0
 
-# The directive cuts the text; the stream o1 of the definition is the o1 of the main formula and takes
-# its type sbf there. o1[0] cannot be 1 and 0, so no trace meets the constant: it is 0.
+# The stream o1 in the definition after the directive is the o1 of the main formula and has its type sbf there. o1[0] cannot be 1 and 0, so no trace meets the constant: it is 0.
 definition_after_a_directive_in_a_constant_gives_its_stream_a_type
 	right F
 	> sat { overflow off. p() := o1[0] = 1. p() && o1[0]:sbf = 0 }:tau != 0

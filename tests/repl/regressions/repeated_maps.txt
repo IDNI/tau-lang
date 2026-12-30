@@ -47,7 +47,7 @@ a_long_counter_of_what_a_stream_holds
 	> c[n](x:bv[16]) := c[n-1](x + {1})
 	> sat G c[60000](o1[t]:bv[16])
 
-# k drops o1[t], and nothing of the text is left without its step.
+# k ignores its argument, so o1[t] does not occur in the text any more.
 a_read_that_a_function_drops_beside_a_call_without_time
 	right T
 	> k(x:sbf):sbf := 0

@@ -246,7 +246,7 @@ sqrt_definition_shadows_only_its_own_arity
 	> sqrt(x:f16, y:f16) := x = y
 	> sat sqrt({3.0}:f16, {3.0}:f16) && sqrt({4.0}:f16) = {2.0}:f16
 
-# Printing must restore the unsigned count and the floating operation in one formula.
+# The printed formula keeps `x:int[4]<<y:bv[4]` and `sqrt(`.
 signed_shift_and_float_call_both_print_as_written
 	right ends
 	right text x:int\[4\]<<y:bv\[4\].*sqrt\(

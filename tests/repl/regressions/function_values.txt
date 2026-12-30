@@ -253,7 +253,7 @@ option_against_the_type_of_a_factor_before_a_parenthesis
 	right text contradicts x:bv\[16\][^\n]*or write x:bv\[8\]
 	> solve --bv[8] (x:bv[16] (y) = 0)
 
-# The 16-bit value conflicts with the 8-bit option as it does above.
+# The 16-bit type of x contradicts the option bv[8].
 option_against_the_type_of_a_name_before_a_parenthesis
 	right refused
 	right text contradicts x:bv\[16\][^\n]*or write x:bv\[8\]
@@ -360,13 +360,14 @@ typed_stream_applied_to_a_tuple_can_be_one
 	right T
 	> sat type P = {a:sbf, b:sbf}. ex x:P o1[0]:sbf(x) = 1
 
-# All four corners supply x. Neither y nor z occurs in the condition.
+# A word applied to arguments is the word itself, so y and z do not occur in the condition.
 typed_bitvector_at_two_arguments_is_the_word_itself
 	right ends
 	right text %1: [^\n]*x
 	right no %1: [^\n]*[yz]
 	> n x:bv[8](y, z) = 0
 
+# A name that has a definition cannot be given a type before its arguments.
 typed_name_with_a_definition_before_two_arguments
 	right refused
 	right text f has a definition
@@ -477,10 +478,9 @@ shared_bit_function_and_local_function_of_the_same_name
 	right T
 	> valid all f:sbf[1] ((ex f:bf<sbf>[1->1] f(0) = {x1}:sbf) && (always (f(0) = 0 || f(0) = 1)))
 
-# Functions of many arguments. No table of all their values can be written, and none is needed.
+# Functions of many arguments.
 
-# At a point off p use the constant one, and on p use the first projection.
-# Every value contains p' and the difference on opposite inputs is p.
+# Take f = p' | (p & x1): then f(x) ^ f(x') = p, and f is never 0 because it contains p'.
 universal_nonzero_beside_a_wide_difference
 	right T
 	> sat ex f:bf<sbf>[20->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20 (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20) ^ f(x1',x2',x3',x4',x5',x6',x7',x8',x9',x10',x11',x12',x13',x14',x15',x16',x17',x18',x19',x20') = {p}:sbf)) && (all y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17,y18,y19,y20 f(y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17,y18,y19,y20) != 0))
@@ -536,7 +536,7 @@ opening_small_calls_should_leave_the_large_tuple_intact
 	right T
 	> sat ex h:bf<sbf>[24->1] ex e1:bf<sbf>[1->1] ex e2:bf<sbf>[1->1] ex e3:bf<sbf>[1->1] ex e4:bf<sbf>[1->1] ex e5:bf<sbf>[1->1] ex e6:bf<sbf>[1->1] ex e7:bf<sbf>[1->1] ex e8:bf<sbf>[1->1] ex e9:bf<sbf>[1->1] ex e10:bf<sbf>[1->1] ex e11:bf<sbf>[1->1] ex e12:bf<sbf>[1->1] ex e13:bf<sbf>[1->1] ex e14:bf<sbf>[1->1] ex e15:bf<sbf>[1->1] ex e16:bf<sbf>[1->1] ex e17:bf<sbf>[1->1] ex e18:bf<sbf>[1->1] ex e19:bf<sbf>[1->1] ex e20:bf<sbf>[1->1] ex e21:bf<sbf>[1->1] ex e22:bf<sbf>[1->1] ex e23:bf<sbf>[1->1] ex e24:bf<sbf>[1->1] ((all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24 (h(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x13,x14,x15,x16,x17,x18,x19,x20,x21,x22,x23,x24) ^ h(e1(x1),e2(x2),e3(x3),e4(x4),e5(x5),e6(x6),e7(x7),e8(x8),e9(x9),e10(x10),e11(x11),e12(x12),e13(x13),e14(x14),e15(x15),e16(x16),e17(x17),e18(x18),e19(x19),e20(x20),e21(x21),e22(x22),e23(x23),e24(x24)) = x1)) && (h(1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1) != 0))
 
-# A difference of one forbids a point common to the two values.
+# f(x) ^ f(x') = 1 gives f(x) = x ^ f(0); then f(f(0)) = 0, against f(y) != 0 for all y.
 universal_nonzero_has_no_common_point
 	right F
 	> sat ex f:bf<sbf>[1->1] ((all x (f(x) ^ f(x') = 1)) && (all y f(y) != 0))
@@ -583,7 +583,7 @@ opposite_edges_can_disagree
 	right F
 	> sat ex f:bf<sbf>[1->1] all x (f(x) ^ f(x') = x)
 
-# At x=1 the two inner arguments agree. Freezing x at zero would separate them.
+# At x=1 the two inner arguments agree.
 private_slot_is_also_used_in_a_complement
 	right F
 	> sat ex f:sbf[2] all x (f(x,f(x,x')) != f(x,f(x,0)))
@@ -608,12 +608,12 @@ four_crisp_cells_survive_shortening
 	right T
 	> sat ex f:sbf[24] ex g:sbf[24] ((f & g != 0) && (f & g' != 0) && (f' & g != 0) && (f' & g' != 0))
 
-# The diagonal is fixed. A doubled walk alone would count this edge twice.
+# At x = y both calls are the same value, so their exclusive or is 0, not 1.
 a_difference_on_a_fixed_tuple
 	right F
 	> sat ex f:bf<sbf>[2->1] all x,y (f(x,y) ^ f(y,x) = 1)
 
-# A bit where p holds sees two opposite edges of different weights.
+# x = 0 gives f(p) = f(0); x = p gives f(p) ^ f(0) = p; so p would be 0.
 a_parameter_can_enable_an_inconsistent_cycle
 	right F
 	> sat ex f:bf<sbf>[1->1] all x (f(x) ^ f(x ^ {p}:sbf) = (x & {p}:sbf))
@@ -633,12 +633,12 @@ two_crisp_corners_cannot_make_three_parts
 	right F
 	> sat ex f:sbf[1] ex g:sbf[1] ((f & g != 0) && (f & g' != 0) && (f' != 0))
 
-# An atom can occupy either half of the split. Asking for both contradicts atomicity.
+# f is an atom, so it cannot have a part in both of the complementary halves {1} and {2}.
 a_table_atom_cannot_cross_a_base_mask
 	right F
 	> sat ex f:bf<bv[2]>[40->1] all g:bf<bv[2]>[40->1] ((f & {1}:bv[2] != 0) && (f & {2}:bv[2] != 0) && (g & f = 0 || g' & f = 0))
 
-# The only answer is parity of the second and last slots, with bit coefficients.
+# The function is the exclusive or of its second and last arguments.
 solve_crisp_permuted_definition
 	right ends
 	right text f\(x1,.*x18\) := .
@@ -673,14 +673,13 @@ solve_sbf_six_arguments
 	right text f := \{ (x1 x6'|x6' x1) \}
 	> solve f:sbf = f && (all a,b,c,d,e,h f(a,b,c,d,e,h) = a & h')
 
-# The first variable bound is the seventeenth argument.
+# f(a17, ..., a1) = a1 says that f returns its 17th argument: f := {x17}.
 solve_sbf_seventeen_arguments
 	right ends
 	right text f := \{ x17 \}
 	> solve f:sbf = f && (all a1,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a17 f(a17,a2,a3,a4,a5,a6,a7,a8,a9,a10,a11,a12,a13,a14,a15,a16,a1) = a1)
 
-# Substitution for x1 and x2 gives the value at (x,y). In particular,
-# taking x = {x1} and y = {x2} fixes the whole element.
+# Taking x = {x1} and y = {x2}, f(x,y) is f itself, so the value of f at its own arguments fixes the whole element.
 solve_sbf_meet_with_second_complemented
 	right ends
 	right text f := \{ (x1 x2'|x2' x1) \}

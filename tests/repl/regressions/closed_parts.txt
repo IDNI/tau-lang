@@ -210,9 +210,7 @@ a_witness_after_a_hard_part
 	> sat (ex a:bv[128], b:bv[128] (a * b = {170141183460469231731687303715884105727}:bv[128] && (a >> {64}:bv[128]) = 0 && (b >> {64}:bv[128]) = 0)) || (all x:bv[1] ex y:bv[1] y = x)
 
 # Five times in turn a value k comes from outside, and then one of three choices a has to be made. In each
-# of the states 0 to 3 one choice loses, which is state 4, and k tells the state in time. Only `s0 = w`
-# joins two variables, the others are compared with constants. The answers of this pair are those of a
-# small program that quantifies one variable after the other.
+# of the states 0 to 3 one choice loses, which is state 4, and k tells the state in time.
 a_choice_for_each_value_five_times
 	flags --memory-limit 2000
 	right T
@@ -230,8 +228,7 @@ a_choice_for_each_value_five_times_with_two_states_lost
 	> named(s:bv[8], k:bv[8]) := (s = { 0 } -> k = { 0 }) && (s = { 1 } -> k = { 1 }) && (s = { 2 } -> k = { 2 }) && (s = { 3 } -> k = { 3 })
 	> sat ex a0:bv[8] all k1:bv[8] ex a1:bv[8] all k2:bv[8] ex a2:bv[8] all k3:bv[8] ex a3:bv[8] all k4:bv[8] ex a4:bv[8] all k5:bv[8], w:bv[8], e0:bv[8], e1:bv[8], e2:bv[8], e3:bv[8], e4:bv[8] ex s0:bv[8], s1:bv[8], s2:bv[8], s3:bv[8], s4:bv[8], s5:bv[8] (s0 = w && turn(s0, a0, e0, s1) && turn(s1, a1, e1, s2) && turn(s2, a2, e2, s3) && turn(s3, a3, e3, s4) && turn(s4, a4, e4, s5) && (w = { 0 } && told(s0, a0, e0) && named(s1, k1) && told(s1, a1, e1) && named(s2, k2) && told(s2, a2, e2) && named(s3, k3) && told(s3, a3, e3) && named(s4, k4) && told(s4, a4, e4) && named(s5, k5) -> s1 != { 4 } && s2 != { 4 } && s3 != { 4 } && s4 != { 4 } && s5 != { 4 }))
 
-# The same choices as a specification over fixed steps: a program makes each before it reads the next k. The
-# answers are those of the pair above.
+# The same choices as a specification over fixed steps: a program makes each before it reads the next k. The answer is the one of the test above.
 a_program_chooses_four_times_over_fixed_steps
 	flags --memory-limit 2000
 	right T

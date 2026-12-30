@@ -488,8 +488,7 @@ TEST_CASE("a fixpoint call reads the body of the family it names") {
 	CHECK_FALSE(unbound.has_value());
 }
 
-// ADMISSION.md. These are simultaneous faults, not separate statements to
-// decide. On the all-zero trace only the missing comparison at 0 can change
+// README, Lookback initialization. Each specification has several faults at once; the first refused one is reported. On the all-zero trace only the missing comparison at 0 can change
 // the last clause. An absolute negative step, in contrast, is never played.
 TEST_CASE("a specification keeps its first refusal at each entry point") {
 	using a = api<node_t>;

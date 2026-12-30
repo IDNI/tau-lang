@@ -1414,7 +1414,7 @@ one_value_that_a_window_of_four_steps_meets
 	needs ltlsynt
 	> sat ex x:sbf (sometimes (always (((o1[t+2]:sbf != x) && (([t >= 2]) && (o1[t-2]:sbf = x))) || ((o2[t+1]:bv[1] = 0) && (o1[t+1]:sbf = x)))))
 
-# What the next step must not be, it must be one step later.
+# o1 cannot keep one value x for ever and also differ from x at the next step.
 one_value_kept_and_left_at_every_step
 	right F
 	needs ltlsynt
@@ -3455,7 +3455,6 @@ temporal_rows_join_folds_to_true
 	> sat ((G (o1[t]:sbf = 0)) && (F (o1[t]:sbf != 0))) || (F (o2[t]:sbf = 0 || o2[t]:sbf != 0))
 
 # A program writing zero to both streams can break both copying rules.
-# Ask for the union with its selector in one game.
 temporal_rows_program_set_selector
 	needs ltlsynt
 	flags --program-set-max-disjuncts 1
@@ -3469,7 +3468,7 @@ temporal_rows_finite_last_step
 	right T
 	> valid !((G (o1[t+1]:bv[1] = 0)) && ((F (o2[t]:bv[1] = 0)) || (F (o3[t]:bv[1] = 0))))
 
-# A clock that only chooses the steps at which a value is shown costs no search.
+# A clock that only chooses the steps at which a value is shown.
 value_shown_only_between_two_steps
 	right o1 0 0 0 0 0 0 0 0 0 0 0 0 21 22 23 24 25 26 0 0
 	input i1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21

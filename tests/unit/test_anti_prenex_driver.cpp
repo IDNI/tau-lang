@@ -276,7 +276,7 @@ TEST_CASE("parity counts solvable classes of the innermost run") {
 	// At a = b = c = 0 the two equations agree for every x.
 	CHECK(project("ex a,b,c:sbf all x:sbf ((x = a) <-> (x = (b ^ c))).")
 		== std::optional<bool>(true));
-	// At the zero corner it holds, but a = b and c = 1 refute it.
+	// At a = b = c = 0 it holds and at a = b, c = 1 it fails; the projection gives no answer for it.
 	CHECK_FALSE(project("all a,b,c:sbf ex x:sbf ((x = a) ^^ (x = b) ^^ "
 		"(c = 0)).").has_value());
 }

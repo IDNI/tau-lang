@@ -104,7 +104,7 @@ add_compile_same_test(compile_types-qlt_below_one_of_two_inputs
 add_compile_same_test(compile_types-qlt_below_an_earlier_output
 	"(always (o2[t]:qlt <= i1[t]:qlt && i1[t]:qlt <= o2[t]:qlt && o1[t]:qlt < o2[t]:qlt)) && (sometimes (o2[t]:qlt > {2}:qlt || o3[t]:qlt = {7}:qlt))."
 	INPUT "-5~1~-3" EXPECT "o2[0] := -5~o2[1] := 1~o2[2] := -3")
-# Each output can have any value beside one of the other that is not 0. Both cannot be 0.
+# Both cannot be 0 unless i1 is above 3.
 add_compile_same_test(compile_types-qlt_not_both_zero
 	"(always (o1[t]:qlt != 0 || o2[t]:qlt != 0 || i1[t]:qlt > {3}:qlt)) && (sometimes (o1[t]:qlt > {2}:qlt || o2[t]:qlt > {2}:qlt || o3[t]:qlt = {7}:qlt))."
 	INPUT "-5~1~4")

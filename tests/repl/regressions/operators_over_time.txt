@@ -155,7 +155,7 @@ two_sentences_on_all_elements_inside_always
 	right T
 	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> always ((all x:sbf g(x) & h(x)' = 0) && (all x:sbf h(x) & g(x)' = 0) && h(o1[t]:sbf) = 0)
 
-# y is one bit, so it is 0 or 1. The part that says so is F where the sentence is.
+# y is one bit, so it is 0 or 1. y = 1 and y = 0 cannot both hold, so both disjuncts are F.
 sentence_on_all_elements_beside_the_type_of_a_variable
 	right F
 	> sat ex h:hemi<sbf,sbf> ex y (((all x:sbf x & h(x)' = 0) && y = {1}:bv[1] && y = 0) || (y != 0 && y' != 0))
@@ -271,7 +271,7 @@ rigid_hemi_local_extension_keeps_outer_argument
 	right T
 	> sat ex x:sbf (x = 0 && ex h:hemi<sbf,sbf> (h(x) = 0 && always (all x:sbf (x = 0 || h(x | i1[t]:sbf) = 1))))
 
-# A table with bitvector entries has one column for each row and bit.
+# A function from bv[2] to bv[2] has four values of two bits, eight coordinates in all; their images under h together cover 1.
 # The images of all those columns together must cover 1.
 rigid_hom_from_a_bitvector_table_keeps_one
 	right F
@@ -406,7 +406,7 @@ trace_operator_outer_equivalence_tests_both_bounds
 	right F
 	> valid (ex h:xhemi<sbf,sbf> G (h(i1[t]:sbf) = i1[t]')) <-> T
 
-# No one-sided approximation may be stored as an equivalent formula.
+# normalize may not print a formula that is only an upper or lower bound of the question; it refuses.
 trace_operator_normal_form_still_needs_equivalence
 	right refused
 	right text use fixed arguments
@@ -765,8 +765,7 @@ shared_universal_inclusions_constrain_the_whole_trace
 	right F
 	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> ((all x:sbf (x <= g(x) && g(x) <= h(x))) && always h(i1[t]:sbf) = 0)
 
-# The unary definition reads the same fixed image throughout. The binary
-# overload cannot change which value it sees. The two demands conflict.
+# The unary definition reads the same fixed image throughout. p(h(a)) selects the unary definition, G (h(a) = 0); F (h(a) != 0) contradicts it since h(a) is one fixed value. The two demands conflict.
 one_image_in_the_selected_temporal_overload
 	right F
 	> p(x:sbf,y:sbf) := x = y

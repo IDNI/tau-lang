@@ -585,7 +585,7 @@ flag_since_holds_when_its_right_side_always_does
 	> sat always ((o2[t]:bv[1] = 1) S (o3[t]:bv[1] = 1)) && (always o3[t]:bv[1] = 1)
 
 # An implication whose two sides are the same formula holds at every step, so the
-# formula is realizable by any program. Spot's program must not crash on it.
+# formula is realizable by any program.
 spot_equal_sides_implication_is_realizable
 	right T
 	needs ltlsynt
@@ -1329,8 +1329,7 @@ guarded_previous_and_next_disagree_on_the_first_pair
 
 # The input can be 0 at step 0, and then o3[1] has to be 1. The two equivalences
 # carry that to o2[1] and to o1[1]. The goal asks for o1 to be 0 at step 1, so no
-# program meets everything. Each comparison of step 1 is latched by a rule only
-# through the one beside it, a chain of three conjuncts.
+# program meets everything. o1[1], o2[1] and o3[1] are tied in a chain by the two equivalences.
 fixed_step_shared_through_two_other_conjuncts
 	needs ltlsynt
 	flags --ltl-fixpoint-route off --ltl-propositions atoms

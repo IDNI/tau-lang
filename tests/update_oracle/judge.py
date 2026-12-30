@@ -293,8 +293,7 @@ class Update(Judge):
 
         initial = (0, (), None, self.blank, self.blank)
         nodes, _, edges = explore_limited(initial, moves, LIMIT)
-        # G can only fall, F only rise, and initial freezes at zero. Thus
-        # every cycle already gives the final truth for its infinite loop.
+        # Every cycle gives the final truth of its infinite loop.
         return has_accepting_cycle(range(len(nodes)), dict(enumerate(edges)),
                                    lambda i: nodes[i][3][0] != nodes[i][4][0])
 
@@ -352,8 +351,7 @@ class Update(Judge):
         if 0 not in won:
             return IMPOSSIBLE, []
         forced, reachable = [], {0}
-        # A finite prefix of winning moves extends by switching to a
-        # winning strategy at its end. Only here may we use the file.
+        # A finite prefix of winning moves extends to a winning play. Only here may the supplied input prefix be used.
         for t in range(steps):
             given = inputs[t] if t < len(inputs) else {}
             plays = [(out, w) for v in reachable

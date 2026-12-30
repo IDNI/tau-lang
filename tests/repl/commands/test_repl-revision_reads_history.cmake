@@ -218,8 +218,7 @@ revision_reads_history(stream_new_to_run_guarded
 	"o2\\[2\\] := 0\n.*o2\\[3\\] := 1"
 	"no update was performed")
 
-# Read two steps back, i9 has no value at the update's own steps 0 and 1, so the
-# message names the guard `[t >= 2]`, which stands inside the past operator. With it,
+# Read two steps back, the first two steps of the update reach steps that do not exist; the message ('depends on i9 at step -2') names the guard `[t >= 2]`, which stands inside the past operator., which stands inside the past operator. With it,
 # written `[t > 1]`, o2 follows i9[2] = 1 from step 4 on.
 revision_reads_history(stream_new_to_run_two_steps_back
 	"${_u} && ${_o1}" 5

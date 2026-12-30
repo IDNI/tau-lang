@@ -344,7 +344,7 @@ hint_long_comment_counts_as_a_run_of_blanks
 	> sat x == 0 # a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment a comment ends here
 
 # The same parameter can accept the step and reject a value in the same text.
-# Checking the first call must leave the second question about n open.
+# off(t) gives n the step and is fine; off(0) gives n a value and is refused; the message names off(0).
 step_and_value_given_to_the_same_parameter
 	right refused
 	right text is the time, and takes no value.*value=off\(0
@@ -387,22 +387,21 @@ time_parameter_in_the_question_before_one_in_a_body
 	> late(n) := [n >= 3]
 	> n late(1) && p(0)
 
-# The operator takes a formula at the closing parenthesis. The opening
-# bracket of the earlier, complete comparison does not account for the stop.
+# The operator takes a formula at the closing parenthesis, and the error is reported there,
+# not at the opening bracket of the earlier, complete comparison.
 missing_formula_after_equivalence_beside_a_step
 	right refused
 	right text a formula is expected after '<->' at 1:20
 	> sat G ([t = 0] <-> )
 
-# Spaces beside the brackets are outside the constraint. Preserve the
-# spelling of the comparison itself, including both internal gaps.
+# Spaces beside the brackets are outside the constraint. The message quotes the comparison as typed, with both inner blanks.
 step_comparison_keeps_its_inside_blanks
 	right refused
 	right text no blank stands beside the brackets.*\[t  >=  3\]
 	> sat G ([t  >=  3 ] -> o1[t]:sbf = 0)
 
 # The comparison of two terms admits !<. In a step constraint the
-# corresponding relation is >=. Advice must never offer an illegal step.
+# corresponding relation is >=. The hint offers [t >= 3], which is a step relation, never [t !< 3].
 negated_less_in_a_step_hint_needs_a_step_relation
 	right refused
 	right text \[t >= 3\]
@@ -415,7 +414,7 @@ negated_less_is_no_step_relation
 	right text a comparison of the step has no .!<.: write .\[t >= 3\]
 	> sat G ([t !< 3] -> o1[t]:sbf = 0)
 
-# The parser takes the ! for the start of !=. The relation that is meant
+# The relation that is meant
 # is still written with one of the six signs of a step.
 negated_greater_is_no_step_relation
 	right refused
@@ -454,7 +453,7 @@ step_beside_an_equation_beyond_the_limit_of_the_hint
 	> sat G [t         = 0] o1[t]:sbf = 0
 
 # The file repeats both defaults after the first statement. All three
-# assignments hold together. Spaces separate file lines, tabs separate words.
+# assignments hold together.
 three_statements_share_the_implicit_modes
 	flags modes -q
 	input modes always	o1[t]:bv[8]={5}:bv[8]. overflow	on. rounding	even. always	o2[t]:bv[8]={2}:bv[8]. always	o3[t]:bv[8]={7}:bv[8].
@@ -462,7 +461,7 @@ three_statements_share_the_implicit_modes
 	right o2 2
 	right o3 7
 
-# a & b and a & b' & c have no point in common and together make a & (b | c),
+# a & b and a & b' & c are disjoint and together make a & (b | c),
 # so the exclusive or of the three is 0. Without its last operand the chain
 # would leave a & b' & c, without its first a & (b | c): neither is 0.
 the_last_operand_of_a_nested_sbf_chain_keeps_its_place
@@ -476,7 +475,7 @@ a_nested_sbf_chain_that_is_not_zero
 
 # (it rains) or (nothing) is it rains, and (everything) and (it rains) is it
 # rains too, so the literal is it rains and not it rains: bottom by its
-# structure alone, with no question to the outside judge.
+# structure alone, with no question to the oracle.
 both_sides_of_a_nested_nlang_contradiction_fold_before_the_oracle
 	right text %1: 0:nlang
 	> n {((it rains) or (nothing)) and (not ((everything) and (it rains)))}:nlang

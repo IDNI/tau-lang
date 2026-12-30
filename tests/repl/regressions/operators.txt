@@ -754,7 +754,6 @@ xor_map_meet_over_a_table_is_zero
 	> valid all h:xhemi<sbf,sbf> (fall f:bf<sbf>[2->1] h(f(1,0))) = 0
 
 # Parity takes 00,01,10,11 to 0,1,1,0. Its join is 1 and h(11) is 0.
-# The monotone endpoint rule must not decide this case.
 xor_map_join_is_not_a_monotone_endpoint
 	right refused
 	right text For a test on every value write a formula
@@ -772,9 +771,7 @@ one_guarded_read_can_choose_a_hemi_on_the_trace
 	right T
 	> realizable ex h:hemi<sbf,bv[1]> G (([t > 1] && [t < 3]) -> (i1[t]:sbf != 0 -> h(i1[t]) = 1))
 
-# If the nonzero part k kept so far meets the input, output a proper
-# nonzero part of their intersection and keep that part. Otherwise
-# output zero and keep k. One ultrafilter extends all these choices.
+# o1 can always be a proper nonzero part of i1 (or 0 where i1 is 0), and one h can send o1 and i1 to the same bit at every step.
 strictly_smaller_output_preserves_the_input_image
 	right T
 	> sat ex h:hom<sbf,bv[1]> always (o1[t]:sbf < i1[t]:sbf && h(o1[t]) = h(i1[t]:sbf) || i1[t]:sbf = 0)

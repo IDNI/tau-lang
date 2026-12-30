@@ -9,8 +9,7 @@ twelve_open_past_values_need_no_product
 	> F
 	> F
 
-# The recorded zeros settle every once at the update. Writing zeros on
-# meets every implication.
+# The recorded zeros settle every once at the update. Writing zeros for every output keeps every implication true.
 twelve_once_rules_in_a_ring_keep_the_recorded_zeros
 	right o1 0 0 0
 	right o2 0 0 0
@@ -131,7 +130,7 @@ constant_witness_cannot_change_for_the_goal
 	right F
 	> sat (ex x:sbf G (x = 0 && F (o2[t]:sbf = x))) && G (o2[t]:sbf = 1)
 
-# On the game route too, o1 can be 1 from step 1 on. Step 0 does
+# With `ltl-fixpoint-route off` too, o1 can be 1 from step 1 on. Step 0 does
 # not constrain x. Without the guard x would have to be both 0 and 1.
 clock_forces_a_value_first_at_one_on_the_game_route
 	flags --ltl-fixpoint-route off

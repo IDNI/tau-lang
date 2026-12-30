@@ -457,9 +457,7 @@ elimination_of_a_typed_function_equal_to_a_constant_at_0
 	right text %[0-9]+: T\n
 	> qelim ex h:bf<sbf>[1->1] h(0) = <:c>:sbf
 
-# One function at two tuples. x1 & y1 <= f(x, y) <= f(x rotated, y rotated) for all x
-# and y gives f = 1 where only x2 is 0, and from there, by the rotated call, where only
-# x1 is 0. There p & f(x, y) <= x1 says p = 0, and for p = 0 the function 1 will do.
+# One function at two tuples. x1 & y1 <= f(x, y) <= f(x rotated, y rotated) for all x and y: if some f exists, p & f(x, y) <= x1 forces p = 0, and for p = 0 the function 1 will do.
 rotated_call_of_16_places
 	right T
 	> valid all p:sbf ((ex f:bf<sbf>[16->1] all x1,x2,x3,x4,x5,x6,x7,x8,y1,y2,y3,y4,y5,y6,y7,y8:sbf ((x1 & y1 & f(x1,x2,x3,x4,x5,x6,x7,x8,y1,y2,y3,y4,y5,y6,y7,y8)') | (f(x1,x2,x3,x4,x5,x6,x7,x8,y1,y2,y3,y4,y5,y6,y7,y8) & f(x2,x3,x4,x5,x6,x7,x8,x1,y2,y3,y4,y5,y6,y7,y8,y1)') | (p & f(x1,x2,x3,x4,x5,x6,x7,x8,y1,y2,y3,y4,y5,y6,y7,y8) & x1')) = 0) <-> p = 0)
@@ -482,8 +480,7 @@ rotated_call_of_24_places_over_bitvectors
 	right T
 	> valid all p:bv[2] ((ex f:bf<bv[2]>[24->1] all x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12:bv[2] ((x1 & y1 & f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12)') | (f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12) & f(x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,x1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y1)') | (p & f(x1,x2,x3,x4,x5,x6,x7,x8,x9,x10,x11,x12,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12) & x1')) = 0) <-> p = 0)
 
-# f(x, x) = 1 at x = 0 is f(0, 0) = 1, and f(x, y) <= x | y says f(0, 0) = 0. The
-# tuples (1, 1), (0, 1) and (1, 0) alone would not tell.
+# f(x, x) = 1 at x = 0 is f(0, 0) = 1, and f(x, y) <= x | y says f(0, 0) = 0.
 call_that_repeats_a_name_beside_one_that_does_not
 	right F
 	> sat ex f:bf<sbf>[2->1] all x,y:sbf (f(x,x)' | (f(x,y) & (x | y)')) = 0
@@ -493,9 +490,7 @@ call_with_a_complemented_name_beside_one_without
 	right F
 	> sat ex f:bf<sbf>[2->1] all x,y:sbf ((x & f(x,y)') | (f(x,y) & f(x,y'))) = 0
 
-# Every x and y is a function of x1, so x1 = t(t(x1)) is left for one function t of
-# one argument. It has a solution iff t(t(0)) <= t(t(1)), and that holds for t = 0,
-# 1, x and x', hence for every t in every Boolean algebra.
+# Every x and y is a function of x1, so x1 = t(t(x1)) is left for one function t of one argument; it has a solution for every Boolean function t.
 values_twice_around_8_functions
 	right T
 	> valid all f2:bf<sbf>[1->1] all f3:bf<sbf>[2->1] all f4:bf<sbf>[3->1] all f5:bf<sbf>[4->1] all f6:bf<sbf>[5->1] all f7:bf<sbf>[6->1] all f8:bf<sbf>[7->1] ex x1,x2,x3,x4,x5,x6,x7,x8,y1,y2,y3,y4,y5,y6,y7,y8:sbf (x2 = f2(x1) && x3 = f3(x1,x2) && x4 = f4(x1,x2,x3) && x5 = f5(x1,x2,x3,x4) && x6 = f6(x1,x2,x3,x4,x5) && x7 = f7(x1,x2,x3,x4,x5,x6) && x8 = f8(x1,x2,x3,x4,x5,x6,x7) && y1 = x8 && y2 = f2(y1) && y3 = f3(y1,y2) && y4 = f4(y1,y2,y3) && y5 = f5(y1,y2,y3,y4) && y6 = f6(y1,y2,y3,y4,y5) && y7 = f7(y1,y2,y3,y4,y5,y6) && y8 = f8(y1,y2,y3,y4,y5,y6,y7) && x1 = y8)
@@ -533,8 +528,7 @@ value_around_a_cycle_with_another_equation
 	right F
 	> valid all f:bf<sbf>[1->1] ex x,y:sbf (y = f(x) && x = f(y) && x & y = 0)
 
-# x and y each stand in their own definition, so no single name is on both cycles.
-# f(x, y) = x' leaves no x.
+# f(x, y) = x' leaves no x with x = f(x, y), whatever g is, so valid is F.
 two_values_each_around_its_own_cycle
 	right F
 	> valid all f:bf<sbf>[2->1] all g:bf<sbf>[2->1] ex x,y:sbf (x = f(x,y) && y = g(x,y))

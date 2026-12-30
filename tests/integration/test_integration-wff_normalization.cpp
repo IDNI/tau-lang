@@ -555,11 +555,7 @@ TEST_SUITE("Normalizer complemented constants") {
 // A foreign-typed sibling conjunct inside a bv quantifier's scope makes the
 // whole scope fail is_bv_solvable_formula, which used to divert it away from
 // the solver and into blasting plus generic Boole decomposition -- hundreds of
-// bv-typed atoms whose BDD leaves are backed by solver terms. Every case below
-// ran for minutes (or never finished) before such conjuncts were lifted out;
-// they now complete in milliseconds. They are
-// therefore hang regressions first and value checks second: a regression shows
-// up as the suite timing out, not as a wrong answer.
+// bv-typed atoms whose BDD leaves are backed by solver terms. Each case must finish within the test timeout; the values are checked second.
 TEST_SUITE("Normalizer bv mixed-type") {
 
 	// Every arithmetic operator, since each blasts to its own per-bit

@@ -3,9 +3,8 @@
 python3 tests/second_order_oracle/turned.py --seed 1229 --count 10
 
 For unsigned rotations with right hand side x1, restrict to the n
-one-hot tuples. A solution on those tuples extends by linearity. For
+one-hot tuples. For
 random examples use every corner, with one column for each f(corner).
-The two cells a=0,1 may choose their columns independently.
 """
 
 import argparse

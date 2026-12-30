@@ -12,8 +12,7 @@ a_written_value_is_empty_after_the_move
 	right o1 1
 	> run 1 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && ((u[t] = 0) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)
 
-# Both updates hold after every step with o2 = 0, though only the second holds after
-# every step.
+# o2 is 0 at every step, so both sets are all programs and equal; o1 = 1.
 two_written_values_are_equal_after_the_move
 	right o1 1
 	> run 1 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 0 }:tau && ((u[t] = { o2[-1]:bv[1] = 0 || o2[-1]:bv[1] = 1 }:tau) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)

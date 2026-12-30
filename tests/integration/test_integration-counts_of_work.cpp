@@ -190,8 +190,7 @@ question refused_text(const std::string& what, const std::string& text) {
 std::vector<question> questions() {
 	std::vector<question> qs;
 
-	// several inequations beside one equation: the case count and the
-	// subsumption of the negatives read them
+	// several inequations beside one equation: the count of cases and the removal of subsumed negatives depend on them
 	for (unsigned last : { 14u, 15u }) {
 		std::vector<std::string> parts;
 		for (unsigned i = 1; i <= last; ++i)

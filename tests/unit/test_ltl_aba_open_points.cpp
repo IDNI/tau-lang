@@ -1468,8 +1468,7 @@ TEST_SUITE("LTL(ABA) open points: execution") {
 	// stream): o1, named without a type, is the run's bv[8] stream, as in
 	// a step input or a constant of type tau. The revision is no type
 	// error, it is accepted as `o1[3]:bv[8] = 1` is, and the run goes on.
-	// Before, the revision was typed by itself, its o1 was tau, and it was
-	// refused with `o1:tau in the update, o1:bv[8] in the run`.
+	//
 	TEST_CASE("an update naming a running stream without a type takes the "
 		"run's type" * doctest::skip(!ltlsynt_available()))
 	{

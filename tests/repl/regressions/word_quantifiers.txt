@@ -34,7 +34,7 @@ qelim_wide_square_needs_only_three_bits_from_its_lowest_one
 	> valid (%) <-> ((<:y>:bv[64] & (0:bv[64] - <:y>) & {#xaaaaaaaaaaaaaaaa}:bv[64]) = 0 && (<:y> & (((<:y> & (0 - <:y>)) << {1}:bv[64]) | ((<:y> & (0 - <:y>)) << {2}:bv[64]))) = 0)
 
 # The last word squares to one. The last multiple of 65536 squares to
-# zero, the only smaller result.
+# zero, the other result below it.
 qelim_wide_square_beside_a_strict_lower_bound
 	right T
 	right no kept a quantifier|%1: [^\n]*(ex |all )
@@ -59,8 +59,7 @@ qelim_wide_right_shift_beside_a_bit_condition
 	> s %1 [a:bv[32] / <:a>:bv[32], b:bv[32] / <:b>:bv[32]]
 	> valid (%) <-> (<:b>:bv[32] <= (1:bv[32] >> <:a>:bv[32]) && (<:a> != 0 || (<:b> & {1}:bv[32]) = 0))
 
-# The final two words are 2 and 0 modulo 3. Reaching zero takes the
-# next cycle of remainders.
+# The final two words are 2 and 0 modulo 3.
 qelim_wide_remainder_in_a_final_interval
 	right T
 	right no kept a quantifier|%1: [^\n]*(ex |all )
@@ -86,7 +85,7 @@ qelim_wide_product_beside_a_bit_condition
 	> valid (%) <-> (<:b>:bv[32] & {3}:bv[32]) = 0
 
 # A negative dividend divided by zero gives 1 and a nonnegative one
-# gives -1. Both halves of the signed carrier are nonempty.
+# gives -1. Dividends from 0 up give -1 and negative ones give 1, so both values occur.
 qelim_wide_signed_quotient_has_both_signs_at_zero
 	right T
 	right no kept a quantifier|%1: [^\n]*(ex |all )

@@ -307,8 +307,8 @@ join_over_a_variable_of_a_function_type
 	right T
 	> sat ex y:sbf y = (fex f:bf<sbf>[1->1] f(0))
 
-# At a point of sbf the values of f at two arguments are any two bits where the
-# arguments differ, and one bit where they are the same.
+# At each point f(x) and f(y) are 0 or 1 and can differ only where x and y differ, so the
+# join is x ^ y (its complement for the meet); with tuples it is the join of the differences.
 join_over_functions_of_two_values
 	right T
 	> valid all x1,y1:sbf (fex f:bf<sbf>[1->1] (f(x1) & f(y1)')) = ((x1 ^ y1))
@@ -375,7 +375,7 @@ join_over_functions_of_a_definition_as_a_normal_form
 	> j(x:sbf) := fex f:bf<sbf>[1->1] (f(x) & f(0)')
 	> n j(a:sbf)
 
-# With h(y) = y the value is z(0), and z & h(1)(0) | z' & h(0)(0) is z.
+# With h(y) = y the value is z(0); it is not a Boolean variable z.
 applied_element_below_a_function_is_no_boolean_variable
 	right ends
 	right no %[0-9]+: [^\n]*z(:sbf)? ?&
@@ -395,7 +395,7 @@ join_over_an_element_that_a_definition_applies_as_a_normal_form
 	> g(a:sbf) := a(0)
 	> n fex x:sbf (g(x) & x')
 
-# What is applied is x', which has the values of x at each point.
+# g(x') is x'(0), the complement of x(0); with x = {x1} the join is x1.
 join_over_an_element_in_an_applied_term_as_a_normal_form
 	right text %[0-9]+: \{ ?x1 ?\}
 	right no fex
@@ -414,7 +414,7 @@ join_over_an_element_in_a_term_applied_at_two_points_as_a_normal_form
 	> k(a:sbf) := a(1)
 	> n fex x:sbf (g(x') ^ k(x'))
 
-# x applied at its own letter is x.
+# With x = {x1} the value x(1) is 1 and x(0)' is 1, so the join is 1.
 join_over_an_element_applied_twice_as_a_normal_form
 	right text %[0-9]+: 1(:sbf)?\n
 	> g(a:sbf) := a(0)
@@ -431,14 +431,14 @@ join_over_functions_whose_value_a_definition_applies
 	> g(a:sbf) := a(0)
 	> valid all x:sbf (fex f:bf<sbf>[1->1] g(f(x))) = 1
 
-# A coefficient is an element, with a value of its own at each of the two points.
+# f(x) can be {x1}, whose values at 0 and 1 differ, so the join is 1.
 join_over_functions_whose_value_is_read_at_two_points
 	right T
 	> g(a:sbf) := a(0)
 	> k(a:sbf) := a(1)
 	> valid all x:sbf (fex f:bf<sbf>[1->1] (g(f(x)) ^ k(f(x)))) = 1
 
-# With the coefficients 0 and 1 the values at the points differ only where x does.
+# With bit values f(x(0)) and f(x(1)) differ only where x(0) and x(1) do, so the join is x(0) ^ x(1).
 join_over_functions_with_coefficients_0_and_1_read_at_two_points
 	right T
 	> g(a:sbf) := a(0)
@@ -860,7 +860,7 @@ operator_between_two_algebras_below_always_in_a_predicate
 	> p(x:sbf) := G (x = 0)
 	> valid always (p(hemi({#b1}:bv[1] -> 1:sbf)(o1[t]:bv[1])) <-> (o1[t] = 0))
 
-# x = x is false at the last step, where o1[t+1] is not there. The fixed point must not fold it.
+# At the last step o1[t+1] is missing, and a plain read of a missing step makes x = x false, so the answer is F.
 recurrence_of_an_operator_value_at_another_step
 	right F
 	> set ltl-semantics finite
@@ -868,6 +868,7 @@ recurrence_of_an_operator_value_at_another_step
 	> r[n](x:sbf) := r[n-1](x)
 	> sat always r(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf))
 
+# The same with a quantified operator.
 recurrence_of_a_quantified_operator_value_at_another_step
 	right F
 	> set ltl-semantics finite
@@ -1565,7 +1566,7 @@ every_function_for_all_steps_given_to_a_definition
 	> at(f:bf<bv[1]>[1->1], x:bv[1], y:bv[1]) := f(x) = y
 	> sat (all f:bf<bv[1]>[1->1] sometimes ([t > 0] && !at(f, o1[t-1]:bv[1], o1[t]:bv[1]))) && always ([t > 0] -> o1[t]:bv[1] != o1[t-1]:bv[1])
 
-# Nothing says what `at` is, so the quantifier could not leave. The error names the call.
+# `at` has no definition, so the formula is refused and the message names `at(...)`.
 function_for_all_steps_given_to_a_call_without_a_definition
 	right refused
 	right text no definition applies to it.*at\(
@@ -1661,7 +1662,7 @@ step_rule_takes_a_number_of_arguments_that_the_start_applies
 	> h[0](f:bf<sbf>) := f(0) = 1. h[n](f) := h[n-1](f)
 	> sat ex g:bf<sbf>[1->1] h[2](g)
 
-# The second start asks the first one, and the step the second.
+# The second start and the step take their function from the first.
 step_rule_and_second_start_take_their_function_from_the_first
 	right text %[0-9]+: T.*%[0-9]+: F
 	> h[0](f:bf<sbf>[1->1]) := f(0) = 1. h[1](f) := h[0](f) && f(1) = 1. h[n](f) := h[n-1](f)
@@ -2177,14 +2178,14 @@ solve_drops_an_unused_first_argument_from_the_value
 	right no no solution|y@|:= [^\n]*x1
 	> solve f:bf<sbf>[2->1](0,0) = 0 && f(1,0) = 0 && f(0,1) = 1 && f(1,1) = 1
 
-# Both bits are polymorphic. The meet must be zero in tau, and solve needs that algebra.
+# The result f(0) & f(1) = 0 names the algebra tau once, not on both values.
 eliminating_the_last_typed_argument_leaves_no_algebra_for_solve
 	right ends
 	right text %1: [^\n]*:tau
 	right no %1: [^\n]*:tau[^\n]*:tau|%1: [^\n]*:bf<tau>
 	> qelim ex x:tau f:bf<tau>[1->1](x) = 0
 
-# One algebra suffices for both values of a function, even in different atoms.
+# The algebra is named once, for both f(0) and f(1).
 the_two_values_of_a_free_function_say_the_algebra_once
 	right ends
 	right text %1: [^\n]*:tau
@@ -2198,8 +2199,7 @@ stream_already_types_the_free_function
 	right no %1: [^\n]*:tau[^\n]*:tau|%1: [^\n]*:bf<tau>
 	> n f:bf<tau>[1->1](0) = o1[0]:tau
 
-# At x = 1 both tuples are (a,b), so equality holds for every g even when its free call skips
-# expansion.
+# At x = 1 both tuples are (a,b), so equality holds for every g.
 two_free_arguments_beside_one_bound_element
 	right T
 	> qelim ex x:sbf (g:bf<sbf>[2->1](x & a, x & b) = g:bf<sbf>[2->1](a,b))
@@ -2277,8 +2277,7 @@ so_parenthesized_application_gives_arity
 	right T
 	> sat ex f:bf<sbf> (f)(0) = 1
 
-# Repeated unary composition still has just the two rows of f.
-# Choosing the zero function makes every iterate zero.
+# f = 0 gives 0 however many times it is applied.
 so_nested_composition_shape
 	right T
 	> sat ex f:bf<sbf>[1->1] f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f(f)))))))))))))))))))))))))))))))) = 0
@@ -2310,7 +2309,7 @@ so_fixed_argument_selects_only_the_called_index
 	> sat <:r>:hom<sbf,sbf>(f[0](1:sbf)) = 0
 
 # The inner h is an sbf element applied by letter substitution. The join
-# contains the constant 1, and no operator depends on the bound element.
+# contains the constant 1.
 so_term_binder_shadows_the_operator_before_its_call
 	right T
 	> sat ex h:hom<sbf,sbf> (fex h:sbf h(0)) = 1:sbf
@@ -2321,17 +2320,17 @@ so_step_gets_function_from_start
 	> h[0](f:bf<sbf>[1->1]) := f(0) = 1. h[n](f) := h[n-1](f)
 	> sat ex g:bf<sbf>[1->1] (h[2](g) && g(0) = 0)
 
-# The start takes bits and the constant-one table meets its condition.
+# The start takes bits and the constant function 1 meets its condition.
 so_step_gets_bits_from_start
 	right T
 	> h[0](f:sbf[1]) := f(0) = 1. h[n](f) := h[n-1](f)
 	> sat ex g h[2](g)
-# Inclusion at every x includes x = 1. Its lower image cannot exceed zero here.
+# At x = 1 the inclusion says h1(1) <= h2(1), but h1(1) = 1 and h2(1) = 0.
 inclusion_axiom_between_operators_is_accepted
 	right F
 	> sat ex h1:hemi<sbf,sbf> ex h2:hemi<sbf,sbf> all x:sbf (h1(x) <= h2(x)) && h1(1) = 1 && h2(1) = 0
 
-# The bound at one contradicts the last observation.
+# The bound at 1 contradicts h(1) != 0.
 unate_operator_bounded_above_by_zero_is_zero
 	right F
 	> sat ex h:hemi<sbf,sbf> all x:sbf (h(x) <= 0 && h(1) != 0)
@@ -2341,12 +2340,12 @@ unate_operator_bounded_below_by_one_is_one
 	right F
 	> sat ex h:hemi<sbf,sbf> all x:sbf (1 <= h(x) && h(0) = 0)
 
-# Inclusion holds at p too, even with both observations in the universal scope.
+# Inclusion holds at p too, so g(p) != 0 and h(p) = 0 cannot both hold.
 hemi_inclusion_at_a_generator
 	right F
 	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> all x:sbf (g(x)<=h(x) && g({p}:sbf)!=0 && h({p}:sbf)=0)
 
-# Both maps may be the identity. The observations precede the inclusion.
+# Both maps may be the identity; the order of the conjuncts does not matter.
 hemi_inclusion_with_observations_first
 	right T
 	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> all x:sbf (h(1)=1 && g(1)=1 && g(x)<=h(x))
@@ -2356,7 +2355,7 @@ hemi_upper_bound_is_attained
 	right T
 	> sat ex h:hemi<sbf,sbf> all x:sbf (h(x)<={p}:sbf && h(1)={p}:sbf)
 
-# No nonzero generator lies below h(0).
+# At x = 0 the bound gives p <= h(0) = 0, so p would be 0; but p is not 0.
 hemi_lower_bound_at_a_generator
 	right F
 	> sat ex h:hemi<sbf,sbf> all x:sbf ({p}:sbf<=h(x) && h(0)=0)
@@ -2376,7 +2375,7 @@ hemi_failed_inclusion_with_two_upper_bounds
 	right T
 	> sat ex g:hemi<sbf,sbf> ex h:hemi<sbf,sbf> (!(all x:sbf (g(x) & h(x)' = 0)) && (all x:sbf (g(x) & <:a>' = 0)) && (all x:sbf (h(x) & <:c>' = 0)))
 
-# A witness for a violation below p exists exactly when h(1) exceeds p.
+# h(x) <= h(1) = p for every x, so h(x) & p' is 0.
 hemi_existential_violation_needs_the_top
 	right F
 	> sat ex h:hemi<sbf,sbf> ((ex x:sbf h(x) & {p'}:sbf != 0) && h(1)={p}:sbf)
@@ -2392,27 +2391,27 @@ so_xor_pivots_keep_the_last_dependency
 	right F
 	> sat ex h:xhemi<bv[8],bv[1]> (h({1}) = 1 && h({2}) = 1 && h({4}) = 1 && h({8}) = 1 && h({16}) = 1 && h({32}) = 1 && h({64}) = 1 && h({128}) = 1 && h({255}) = 1)
 
-# A table read first on its diagonal and then in full still has one value at 00.
+# f(x,y) = x at x = y = 0 gives f(0,0) = 0, which f(0,0) != 0 denies.
 so_diagonal_and_full_table_share_zero
 	right F
 	> sat ex f:bf<bv[2]>[2->1] ((all x,y:bv[2] f(x,y) = x) && f(0,0) != 0)
 
-# The join of the four independent corner bits may have odd parity.
+# The sum f(0,0) ^ f(0,1) ^ f(1,0) ^ f(1,1) can be nonzero.
 so_corner_parity_without_agreements
 	right T
 	> sat ex f:bf<sbf>[2->1] (f(0,0) ^ f(0,1) ^ f(1,0) ^ f(1,1)) != 0
 
-# The unary projection cannot contain x1. The unrelated large table may be zero.
+# g(0) = {x1} is impossible: g(0) does not contain x1.
 so_independent_letter_widths_at_ten
 	right F
 	> sat ex f:sbf (f(0,0,0,0,0,0,0,0,0,0) = 0 && (ex g:sbf g(0) = {x1}:sbf))
 
-# Each independent Horn implication admits a zero output.
+# f = 0 and g = 0 satisfy both implications.
 so_disjoint_horn_functions_can_both_be_zero
 	right T
 	> sat ex f:bf<sbf>[1->1] ex g:bf<sbf>[1->1] all x:sbf all y:sbf ((x = 0 -> f(x) = 0) && (y = 0 -> g(y) = 0))
 
-# A type belongs to the name it stands behind.
+# In `ex f,g:bf<sbf>[1->1]` the type is given to g only; f has no type, so the algebra of f is not known.
 so_a_type_behind_two_functions_is_the_type_of_the_last
 	right refused
 	right text the algebra of the function f is not known
@@ -2575,7 +2574,8 @@ program_that_depends_on_the_element_of_the_time
 	right text the time t is no value
 	> sat all g:sbf ((g(0) = 0 && g(1) = 1) -> G g(t) = 0)
 
-# Outside every temporal operator there is no time, and beside g(t) it is no element.
+# Outside a temporal operator there is no t. The t of g(t) is the time, so it cannot also be
+# an element, as in t = 0. Both tests are refused.
 bound_function_at_the_time_outside_the_operators
 	right refused
 	> sat ex g:sbf g(t) = 0
@@ -2584,11 +2584,13 @@ time_as_an_element_beside_a_bound_function_at_the_time
 	right refused
 	> sat ex g:sbf G (g(t) = 0 && t = 0)
 
-# A quantifier binds this t, and that one stands in brackets.
+# `all t:sbf` binds t as an element, so g(0) = 1 contradicts g(0) = 0.
 bound_variable_t_as_the_argument_of_a_bound_function
 	right F
 	> sat ex g:sbf (g(0) = 0 && G all t:sbf g(t) = 1)
 
+# The argument is the input value; sat reads every input, and the input 0 gives g(0) = 1,
+# against g(0) = 0.
 stream_at_the_time_as_the_argument_of_a_bound_function
 	right F
 	> sat ex g:sbf (g(0) = 0 && G g(i1[t]:sbf) = 1)
@@ -2621,53 +2623,54 @@ stream_of_functions_with_the_values_1_is_1_everywhere
 	right F
 	> realizable always (o1[t]:bf<sbf>[1->1](0) = 1 && o1[t]:bf<sbf>[1->1](1) = 1 && (ex x:sbf o1[t]:bf<sbf>[1->1](x) != 1))
 
-# A binary table can keep just the row 01 at 1. Its negation at that
-# same row cannot hold alongside it. Both calls use the same stream.
+# The values at (0,1) and (1,0) are independent: 1 and 0 can be chosen.
 binary_stream_table_has_independent_rows
 	right T
 	> realizable always (o1[t]:bf<sbf>[2->1](0,1) = 1 && o1[t]:bf<sbf>[2->1](1,0) = 0)
 
+# The same value cannot be 1 and not 1.
 binary_stream_table_reads_one_row_twice
 	right F
 	> sat always (o1[t]:bf<sbf>[2->1](0,1) = 1 && !(o1[t]:bf<sbf>[2->1](0,1):sbf = 1))
 
-# A table changes at a step boundary. Two copies of the same input
-# row at the same step agree, while the next row may differ.
+# o1[0] and o1[1] are two steps; their values at 0 can differ.
 stream_table_has_a_new_row_at_the_next_step
 	right T
 	> sat o1[0]:bf<sbf>[1->1](0) != o1[1]:bf<sbf>[1->1](0)
 
+# Two reads of the same step and argument agree.
 stream_table_negation_of_equal_reads
 	right F
 	> sat !(always (o1[t]:bf<sbf>[1->1](0) = o1[t]:bf<sbf>[1->1](0):sbf))
 
 # In a separate declaration as in a local type, the member is one
-# function. Its two rows can differ, but the same row cannot.
+# function: X.f(0) and X.f(1) can differ.
 function_member_in_a_stored_tuple_type
 	right T
 	> type P = {f:bf<sbf>[1->1], a:sbf}
 	> sat ex X:P X.f(0) != X.f(1)
 
+# X.f(0) cannot differ from itself.
 stored_function_member_cannot_disagree_with_itself
 	right F
 	> type P = {f:bf<sbf>[1->1], a:sbf}
 	> sat ex X:P X.f(0) != X.f(0)
 
-# File and console declarations need ordinary element or tuple slots.
-# The two rows of the declared function provide those slots.
+# A declared function stream o1 has a value for each of its arguments, so o1[0](0) can be read.
 function_input_needs_rows_in_its_declaration
 	right T
 	> i1:bf<sbf>[1->1] := in console
 	> valid i1[0](0) = i1[0](0)
 
-# A scalar o1 would add an independent stream beside the two rows.
+# o1 is read as a function and as an element; a stream has one type, so the function type
+# is written at every read.
 scalar_read_of_a_table_is_ambiguous
 	right refused
 	right text write the function type .* at every read
 	> sat o1[0]:bf<sbf>[1->1](0) != o1[0]:sbf
 
-# A rule and its caller constrain a single stream. Neither the names of
-# tuple leaves nor the rows of a table create a second scalar at its root.
+# A rule and its caller constrain a single stream: o5 is read as bv[8] (or as the pair P)
+# in the rule and as sbf in the formula, and a stream has one type.
 stream_type_two_elements
 	right refused
 	right text Incompatible type information in o5
@@ -2734,8 +2737,8 @@ stream_type_nested_subset
 	> s(x:sbf) := o5[t]:R = 0
 	> sat always (s(0) && o5[t].p.a = 1)
 
-# A question does not reserve a type on a later line. The root and
-# the dotted name are now independent.
+# A type written on one line does not carry to the next line; the root and the dotted name
+# are now independent.
 stream_type_pair_question_expires
 	right T
 	> type P = {a:sbf}
@@ -2760,7 +2763,7 @@ stream_type_other_reader_remains
 	> s(x:sbf) := x = 0
 	> sat always (r(0) && o5[t]:sbf = 1)
 
-# Rejection must neither replace s nor keep a type inferred for o6.
+# A refused definition changes nothing: s stays, and o6 gets no type.
 # The surviving s forces the whole of o5 to zero.
 stream_type_refused_replacement
 	right text o5.*:P.*:sbf
@@ -2778,7 +2781,7 @@ stream_type_declared_element_then_table
 	> o1:sbf := out console
 	> sat always o1[t]:bf<sbf>[1->1](0) = 0
 
-# Both occur in just one question. Offsets do not distinguish streams.
+# o1[t] and o1[0] are the same stream, so it cannot be both a tuple and a function.
 stream_type_pair_and_table_together
 	right refused
 	right text o1.*:P.*:bf<sbf>\[1->1\]
@@ -2793,7 +2796,7 @@ stream_type_pair_alias
 	> s(x:sbf) := o5[t]:Pair = 0
 	> sat always (s(0) && o5[t]:P = 1)
 
-# A stream named by a declaration keeps its layout without a reader.
+# A declared stream keeps its type with no rule reading it.
 stream_type_declared_pair_kept
 	right refused
 	right text o5.*:P.*:sbf.*write
@@ -2803,7 +2806,8 @@ stream_type_declared_pair_kept
 	> s(x:sbf) := x = 0
 	> sat always o5[t]:sbf = 1
 
-# Only this question owns the two rows. Four rows are legal on the next line.
+# The one-argument type written in the first command does not carry to the next command;
+# there a two-argument type is allowed.
 stream_type_table_question_expires
 	right T
 	right text %1: F.*%2: T
@@ -2821,7 +2825,7 @@ stream_type_nested_sibling
 	> sat always (r(0) && o5[t].p.b = 1)
 
 # The invalid reference is detected after reading the type of o6.
-# Its failed rule cannot reserve that name or change the type of o5.
+# A definition refused for its offset leaves the types of o5 and o6 as before.
 stream_type_failed_rule_rolls_back
 	right text Definition cannot use the relative offset
 	right text %1: T
@@ -2846,8 +2850,7 @@ stream_type_table_replaced_on_line
 	> p(x:sbf) := o1[t]:bf<sbf>[1->1](x) = 0
 	> p(x:sbf) := x = 0. sat always (p(0) && o1[t]:sbf = 1)
 
-# Resolving the algebra inside a function type must preserve its spelling
-# for a later message. B names sbf and the arities still differ.
+# The refusal names the type as written, bf<B>[1->1]; B names sbf and the arities still differ.
 stream_type_table_alias_spelling
 	right refused
 	right text o1.*:bf<B>\[1->1\].*:bf<sbf>\[2->1\].*write
@@ -2856,7 +2859,7 @@ stream_type_table_alias_spelling
 	> sat always (p(0) && o1[t]:bf<sbf>[2->1](0, 0) = 1)
 
 # A bare declaration adopts the tuple already read by a rule. The
-# declaration survives the rule and its a field is still a single value.
+# declaration survives the rule. A tuple with one field is not an sbf.
 stream_type_declaration_after_pair_read
 	right refused
 	right text o5.*:P.*:sbf
@@ -2866,8 +2869,8 @@ stream_type_declaration_after_pair_read
 	> s(x:sbf) := x = 0
 	> sat always o5[t]:sbf = 1
 
-# An arbitrary sbf coefficient need not be a bit. Equal arities
-# therefore do not make a crisp and an ordinary table the same type.
+# A function of type sbf[1] (values 0 or 1) and one of type bf<sbf>[1->1] (any element)
+# are different types.
 stream_type_crisp_and_ordinary_tables_are_distinct
 	right refused
 	right text o1.*:sbf\[1\].*:bf<sbf>\[1->1\]

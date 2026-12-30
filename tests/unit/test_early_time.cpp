@@ -115,10 +115,7 @@ limit_kind past_the_time_limit(F&& f) {
 }
 
 // The tree of `(always o1[t] = 0) && (always o2[t] = 0) && ...` with n
-// conjuncts as written, built from its three statements: the parser reads a
-// long chain of conjunctions in more than quadratic time (1000 conjuncts took
-// 173 s in a Devel build, 5000 far past the test timeout), and no limit of the
-// walk bounds the parse. The hooks are off, as they are for a tree read as
+// conjuncts as written, built from its three statements: the parser reads a long chain of conjunctions too slowly for this size, and no limit of the walk bounds the parse. The hooks are off, as they are for a tree read as
 // written, so no conjunct is folded into another.
 tref many_conjuncts_written(size_t n) {
 	std::array<tref, 3> statements{};

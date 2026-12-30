@@ -1165,8 +1165,7 @@ a_copier_outside_the_set_of_a_widened_shift
 	> sat { always o1[t]:bv[1] = i1[t]:bv[1] }:tau & { sometimes (i1[t]:bv[1] << i1[t]:bv[1] != 0 || i1[t]:bv[1] = 0) }:tau' != 0
 
 # The meet holds the programs that realize both: the first asks o2[0] = 1,
-# the second o2 = 0 at every step, so none does. The rule o1 = 0 that both
-# share may be kept once, but the second set still keeps o2 at 0.
+# the second o2 = 0 at every step, so none does. The rule o1 = 0 that both share holds in both sets.
 shared_rule_in_a_meet_keeps_the_other_output_at_zero
 	right F
 	> sat { G (o1[t]:bv[1] = 0 && o3[t]:bv[1] = 0) && o2[0]:bv[1] = 1 }:tau & { G (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0) }:tau != 0

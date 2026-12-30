@@ -178,8 +178,7 @@ add_raw_repl_test(interpreter_paths-revisions_after_gc_thirty_runs
 # per stream). On a run that
 # types o1 as sbf, the update o1[t] = 1 names o1 without a type, so it is
 # the run's sbf stream, and the update is applied from step 1: o1[1] = 1
-# and o1[2] = 1. Before, the update was typed by itself, o1 was tau there,
-# and the input was refused with the type error.
+# and o1[2] = 1.
 set(_ip_o1_input_refused "annotate the stream with the run's type \\(value=o1:tau in the input, o1:sbf in the run\\)")
 add_multiline_repl_test(interpreter_paths-update_untyped_stream_takes_the_run_type
 	"Updated specification.*o1\\[2\\] := 1"
@@ -209,9 +208,7 @@ add_multiline_repl_test(interpreter_paths-update_constant_of_other_type_refused
 # type (command_stream_types). At step 0 the run
 # writes o1[0] := 0 and u[0] := { always o1[t] = 1 }, whose o1 is the run's
 # sbf stream: the update is applied after step 0, o1 = 1 wins over the
-# clause o1 = 0 it contradicts, and o1 is 1 from step 1 on. Before, the
-# constant's o1 was tau, and the update was declined at each step with the
-# type error (o1:tau in the update, o1:sbf in the run). Without an input:
+# clause o1 = 0 it contradicts, and o1 is 1 from step 1 on.  Without an input:
 add_multiline_repl_test(interpreter_paths-spec_update_of_line_type_applied_without_input
 	"o1\\[0\\] := 0.*Updated specification.*o1\\[2\\] := 1"
 	STDIN "disable benchmarks\\nrun 3 steps always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau).\\nq\\nq\\n"
@@ -237,9 +234,7 @@ add_multiline_repl_test(interpreter_paths-spec_update_of_inferred_line_type_appl
 # The same constant in a
 # leaf of |||, which is read as a constant of its own: the inner constant is
 # read inside the leaf's reading, and its o1 is still the command's sbf
-# stream (the leaf annotates it; the typing holds at any depth). Before,
-# the inner constant saw neither the line's nor the session's type, its o1
-# was tau, and an update it wrote was declined with that type error. Only
+# stream (the leaf annotates it; the typing holds at any depth).  Only
 # the decline is excluded here: which program of the union the run plays
 # is not asserted.
 add_multiline_repl_test(interpreter_paths-spec_update_in_a_union_leaf_takes_the_line_type
@@ -250,9 +245,7 @@ add_multiline_repl_test(interpreter_paths-spec_update_in_a_union_leaf_takes_the_
 # named without a type, the run types so that the value does not type
 # (o1 bv[1], o2 sbf, and the value says o1 = o2) is a type error: the input
 # is refused with it, and the step asks for the input again (F. twice
-# then). Before, the reading with the run's types failed silently, the
-# reading of its own types (tau) stood, the input was accepted, and the
-# update it carried was declined with advice that could not work.
+# then).
 add_multiline_repl_test(interpreter_paths-input_not_typing_with_the_run_types_refused
 	"Incompatible type information[^\n]*(:bv\\[1\\][^\n]*:sbf|:sbf[^\n]*:bv\\[1\\])"
 	STDIN "disable benchmarks\\nrun 2 steps always (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:sbf = 0).\\nalways o1[t] = o2[t].\\nF.\\nF.\\nq\\nq\\n"
@@ -261,9 +254,7 @@ add_multiline_repl_test(interpreter_paths-input_not_typing_with_the_run_types_re
 # without a type is the session's stream of that name, of the session's
 # type: after a line that typed o1 as sbf, and beside a declaration of o1,
 # the constant's o1 is that sbf stream, and the update is applied
-# (cli-spec_file_tau_constant_takes_the_session_type_*). Before, the
-# constant was typed by itself, its o1 was tau, and the update was
-# declined. On the line that first types o1, see the tests above.
+# (cli-spec_file_tau_constant_takes_the_session_type_*).  On the line that first types o1, see the tests above.
 add_multiline_repl_test(interpreter_paths-spec_update_takes_the_type_a_line_gave_its_stream
 	"Updated specification"
 	STDIN "disable benchmarks\\nsat always o1[t]:sbf = 0.\\nrun 2 steps always (o1[t]:sbf = 0 && u[t] = { always o1[t] = 1 }:tau).\\nq\\nq\\n"

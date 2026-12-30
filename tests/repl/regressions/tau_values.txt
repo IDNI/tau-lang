@@ -998,7 +998,7 @@ run_of_a_value_of_type_tau_is_refused
 	right no o1\[0\] :=
 	> run 2 steps { always o1[t]:bv[1] = 1 }:tau
 
-# So it does for a value taken from an answer.
+# A value taken from an answer (%1) is no program text either: `run` refuses it and asks for the braces to be left off.
 value_stays_a_value_when_asked_to_run
 	right refused
 	right text without the braces
@@ -1208,7 +1208,7 @@ rule_that_comes_in_on_three_local_steps_implies_the_written_rule_on_two_of_the_r
 	> always ([t < 3] -> o5[t]:bv[1] = 0)
 	> F
 
-# Without past operators and without the clock of the run, for comparison.
+# Without past operators and without [run < n], for comparison.
 rule_that_comes_in_without_a_past_implies_the_written_rule
 	right o1 1 0
 	> i1:tau := in console
@@ -1260,15 +1260,13 @@ first_two_steps_of_the_run_do_not_cover_three_local_ones
 	right F
 	> valid { always ([run < 2] -> o1[t]:bv[1] = 0) }:tau <= { always ([t < 3] -> o1[t]:bv[1] = 0) }:tau
 
-# No program copies i1 to o1 and always writes 0 there. The twenty choices for the other
-# outputs change nothing, and taken together they are a million.
+# No program copies i1 to o1 and always writes 0 there. The 20 unions on other outputs change nothing.
 empty_meet_beside_twenty_unions
 	right T
 	flags --time-limit 5
 	> sat ({G o1[t]:bv[1] = i1[t]:bv[1]}:tau & ({G o2[t]:bv[1] = 0}:tau | {G o2[t]:bv[1] = 1}:tau) & ({G o3[t]:bv[1] = 0}:tau | {G o3[t]:bv[1] = 1}:tau) & ({G o4[t]:bv[1] = 0}:tau | {G o4[t]:bv[1] = 1}:tau) & ({G o5[t]:bv[1] = 0}:tau | {G o5[t]:bv[1] = 1}:tau) & ({G o6[t]:bv[1] = 0}:tau | {G o6[t]:bv[1] = 1}:tau) & ({G o7[t]:bv[1] = 0}:tau | {G o7[t]:bv[1] = 1}:tau) & ({G o8[t]:bv[1] = 0}:tau | {G o8[t]:bv[1] = 1}:tau) & ({G o9[t]:bv[1] = 0}:tau | {G o9[t]:bv[1] = 1}:tau) & ({G o10[t]:bv[1] = 0}:tau | {G o10[t]:bv[1] = 1}:tau) & ({G o11[t]:bv[1] = 0}:tau | {G o11[t]:bv[1] = 1}:tau) & ({G o12[t]:bv[1] = 0}:tau | {G o12[t]:bv[1] = 1}:tau) & ({G o13[t]:bv[1] = 0}:tau | {G o13[t]:bv[1] = 1}:tau) & ({G o14[t]:bv[1] = 0}:tau | {G o14[t]:bv[1] = 1}:tau) & ({G o15[t]:bv[1] = 0}:tau | {G o15[t]:bv[1] = 1}:tau) & ({G o16[t]:bv[1] = 0}:tau | {G o16[t]:bv[1] = 1}:tau) & ({G o17[t]:bv[1] = 0}:tau | {G o17[t]:bv[1] = 1}:tau) & ({G o18[t]:bv[1] = 0}:tau | {G o18[t]:bv[1] = 1}:tau) & ({G o19[t]:bv[1] = 0}:tau | {G o19[t]:bv[1] = 1}:tau) & ({G o20[t]:bv[1] = 0}:tau | {G o20[t]:bv[1] = 1}:tau) & ({G o21[t]:bv[1] = 0}:tau | {G o21[t]:bv[1] = 1}:tau) & {G o1[t]:bv[1] = 0}:tau) = 0
 
-# There are 2^21 intersections. Counting up to the limit must not build the
-# first million. On input 1 the copier and the last rule still disagree.
+# There are 2^21 intersections. With 21 unions the answer T is the same under --program-set-max-disjuncts 1048576. On input 1 the copier and the last rule still disagree.
 disjunct_limit_does_not_build_a_million_intersections
 	right T
 	flags --time-limit 8 --memory-limit 512 --program-set-max-disjuncts 1048576
@@ -1287,7 +1285,7 @@ union_that_a_set_excludes_on_both_sides_beside_fourteen
 	> sat (({G o1[t]:bv[1] = 0}:tau | {G o1[t]:bv[1] = 1}:tau) & ({G o2[t]:bv[1] = 0}:tau | {G o2[t]:bv[1] = 1}:tau) & ({G o3[t]:bv[1] = 0}:tau | {G o3[t]:bv[1] = 1}:tau) & ({G o4[t]:bv[1] = 0}:tau | {G o4[t]:bv[1] = 1}:tau) & ({G o5[t]:bv[1] = 0}:tau | {G o5[t]:bv[1] = 1}:tau) & ({G o6[t]:bv[1] = 0}:tau | {G o6[t]:bv[1] = 1}:tau) & ({G o7[t]:bv[1] = 0}:tau | {G o7[t]:bv[1] = 1}:tau) & ({G o8[t]:bv[1] = 0}:tau | {G o8[t]:bv[1] = 1}:tau) & ({G o9[t]:bv[1] = 0}:tau | {G o9[t]:bv[1] = 1}:tau) & ({G o10[t]:bv[1] = 0}:tau | {G o10[t]:bv[1] = 1}:tau) & ({G o11[t]:bv[1] = 0}:tau | {G o11[t]:bv[1] = 1}:tau) & ({G o12[t]:bv[1] = 0}:tau | {G o12[t]:bv[1] = 1}:tau) & ({G o13[t]:bv[1] = 0}:tau | {G o13[t]:bv[1] = 1}:tau) & ({G o14[t]:bv[1] = 0}:tau | {G o14[t]:bv[1] = 1}:tau) & ({G o15[t]:bv[1] = 0}:tau | {G o15[t]:bv[1] = 1}:tau) & {G o1[t]:bv[1] = i1[t]:bv[1]}:tau) = 0
 
 # Writing 1 for the first seven inputs and 0 for the eighth is in seven of the sets, an
-# odd number. The difference is a union of 128 intersections.
+# odd number.
 symmetric_difference_of_eight_sets_has_a_program
 	right F
 	flags --time-limit 5
@@ -1460,7 +1458,7 @@ value_of_all_constant_outputs_is_not_0
 	right F
 	> sat { ex x:sbf always o1[t]:sbf = x }:tau = 0
 
-# Nor is its complement 0: o1 = 0 1 0 1 ... realizes it. Neither is 0, and neither is every program.
+# Nor is its complement 0: o1 = 0 1 0 1 ... realizes it.
 complement_of_the_value_of_all_constant_outputs_is_not_0
 	right F
 	> sat { ex x:sbf always o1[t]:sbf = x }:tau' = 0

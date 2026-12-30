@@ -247,7 +247,7 @@ a_term_over_functions_is_applied_to_zero
 	right T
 	> valid all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] ((f | g)(0) = f(0) | g(0) && (f & g')(0) = f(0) & g(0)')
 
-# A prime behind the parentheses belongs to the value: f = 1 gives 0 at 0, and no 1.
+# A prime after (0) complements the value: for f = 1 the value f(0)' is 0.
 a_prime_behind_zero_is_one_of_the_value
 	right text %1: T
 	right text %2: F

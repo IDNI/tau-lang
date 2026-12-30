@@ -9197,7 +9197,7 @@ a_value_given_to_u_is_0_exactly_where_u_is
 	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
 	> F
 
-# Seed 301200, game 0. The rule writes o1 = 1 1 0 0.
+# The rule writes o1 = 1 1 0 0.
 # The fixed lookback reads o1 at run step t and needs 0. Only a match changes o2 from the next move.
 u_is_zero_on_the_played_bits_fixed_301200
 	right o1 1 1 0 0
@@ -9214,7 +9214,7 @@ u_is_zero_on_the_played_bits_fixed_301200
 	> o1[-1]:bv[1] = 0 && G (o2[t]:bv[1] = 0)
 	> o1[-1]:bv[1] = 0 && G (o2[t]:bv[1] = 0)
 
-# Seed 301303, game 1. The rule writes o1 = 0 1 1 1.
+# The rule writes o1 = 0 1 1 1.
 # The fixed lookback reads o1 at run step t and needs 1. Only a match changes o2 from the next move.
 u_is_zero_on_the_played_bits_fixed_301303
 	right o1 0 1 1 1
@@ -9233,7 +9233,7 @@ u_is_zero_on_the_played_bits_fixed_301303
 	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
 	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
 
-# Seed 301401, game 2. The rule writes o1 = 0 1 0 0.
+# The rule writes o1 = 0 1 0 0.
 # The fixed lookback reads o1 at run step t-1 and needs 1. Only a match changes o2 from the next move.
 u_is_zero_on_the_played_bits_fixed_301401
 	right o1 0 1 0 0
@@ -9250,7 +9250,7 @@ u_is_zero_on_the_played_bits_fixed_301401
 	> o1[-2]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
 	> o1[-2]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
 
-# Seed 301500, game 3. The rule writes o1 = 1 0 1 1.
+# The rule writes o1 = 1 0 1 1.
 # The fixed lookback reads o1 at run step t-1 and needs 0. Only a match changes o2 from the next move.
 u_is_zero_on_the_played_bits_fixed_301500
 	right o1 1 0 1 1
@@ -9269,7 +9269,7 @@ u_is_zero_on_the_played_bits_fixed_301500
 	> o1[-2]:bv[1] = 0 && G (o2[t]:bv[1] = 0)
 	> o1[-2]:bv[1] = 0 && G (o2[t]:bv[1] = 0)
 
-# Seed 301600, game 4. The rule writes o1 = 1 0 0 0.
+# The rule writes o1 = 1 0 0 0.
 # The moving lookback reads o1 at run step t and needs 0. Only a match changes o2 from the next move.
 u_is_zero_on_the_played_bits_moving_301600
 	right o1 1 0 0 0
@@ -9286,7 +9286,7 @@ u_is_zero_on_the_played_bits_moving_301600
 	> G ([t = 0] -> o1[t-1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
 	> G ([t = 0] -> o1[t-1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
 
-# Seed 301702, game 5. The rule writes o1 = 1 0 1 0.
+# The rule writes o1 = 1 0 1 0.
 # The moving lookback reads o1 at run step t and needs 0. Only a match changes o2 from the next move.
 u_is_zero_on_the_played_bits_moving_301702
 	right o1 1 0 1 0
@@ -9305,7 +9305,7 @@ u_is_zero_on_the_played_bits_moving_301702
 	> G ([t = 0] -> o1[t-1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
 	> G ([t = 0] -> o1[t-1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
 
-# Seed 301804, game 6. The rule writes o1 = 0 1 1 0.
+# The rule writes o1 = 0 1 1 0.
 # The once test reads o1 at run step t-1 and needs 1. Only a match changes o2 from the next move.
 u_is_zero_on_the_played_bits_once_301804
 	right o1 0 1 1 0
@@ -9322,7 +9322,7 @@ u_is_zero_on_the_played_bits_once_301804
 	> O ([run = 1] && o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 0)
 	> O ([run = 2] && o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 0)
 
-# Seed 301901, game 7. The rule writes o1 = 1 0 1 0.
+# The rule writes o1 = 1 0 1 0.
 # The once test reads o1 at run step t-1 and needs 0. Only a match changes o2 from the next move.
 u_is_zero_on_the_played_bits_once_301901
 	right o1 1 0 1 0
@@ -9341,7 +9341,7 @@ u_is_zero_on_the_played_bits_once_301901
 	> O ([run = 1] && o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
 	> O ([run = 2] && o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
 
-# Seed 302000, game 8. The rule writes o1 = 1 0 1 0.
+# The rule writes o1 = 1 0 1 0.
 # The historically test reads o1 at run step t and needs 0. Only a match changes o2 from the next move.
 u_is_zero_on_the_played_bits_historically_302000
 	right o1 1 0 1 0
@@ -9358,7 +9358,7 @@ u_is_zero_on_the_played_bits_historically_302000
 	> H ([run = 2] -> o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
 	> H ([run = 3] -> o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
 
-# Seed 302103, game 9. The rule writes o1 = 1 0 0 0.
+# The rule writes o1 = 1 0 0 0.
 # The historically test reads o1 at run step t and needs 0. Only a match changes o2 from the next move.
 u_is_zero_on_the_played_bits_historically_302103
 	right o1 1 0 0 0
@@ -9915,7 +9915,7 @@ proposal_is_not_below_a_guard_on_the_past_after_the_guard_is_met
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? (u[t] = i1[t] && o3[t]:bv[1] = 1) : (u[t] = 0 && o3[t]:bv[1] = 0)))
 	> G (o2[t]:bv[1] = 0)
 
-# Our history-window rule. Step 0 was read and then dropped. At run
+# revision-history-steps 1 keeps one step of history. Step 0 was read and then dropped. At run
 # step 2 the moving and fixed reads name that same bit, so one test holds.
 dropped_input_has_one_value_at_a_moving_and_a_fixed_read
 	input i2 0 1 1 1

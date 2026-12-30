@@ -65,7 +65,7 @@ two_seeds_of_a_positive_step_alternate
 	> sat p(0:sbf)
 
 # Rounds 2j and 2j+1 contain the words from zero through j until
-# the row is full. Zero belongs from the start and never leaves.
+# the round is full. Zero belongs from the start and never leaves.
 two_rounds_back_at_zero_7_bits
 	right T
 	flags --time-limit 12 --memory-limit 512
@@ -73,7 +73,7 @@ two_rounds_back_at_zero_7_bits
 	> p[n](x:bv[7]) := x = 0 || p[n-2](x - {1})
 	> sat p(0:bv[7]) fallback F
 
-# Five is in rounds 10 and 11, after one step of two rounds for each word below it.
+# Round 2j contains the words 0 to j, so 5 is in rounds 10 and 11.
 two_rounds_back_at_five_7_bits
 	right T
 	flags --time-limit 12 --memory-limit 512
@@ -184,8 +184,8 @@ countdown_calls_a_fixed_cell_of_another_recurrence
 	> f[n](x:bv[32]) := x = {0} || (f[n](x - {1}) && g[1](x))
 	> sat f({3}:bv[32])
 
-# In increasing argument order the rows are FFFF, TTTT, TFFF, TTTT.
-# The two repeating rows differ, including when asked at zero.
+# In increasing argument order the rounds are FFFF, TTTT, TFFF, TTTT.
+# The two repeating rounds differ, including when asked at zero.
 countdown_and_previous_round_alternate_as_tables
 	right text %[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F.*%[0-9]+: F
 	> f[0](x:bv[2]) := F
@@ -196,7 +196,7 @@ countdown_and_previous_round_alternate_as_tables
 	> sat f({3}:bv[2])
 
 # In each positive round zero holds, and each higher entry follows
-# from its lower neighbour. The two rows after FFFF are both TTTT.
+# from its lower neighbour. The two rounds after FFFF are both TTTT.
 countdown_or_previous_round_settles_as_a_table
 	right text %[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T.*%[0-9]+: T
 	> f[0](x:bv[2]) := F
@@ -206,7 +206,7 @@ countdown_or_previous_round_settles_as_a_table
 	> sat f({2}:bv[2])
 	> sat f({3}:bv[2])
 
-# The default is empty. The first row of the cycle holds everywhere,
+# The default is empty. The first round of the cycle holds everywhere,
 # the last at zero alone. The bound variable reads those same tables.
 countdown_loop_at_a_variable_and_at_its_fallbacks
 	right text %[0-9]+: F.*%[0-9]+: T.*%[0-9]+: T
@@ -216,7 +216,7 @@ countdown_loop_at_a_variable_and_at_its_fallbacks
 	> valid all x:bv[2] (f(x) fallback first)
 	> valid all x:bv[2] ((f(x) fallback last) <-> x = {0})
 
-# Two arguments already suffice. The rows FF, TT, TF, TT repeat
+# Two arguments already suffice. The rounds FF, TT, TF, TT repeat
 # away from zero. Both ways of asking about zero have the default F.
 one_bit_countdown_at_zero_and_a_bound_zero
 	right text %[0-9]+: F.*%[0-9]+: F
@@ -235,7 +235,7 @@ countdown_reads_the_previous_round_through_a_helper
 	> f[n](x:bv[2]) := x = {0} || f[n](x - {1}) || h[n](x)
 	> valid all x:bv[2] f(x)
 
-# The unindexed helper reaches zero at every argument. The rows of
+# The unindexed helper reaches zero at every argument. The rounds of
 # f alternate between all four arguments and zero alone.
 countdown_inside_an_unindexed_helper_of_a_round
 	right F
@@ -246,7 +246,7 @@ countdown_inside_an_unindexed_helper_of_a_round
 
 # In the first round the two odd arguments require one another.
 # No rule gives them a value. The guard at zero cannot settle that
-# question, even with the previous row as a direct lower bound.
+# question, even with the previous round as a direct lower bound.
 a_countdown_that_does_not_end_at_every_argument
 	right refused
 	> overflow on
@@ -390,8 +390,8 @@ constant_moves_the_start_of_the_loop
 	> valid (p() fallback last) <-> <:c>:sbf != 0
 	> sat <:c>:sbf = 0 && (p() fallback last)
 
-# The two rows agree just when c and d agree. A changing helper
-# still supplies both rows in either case.
+# The two rounds agree just when c and d agree. A changing helper
+# still supplies both rounds in either case.
 two_constants_select_a_fixed_point_through_a_helper
 	right text %[0-9]+: T.*%[0-9]+: F
 	> q[0]() := T. q[n]() := !q[n-1]()
@@ -548,7 +548,7 @@ a_closed_guard_precedes_all_permutations_of_equal_places
 	> p[n]() := g[n,n](0:bv[4],{1}:bv[4],{2}:bv[4],{3}:bv[4],{4}:bv[4],{5}:bv[4],{6}:bv[4],{7}:bv[4],{8}:bv[4],{9}:bv[4],{10}:bv[4],{11}:bv[4])
 	> sat p()
 
-# From TF the rows alternate TT and FF. The first row of the loop is TT.
+# From TF the rounds alternate TT and FF. The first round of the loop is TT.
 a_head_in_the_seed_leaves_a_one_bit_countdown_unbounded
 	right T
 	flags --time-limit 5 --memory-limit 512
@@ -558,7 +558,7 @@ a_head_in_the_seed_leaves_a_one_bit_countdown_unbounded
 	> p[n](x:bv[1]) := (x = 0 && !p[n-1](1:bv[1])) || (x != 0 && p[n](x - {1}))
 	> sat p(1:bv[1]) fallback first
 
-# The call at one reaches zero in the same row. The loop ends with FF.
+# The call at one reaches zero in the same round. The loop ends with FF.
 a_one_bit_countdown_by_complement_is_not_a_cycle_within_the_round
 	right F
 	> d(a:bv[1],a:bv[1]):bv[1] := 1. d(a:bv[1],b:bv[1]):bv[1] := 0
@@ -567,7 +567,7 @@ a_one_bit_countdown_by_complement_is_not_a_cycle_within_the_round
 	> sat (p(0:bv[1]) fallback last)
 
 # Starting with TFFF, the countdown copies the new entry at zero to
-# all four words. The repeating rows are TTTT and FFFF.
+# all four words. The repeating rounds are TTTT and FFFF.
 a_countdown_after_a_word_equality_in_the_seed_reaches_zero
 	right text %[0-9]+: T.*%[0-9]+: F
 	flags --time-limit 5 --memory-limit 512
@@ -619,7 +619,7 @@ a_constant_row_of_five_boolean_functions
 	> g[n](x:sbf,y:sbf,a:sbf,b:sbf,c:sbf):sbf := g[n-1](x,y,a,b,c)
 	> sat g(0:sbf,1:sbf,0:sbf,0:sbf,0:sbf):sbf = 1
 
-# The induction on equal and unequal pairs needs no letters of the algebra.
+# The induction on equal and unequal pairs needs no element other than 0 and 1.
 a_constant_row_of_pairs_of_program_sets
 	right T
 	> g[0](x:tau,y:tau):tau := 1. g[n](x:tau,x:tau):tau := 1
@@ -627,7 +627,7 @@ a_constant_row_of_pairs_of_program_sets
 	> sat g(0:tau,1:tau):tau = 1
 
 # On the diagonal x already equals y. Off it the previous value y
-# is copied. The selected row therefore denotes the second projection.
+# is copied. The selected round therefore denotes the second projection.
 equal_arguments_give_one_projection_under_a_quantifier
 	right T
 	> g[0](x:tau,y:tau):tau := y. g[n](x:tau,x:tau):tau := x
@@ -643,7 +643,7 @@ equal_arguments_give_one_projection_at_free_names
 	> valid g(a:tau,b:tau):tau = b
 
 # A bit is an algebra with one atom. At least one of the three heads
-# takes every triple, so the last rule has nowhere to change the value.
+# takes every triple, so the last rule is never used.
 three_different_bits_cannot_witness_a_loop
 	right T
 	> g[0](x:bv[1],y:bv[1],z:bv[1]):bv[1] := 1
@@ -844,7 +844,7 @@ a_long_constant_prefix_still_reaches_the_opposite_of_the_fallback
 	> valid (p({40}:bv[32]) fallback T)
 
 # Zero stays true. Other entries alternate, so the default at zero
-# is false and the first row of the loop gives true.
+# is false and the first round of the loop gives true.
 a_fixed_entry_cannot_hide_a_changing_row
 	right text %[0-9]+: F.*%[0-9]+: T
 	> p[0](x:bv[8]) := T. p[n](x:bv[8]) := x = 0 || !p[n-1](x)
@@ -873,7 +873,7 @@ a_helper_only_needs_the_diagonal_its_caller_passes
 	> p[0](x:bv[8]) := F. p[n](x:bv[8]) := h[n-1](x, x) || p[n-1](x')
 	> valid p({3}:bv[8])
 
-# The first row after zero is x. Joining x with its part x & y leaves x.
+# The first round after zero is x. Joining x with its part x & y leaves x.
 a_boolean_function_row_stops_at_the_first_projection
 	right T
 	> g[0](x:sbf, y:sbf):sbf := 0. g[n](x:sbf, y:sbf):sbf := x | g[n-1](x & y, y)

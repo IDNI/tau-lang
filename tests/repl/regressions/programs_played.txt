@@ -2,8 +2,7 @@
 # ../check_regressions.cmake says how a question is written and asked.
 
 # One proposition per stream, each admitting both truth values. Copying
-# the input is forced, and o2 can stay 1. Even here the setup report must
-# say that the game on the machine supplied the moves.
+# the input is forced, and o2 can stay 1. Even here the benchmark report (set benchmarks true) must show `ltl_abstraction_strategy: +1`: the strategy was found by a game.
 independent_letters_play_the_game_on_the_machine
 	needs ltlsynt
 	flags --ltl-fixpoint-route off --ltl-propositions atoms

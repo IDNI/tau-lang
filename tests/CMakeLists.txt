@@ -1327,7 +1327,7 @@ endif ()
 
 #
 # The files test_repl-second_order_independent_*.cmake are what their generator
-# writes, with every answer computed again (no build, no tau, a quarter of a minute).
+# writes, with every answer computed again (no build, no tau).
 #
 if (TAU_PACK_CHECK_PYTHON)
 	add_test(NAME test_second_order_suite_fresh
@@ -1336,8 +1336,7 @@ if (TAU_PACK_CHECK_PYTHON)
 endif ()
 
 #
-# Recompute updates_unplayed.txt, updates_unread.txt and updates_look_back.txt in repl/regressions,
-# and hold the judge against the earlier questions in updates.txt (no build, no tau).
+# Recompute the answers in `repl/regressions/updates_*.txt` with the Python oracle and compare them with the stored ones; check the oracle against the questions of `updates.txt` (no build, no tau).
 #
 if (TAU_PACK_CHECK_PYTHON)
 	add_test(NAME test_update_suite_fresh
