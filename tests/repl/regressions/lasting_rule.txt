@@ -1219,3 +1219,21 @@ rule_with_an_input_held_by_a_stream_keeps_a_command_out_that_breaks_it
 	> F
 	> F
 	> F
+
+# Whatever i2 was at step 0, one of the two sets has every program.
+union_of_two_tests_of_one_unread_input_has_every_program
+	right o3 1
+	input i2 0
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 1))
+	> { i2[-1]:bv[1] = 1 }:tau | { i2[-1]:bv[1] = 0 }:tau
+
+# Where i2 was 1 at step 0, nothing lies outside the set.
+complement_of_a_test_of_an_unread_input_is_empty
+	right o3 1
+	input i2 0
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> { i2[-1]:bv[1] = 1 }:tau'
