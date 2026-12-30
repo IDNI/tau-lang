@@ -361,9 +361,10 @@ add_multiline_repl_test(interpreter_paths-clock_game_keeps_running_part
 # An update that revises a running output stays on the safety plan. Written
 # at step 0, it takes effect at step 1, and its [t > 2] holds from step 4 on:
 # o1 is 0 up to step 3 and 1 from step 4, where the old rule gives way. The
-# revised specification states it as [t <= 3] || o1 = 1.
+# revised specification states it as [t <= 3] || o1 = 1, and the other half, that
+# o1 is 0 from step 1 to step 3, as [t >= 4] || [t < 1] || o1 = 0.
 add_multiline_repl_test(interpreter_paths-clock_safety_update
-	"Updated specification[^\n]*\\[t < 4\\]\\) \\|\\| o1\\[t\\]:sbf = 0\\) && \\(\\[t <= 3\\] \\|\\| o1\\[t\\]:sbf = 1\\)\\).*Where \\[t >= 4\\], the old rule of o1 gives way to the new one\\..*o1\\[3\\] := 0\n.*o1\\[4\\] := 1\n.*o1\\[6\\] := 1\n"
+	"Updated specification[^\n]*\\(\\[t >= 4\\] \\|\\| \\[t < 1\\] \\|\\| o1\\[t\\]:sbf = 0\\) && \\(\\[t <= 3\\] \\|\\| o1\\[t\\]:sbf = 1\\)\\).*Where \\[t >= 4\\], the old rule of o1 gives way to the new one\\..*o1\\[3\\] := 0\n.*o1\\[4\\] := 1\n.*o1\\[6\\] := 1\n"
 	STDIN "run 7 steps always (u[t] = i1[t] && o1[t]:sbf = 0).\\nalways (([t > 2] -> o1[t]:sbf = 1) && ([t < 3] -> o1[t]:sbf = 0)).\\nF.\\nF.\\nF.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}|o1\\[[23]\\] := 1|o1\\[[4-6]\\] := 0|no update was performed")
 # An update holds from the step it takes effect at, also beside a time
