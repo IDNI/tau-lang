@@ -2357,10 +2357,12 @@ intersection_with_a_union_of_which_one_side_is_empty
 	> F
 	> F
 
-# Both sides depend on the step, so the rule stays and the program says why.
+# Write zero on o3 and one on o4 at the first step, then copy
+# the previous input on both. This single program belongs to the
+# union whatever the unread bit was. Both sides require o1 = 1.
 union_of_which_both_sides_depend_on_a_step_before_it
-	right o1 0 0 0 0
-	right text no update was performed
+	right o1 0 1 1 1
+	right no no update was performed
 	input i1 0 0 1 0
 	> i0:tau := in console
 	> i1:bv[1] := in file("i1")
