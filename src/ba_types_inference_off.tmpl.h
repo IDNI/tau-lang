@@ -297,12 +297,10 @@ struct term_typing_state {
 	/// A shift count can supply an unsigned type, and an operand the
 	/// reading of a name beside it, only after the own constraints of the
 	/// value and of the name have settled. Propagate that type before
-	/// applying the ordinary defaults or reporting a missing type. Before
-	/// these guesses an open parameter takes the type that its function has
-	/// in common, and before that a bare number the type beside it, as it can
-	/// be the result of the function. A number that hangs on such a parameter
-	/// waits for it, and comes with the last guesses (guess_numbers).
-	enum phase { first, retry, numbers, common, counts, finish } round = first;
+	/// applying the ordinary defaults or reporting a missing type. An open
+	/// parameter takes the type that its function has in common before that,
+	/// as the rest can follow from it, or at last (waits_for_result).
+	enum phase { first, retry, common, counts, rest, finish } round = first;
 	/// What to try if the unfinished terms learn nothing more this round:
 	/// the first phase that one of them asks for.
 	std::optional<phase> pending;
@@ -361,10 +359,17 @@ struct term_typing_state {
 	/// The names of this round that a definition can still give a type, as they stand
 	/// in or beside a call of a function whose type there is open.
 	std::vector<typename type_scoped_resolver<node>::element> beside_calls;
-	/// The functions that wait for the type of a parameter, their own or that of a
-	/// function they call, and the streams beside a call of one: its type can reach them.
-	std::set<rr_sig> waiting;
-	subtree_set<node> beside_waiting;
+	/// Pairs of names. The type of a function or a stream can follow from that of the
+	/// second one. Or it is handed the second one, for an open parameter or by an equation:
+	/// a result without a type, a stream, or a parameter of the function around the call.
+	/// A round reads what the one before it noted, a part of a text also the last walk.
+	using name_pairs = std::set<std::pair<size_t, size_t>>;
+	struct open_types {
+		name_pairs follows, handed;
+		void add(open_types t) { follows.merge(t.follows), handed.merge(t.handed); }
+	} before, now;
+	static std::set<size_t> reached(const name_pairs& pairs, size_t from);
+	bool waits_for_result(size_t f) const;
 	/// During prelearn, the variables a typer has given a new type
 	/// are appended to learned_keys, to type the atoms using them again.
 	bool log_learned = false;
@@ -549,7 +554,10 @@ void term_typing_state<node>::mark_results(const trefs& relations,
 				if (op.get_ba_type() ? !op.value.ext : wrap) return false;
 				return arithmetic_of<tau>(op.get_type()) != arithmetic_op::c_none;
 			})) todo.push_back(sig);
+		for (tref stream : t[1].select_top(is_io_var<node>))
+			now.follows.emplace(sig.name, get_var_name_sid<node>(stream));
 		for (const auto& called : calls_in<node>(t.second())) {
+			now.follows.emplace(sig.name, called.name);
 			if (distinct(called)) todo.push_back(sig);
 			if (!called.offset_arity) callers[called].push_back(sig);
 		}
@@ -582,6 +590,29 @@ void term_typing_state<node>::mark_results(const trefs& relations,
 	}
 	// A part of a text also knows the computed functions of the other parts.
 	computed.insert(around.begin(), around.end());
+}
+
+// The names to which @p pairs lead from @p from, with itself.
+template <NodeType node>
+std::set<size_t> term_typing_state<node>::reached(const name_pairs& pairs, size_t from) {
+	std::set<size_t> seen;
+	std::vector<size_t> todo{ from };
+	while (!todo.empty()) {
+		const size_t name = todo.back();
+		todo.pop_back();
+		if (!seen.insert(name).second) continue;
+		for (auto it = pairs.lower_bound({ name, 0 });
+			it != pairs.end() && it->first == name; ++it) todo.push_back(it->second);
+	}
+	return seen;
+}
+
+// Whether an open parameter of the function @p f waits for a result that a call hands it:
+// one without a type yet that does not follow from the type of the parameter itself.
+template <NodeType node>
+bool term_typing_state<node>::waits_for_result(size_t f) const {
+	return std::ranges::any_of(reached(before.handed, f), [&](size_t result) {
+		return !reached(before.follows, result).contains(f); });
 }
 
 // The words in the text of the value @p quotation that are no numbers.
@@ -759,6 +790,7 @@ struct term_typer {
 	term_typing_state<node>& st;
 	const bool wrapping = st.wrapping;
 	bool function_body = false;
+	size_t function = 0; ///< The name of the function with this body.
 	/// A speculative read of a summand leaves the resolver untouched.
 	bool read_only = false;
 
@@ -2476,22 +2508,19 @@ struct term_typer {
 	/// What rests on a guess waits for the other uses of the name.
 	bool waits() const { return guessed && st.round < st.counts; }
 
-	/// The parameters of the function that may still take its type (take_one_type).
-	trefs waiting_parameters;
-	using phase = typename term_typing_state<node>::phase;
-	/// From when on a bare number at the result of the function is typed by its operand.
-	phase result_from = phase::first;
-	/// The first phase that types a number which waits now.
-	std::optional<phase> numbers_from;
+	/// The numbers of the function wait for the type of a parameter, its own or that of one
+	/// from which its type can follow, and a call may still give the result.
+	bool parameters_wait = false, open_result = false;
+	/// A bare number waits for a type that a name or a call may still get.
+	bool numbers_wait = false;
 
 	/// Where nothing gives min or max a type in a function, a bare number in it takes
 	/// that of the operand beside it, and the widest of these where several operations
 	/// give one result, as in `min(x, {3}) & max(y, {9})`. What can still get a type
-	/// from elsewhere comes first: the result, a name or a call at it or below it. Where
-	/// that is the type of a parameter that waits, the number waits for it, too.
+	/// from elsewhere comes first: the result, a name or a call at it or below it.
 	/// True when a number has a type now.
 	bool guess_numbers() {
-		numbers_from.reset();
+		numbers_wait = false;
 		if (wrapping || !function_body) return false;
 		// By result: the last constraint that computes it, and those with a number.
 		struct computation { size_t last = 0; std::vector<size_t> numbers; };
@@ -2507,24 +2536,12 @@ struct term_typer {
 				here.numbers.push_back(i), any = true;
 		}
 		if (!any) return false;
-		std::vector<phase> from(segs.size(), phase::first);
-		auto wait = [&](size_t s, phase p) {
-			auto& f = from[find(s)];
-			f = std::max(f, p);
-		};
-		auto after = [](bool parameter) {
-			return parameter ? phase::counts : phase::numbers; };
-		for (const auto& name : var_keys)
-			wait(name.second, after(st.beside_waiting.contains(name.first)
-				|| std::ranges::any_of(waiting_parameters, [&name](tref p) {
-					return tau::subtree_equals(p, name.first); })));
-		for (const auto& it : items) {
-			if (it.kind == i_call) wait(it.seg, after(st.waiting.contains(it.sig)));
-			if (it.kind == i_cast) wait(it.seg, after(!waiting_parameters.empty()));
-		}
-		for (const auto& place : open_places)
-			wait(place.seg, after(st.waiting.contains(place.sig)));
-		wait(top_seg, result_from);
+		std::vector<char> later(segs.size());
+		for (size_t s = 0; s < segs.size(); ++s) later[s] = segs[s].name;
+		for (const auto& it : items)
+			if (it.kind == i_call || it.kind == i_cast) later[find(it.seg)] = true;
+		for (const auto& place : open_places) later[find(place.seg)] = true;
+		if (open_result) later[find(top_seg)] = true;
 		// The operands of a constraint stand before it, so one pass is enough.
 		bool given = false;
 		for (size_t i = 0; i < cons.size() && !err; ++i) {
@@ -2533,11 +2550,12 @@ struct term_typer {
 			if (given) step(c);
 			if (err || resolved(c.r)) continue;
 			const size_t r = find(c.r);
-			for (size_t x : { c.a, c.b }) if (!resolved(x)) wait(r, from[find(x)]);
+			for (size_t x : { c.a, c.b })
+				if (!resolved(x) && later[find(x)]) later[r] = true;
 			const auto& here = open.at(r);
 			if (here.last != i || here.numbers.empty()) continue;
-			if (st.round < from[r]) {
-				numbers_from = std::min(numbers_from.value_or(from[r]), from[r]);
+			if (later[r] && (parameters_wait || st.round < st.counts)) {
+				numbers_wait = numbers_wait || !parameters_wait;
 				continue;
 			}
 			size_t type = 0;
@@ -2789,10 +2807,26 @@ struct term_typer {
 					&& !resolved(it.seg); }))
 			for (const auto& [k, s] : var_keys) if (!resolved(s))
 				st.beside_calls.push_back(resolver.scoped.insert(k));
-		if (std::ranges::any_of(items, [this](const item& it) {
-				return it.kind == i_call && st.waiting.contains(it.sig); }))
-			for (const auto& [k, s] : var_keys)
-				if (!resolved(s) && is_io_var<node>(k)) st.beside_waiting.insert(k);
+		// What stands at one place has one type (waits_for_result).
+		auto names_at = [&](size_t place, const auto& note) {
+			if (!resolved(place)) for (const auto& [k, s] : var_keys) if (find(s) == find(place))
+				if (const size_t name = is_io_var<node>(k)
+					? get_var_name_sid<node>(k) : function) note(name);
+		};
+		auto hand = [&](size_t to, const rr_sig& called) {
+			if (st.computed.contains(called)
+				&& !complete_type<node>(declared_function_type(fsyms, called)))
+					st.now.handed.emplace(to, called.name);
+		};
+		for (const auto& [sig, place, seg, ref] : open_places) {
+			names_at(seg, [&, f = sig.name](size_t name) {
+				st.now.follows.emplace(name, f), st.now.handed.emplace(f, name); });
+			if (place && !resolved(seg)) for (const auto& called : calls_in<node>(
+				(tt(ref) | tau::ref_args || tau::ref_arg).values()[place - 1]))
+					hand(sig.name, called);
+		}
+		for (const auto& it : items) if (it.kind == i_call) names_at(it.seg, [&](size_t name) {
+			st.now.follows.emplace(name, it.sig.name), hand(name, it.sig); });
 	}
 
 	/// The message for a term whose width is still unknown.

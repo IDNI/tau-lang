@@ -498,6 +498,91 @@ bare_number_beside_a_stream_waits_for_the_stream_that_it_equals
 	> overflow off
 	> sat f(y:bv[8], z) := min(y, z). k(u:bv[8]) := f(u, o1[t]) = {100}. h(x:bv[4]) := max(x, {9}) & o2[t]. always (k({200}) && o1[t] = o2[t] && h({3}) = {0})
 
+# The number has the nine bits of g, which follow from o1, and those from z: 9 & (3 + 100) = 1.
+bare_number_beside_a_call_waits_for_a_stream_that_the_function_reads
+	right T
+	> overflow off
+	> sat f(y:bv[8], z) := min(y, z). k(u:bv[8]) := f(u, o1[t]) = {100}. g(u:bv[4]) := u + o1[t]. h(x:bv[4]) := max(x, {9}) & g(x). always (k({200}) && h({3}) = {1})
+
+# o2 has the nine bits of a sum with o1: 9 & (100 + 1) = 1.
+bare_number_beside_a_stream_waits_for_a_sum_with_another_stream
+	right T
+	> overflow off
+	> sat f(y:bv[8], z) := min(y, z). k(u:bv[8]) := f(u, o1[t]) = {100} && o2[t] = o1[t] + {1}:bv[8]. h(x:bv[4]) := max(x, {9}) & o2[t]. always (k({200}) && h({3}) = {1})
+
+# o1, w and o2 have one type: 9 & 100 = 0.
+bare_number_beside_a_stream_waits_for_the_stream_behind_a_quantifier
+	right T
+	> overflow off
+	> sat f(y:bv[8], z) := min(y, z). k(u:bv[8]) := f(u, o1[t]) = {100}. h(x:bv[4]) := max(x, {9}) & o2[t]. always (k({200}) && (ex w (o1[t] = w && w = o2[t])) && h({3}) = {0})
+
+# g has four bits from its number alone, and x has those of g: (9 & 1) + 0 = 1.
+parameter_waits_for_a_bare_number_in_its_argument_beside_another_stream
+	right T
+	> overflow off
+	> sat g(y:bv[4]) := max(y, {9}) & o1[t]. f(x) := (bv[8]) x. p(u:bv[4]) := f(g(u)) + o3[t] = {1}:bv[9]. always (p({3}) && o3[t] = {0}:bv[8])
+
+# o1 stands beside the call, not in it, so x says nothing of it: (9 & 1) + 1 + 0 = 2.
+parameter_waits_for_a_bare_number_in_its_argument_beside_the_same_stream
+	right T
+	> overflow off
+	> sat g(y:bv[4]) := max(y, {9}) & o1[t]. f(x) := (bv[8]) x. p(u:bv[4]) := (f(g(u)) + o1[t]) + o3[t] = {2}:bv[10]. always (p({3}) && o3[t] = {0}:bv[8])
+
+# The same in the main formula: (9 & 1) + 1 = 2.
+parameter_waits_for_a_bare_number_in_its_argument_in_a_sum
+	right T
+	> overflow off
+	> sat g(y:bv[4]) := max(y, {9}) & o1[t]. f(x) := (bv[8]) x. always f(g({3})) + o1[t] = {2}:bv[9]
+
+# The call hands x the four bits of g, though w has eight. o3 has the eight of the result.
+parameter_waits_for_a_bare_number_in_its_argument_beside_a_typed_one
+	right T
+	> overflow off
+	> sat g(y:bv[4]) := max(y, {9}) & o1[t]. f(w:bv[8], x) := min(w, x). always (o3[t] = f({200}, g({3})) && o3[t] = {1})
+
+# o1 has the four bits of g, and hands them to x.
+parameter_waits_for_a_bare_number_through_a_stream
+	right T
+	> overflow off
+	> sat g(y:bv[4]) := max(y, {9}) & o2[t]. f(x) := (bv[8]) x. always (o1[t] = g({3}) && f(o1[t]) = {1}:bv[8])
+
+# k passes the four bits of g on to x.
+parameter_waits_for_a_bare_number_through_another_function
+	right T
+	> overflow off
+	> sat g(y:bv[4]) := max(y, {9}) & o1[t]. f(w:bv[8], x) := min(w, x). k(u) := f({200}, u). always k(g({3})) = {1}
+
+# So does the predicate p.
+parameter_waits_for_a_bare_number_through_a_predicate
+	open
+	right T
+	> overflow off
+	> sat g(y:bv[4]) := max(y, {9}) & o1[t]. f(x) := (bv[8]) x. p(u) := f(u) = {1}:bv[8]. always p(g({3}))
+
+# x has the four bits of g. The number in h waits for f, whose result has eight: 9 & 12 = 8.
+bare_number_waits_for_a_function_whose_parameter_waits
+	right T
+	> overflow off
+	> sat g(y:bv[4]) := max(y, {9}) & o1[t]. f(w:bv[8], x) := min(w, x). h(v:bv[4]) := max(v, {9}) & f({200}, {12}). always (f({200}, g({3})) = {1} && h({3}) = {8})
+
+# z cannot wait for h, whose number waits for f itself. It has the eight bits of y: 9 & 12 = 8.
+parameter_does_not_wait_for_a_result_that_follows_from_it
+	right T
+	> overflow off
+	> sat f(y:bv[8], z) := min(y, z). h(x:bv[4]) := max(x, {9}) & f({200}, {12}). f({200}, h({3})) = {8}
+
+# Nor for g, whose number has the type of o1, and o1 that of z: 9 & 100 = 0.
+parameter_does_not_wait_for_a_result_that_follows_from_it_by_a_stream
+	right T
+	> overflow off
+	> sat f(y:bv[8], z) := min(y, z). k(u:bv[8]) := f(u, o1[t]) = {100}. g(v:bv[4]) := max(v, {9}) & o1[t]. always (k({200}) && f({200}, g({3})) = {0})
+
+# The same where o1 equals the stream in the place of z.
+parameter_does_not_wait_for_a_result_that_follows_from_it_by_two_streams
+	right T
+	> overflow off
+	> sat f(y:bv[8], z) := min(y, z). k(u:bv[8]) := f(u, o2[t]) = {100} && o1[t] = o2[t]. g(v:bv[4]) := max(v, {9}) & o1[t]. always (k({200}) && f({200}, g({3})) = {0})
+
 # z has the eight bits of y, and the call gives them to o1. Beside the signed x they count as nine, so
 # the sum has ten: 1 + 4 = 5.
 stream_beside_a_signed_number_waits_for_the_parameter_that_types_it
