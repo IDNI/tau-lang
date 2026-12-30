@@ -149,10 +149,14 @@ private:
 		const auto& l = tau::get(t[0].first());
 		const auto& r = tau::get(t[0].second());
 		if (!l.child_is(tau::bf_and) || !r.child_is(tau::bf_and)) return {};
-		const auto& no = tau::get(l[0].first());
-		if (!no.child_is(tau::bf_neg)
-			|| !tau::subtree_equals(no[0].first(), r[0].first())) return {};
-		return table_choice{ r[0].first(), l[0].second(), r[0].second() };
+		// at an argument x' the hooks leave `x & low | x' & high`
+		const tref no = l[0].first(), at = r[0].first();
+		if (!is_not(no, at) && !is_not(at, no)) return {};
+		return table_choice{ at, l[0].second(), r[0].second() };
+	}
+	static bool is_not(tref x, tref y) {
+		const auto& t = tau::get(x);
+		return t.child_is(tau::bf_neg) && tau::subtree_equals(t[0].first(), y);
 	}
 	// The entry that is read where each open argument is 0.
 	static tref first_entry(tref n) {
@@ -176,7 +180,7 @@ private:
 	}
 };
 
-// Where the comparison @p a, or its negation, needs a read that @p missing holds for: T, or a
+// Where the comparison @p a, or its negation, needs a read that @p missing holds for: T, F or a
 // condition on the arguments of its tables, which can be bound variables. And what it says
 // elsewhere, where such a read has no part in it. Neither has such a read. After `o9[s](0) = 1`
 // alone, `o9[t-1](x) != 0` is true at x = 0 and open at x = 1.
@@ -187,27 +191,40 @@ std::pair<tref, tref> where_it_misses(tref a, const auto& missing) {
 	auto without = [&](tref n) { return with_reads<node>(n, [&](tref v) {
 		return missing(v) ? tau::trim(build_bf_f_type<node>(tau::get(v).get_ba_type()))
 			: nullptr; }); };
+	// The table @p n with 1 for each entry that is missing and 0 for the others. An entry is
+	// read where the meet of all its arguments is not 0, and this is the join of these meets:
+	// `x & x'` selects nothing, though neither x nor x' has to be 0. Its arguments go to @p args.
+	auto selected = [&](const auto& self, tref n, size_t type, subtree_set<node>& args) -> tref {
+		poll_limits();
+		const auto table = table_choice<node>::of(n);
+		if (!table) return any_read<node>(n, missing) ? tau::_1(type) : tau::_0(type);
+		args.insert(table->at);
+		const tref low = self(self, table->low, type, args),
+			high = self(self, table->high, type, args);
+		if (tau::subtree_equals(low, high)) return low;
+		const tref at = without(table->at);
+		return tau::build_bf_or(tau::build_bf_and(tau::build_bf_neg(at), low),
+			tau::build_bf_and(at, high));
+	};
 	std::map<tref, tref> done;
 	auto needs = [&](const auto& self, tref n) -> tref {
 		if (const auto it = done.find(n); it != done.end()) return it->second;
 		poll_limits();
+		const auto& t = tau::get(n);
 		trefs of;
 		if (is_child<node, tau::io_var>(n)) of = { missing(n) ? tau::_T() : tau::_F() };
-		// a join over the values of a variable reads what it reads for any of them
-		else if (is_logical_or_functional_quant<node>(n))
-			of = { any_read<node>(n, missing) ? tau::_T() : tau::_F() };
-		else if (const auto table = table_choice<node>::of(n)) {
-			const tref low = self(self, table->low), high = self(self, table->high);
-			of = { self(self, table->at) };
-			if (tau::subtree_equals(low, high)) of.push_back(low);
-			else {
-				const tref at = without(table->at),
-					none = tau::_0(tau::get(at).get_ba_type());
-				of.push_back(tau::build_wff_and(low,
-					tau::build_bf_neq(tau::build_bf_neg(at), none)));
-				of.push_back(tau::build_wff_and(high, tau::build_bf_neq(at, none)));
-			}
-		} else for (tref c : tau::get(n).children()) of.push_back(self(self, c));
+		else if (is_logical_or_functional_quant<node>(n)) {
+			// a join or a meet over a variable needs what it needs at some value of it
+			const tref some = self(self, t.second());
+			const bool told = tau::get(some).equals_T() || tau::get(some).equals_F();
+			of = { told ? some : tau::build_wff_ex(t.first(), some, false) };
+		} else if (const auto table = table_choice<node>::of(n)) {
+			const size_t type = tau::get(table->at).get_ba_type();
+			subtree_set<node> args;
+			const tref part = selected(selected, n, type, args);
+			of = { tau::build_bf_neq(part, tau::_0(type)) };
+			for (tref x : args) of.push_back(self(self, x));
+		} else for (tref c : t.children()) of.push_back(self(self, c));
 		return done.emplace(n, tau::build_wff_or(of)).first->second;
 	};
 	const tref where = needs(needs, a);

@@ -586,7 +586,13 @@ An update written at step s holds from step s+1, which is its own step 0.
   An entry of a table is an output of its own, and it is needed only
   where the arguments select it. `where_it_misses` writes that as a
   condition on them: `ex a o9[-2](a) != 0` is true if the run played
-  `o9[-2](0) = 1`, and open at a = 1 alone. A relation that
+  `o9[-2](0) = 1`, and open at a = 1 alone. An entry is selected where
+  the meet of all arguments, each as it is or complemented, is not 0.
+  So the condition is the table itself with 1 for each entry that is
+  missing and 0 for the others, compared with 0: at `(x, x')` the
+  entries 00 and 11 stand under `x & x'` and are never needed. A `fex`
+  or `fall` in a term needs an entry if some value of its variable
+  selects it. A relation that
   `separate_table_rows` split into its rows before gives the same answer.
   Revision tests the comparisons as written before varying discarded
   samples. `as_typed_` and `before_folding` retain even

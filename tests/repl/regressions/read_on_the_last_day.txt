@@ -1,5 +1,5 @@
-# Sets of programs and functions, where the present program answers wrongly. Each question
-# starts a fresh prompt, and its comment says which sentence of README decides it.
+# Sets of programs and functions. Each question starts a fresh prompt, and its comment says
+# which sentence of README decides it. The present program answers those marked open wrongly.
 
 # README: Freezing a value and Comparing updates. "In an update, `i2[-1]` is the value
 # that `i2` has at the step that brings the update." "The inputs of step `s` count as they
@@ -36,30 +36,74 @@ last_day_quoting_a_losing_rule_cannot_give_it_a_program
 # x | f(0) & x'" twice. At (x,x') the masks of 00 and 11 are both x & x' = 0. Entries 01
 # and 10 together give x' | x = 1. The update must take effect.
 last_day_complementary_arguments_never_select_the_diagonal
-	open
 	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 1)
 	> G (o1[t]:bv[1] = 1) && (all x:bv[2] o9[-1]:bf<bv[2]>[2->1](x,x') = 1)
 	> F
 
+# The same run. At (x,x) the masks of 00 and 11 are x' and x, so each x selects an entry that
+# nobody played.
+last_day_equal_arguments_select_the_diagonal
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 1)
+	> G (o1[t]:bv[1] = 1) && (all x:bv[2] o9[-1]:bf<bv[2]>[2->1](x,x) = 1)
+	> F
+
+# The mask of 11 is x & y & x & y' = 0, with no argument the complement of the other. The
+# three other entries were played.
+last_day_disjoint_arguments_never_select_the_last_entry
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[2]>[2->1](0,0) = 1 && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 1)
+	> G (o1[t]:bv[1] = 1) && (all x:bv[2] all y:bv[2] o9[-1]:bf<bv[2]>[2->1](x & y, x & y') = 1)
+	> F
+
+# The same run. At x = y = 1 both arguments are 1.
+last_day_arguments_that_meet_select_the_last_entry
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[2]>[2->1](0,0) = 1 && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 1)
+	> G (o1[t]:bv[1] = 1) && (all x:bv[2] all y:bv[2] o9[-1]:bf<bv[2]>[2->1](x & y, x) = 1)
+	> F
+
 # Same selection rule, asked of the comparison before revision. Low bit selects 10, high
 # bit 01. Both have value 11, so the test holds for every program.
 last_day_two_selected_bits_already_make_the_offer_universal
-	open
 	right o3 1
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 1 && (u[t] = 1 <-> o3[t]:bv[1] = 1))
 	> o9[-1]:bf<bv[2]>[2->1]({1}:bv[2],{2}:bv[2]) = 1
 
+# README: "For `=` and `<=` the comparison must hold for every possible reading of the unknown
+# samples." The low bit selects 11 and the high bit 00, and nobody played either.
+last_day_two_bits_that_select_the_diagonal_leave_the_offer_open
+	right o3 0
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 1 && (u[t] = 1 <-> o3[t]:bv[1] = 1))
+	> o9[-1]:bf<bv[2]>[2->1]({1}:bv[2],{1}:bv[2]) = 1
+
 # README: "`fex x f` the join of `f` over all values of `x`", and the same rule on the
 # entries that count. Every x times the played zero is zero. Every summand is the played
 # 1. No x selects the missing row.
 last_day_no_member_of_a_join_selects_the_missing_entry
-	open
 	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[2] = 0 && o9[t]:bf<bv[2]>[1->1](0) = 1)
+	> G (o1[t]:bv[1] = 1) && (fex x:bv[2] o9[-1]:bf<bv[2]>[1->1](x * o2[-1]:bv[2])) = 1
+	> F
+
+# README: a comparison that needs a missing sample "can be true or false independently at that
+# step, even `o9[t-1] = o9[t-1]`". Now o2 is {1}, and each x other than 0 selects the missing
+# row. The 1 at x = 0 does not settle a comparison that needs it.
+last_day_a_member_of_a_join_selects_the_missing_entry
+	right text no update was performed
+	right o1 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[2] = {1} && o9[t]:bf<bv[2]>[1->1](0) = 1)
 	> G (o1[t]:bv[1] = 1) && (fex x:bv[2] o9[-1]:bf<bv[2]>[1->1](x * o2[-1]:bv[2])) = 1
 	> F
 
