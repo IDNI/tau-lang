@@ -656,10 +656,11 @@ An update written at step s holds from step s+1, which is its own step 0.
   A discarded sample that still matters rules out installation, while
   equality and inclusion require agreement at every possible value
   of that sample. Inequality negates the whole equality.
-- `facts_of_single_steps` can keep the complement of a condition on
-  particular steps as a condition on those steps. The inputs witnessing
-  a violation are chosen there. A distant date or a second complement
-  with no end can still prevent this reduction.
+- `last_step_spoken_of` finds the step after which a set says nothing more.
+  The complement of such a set is a rule about that step and no goal: by then
+  the predicted inputs were left or a rule of the set was broken. A hidden
+  output tells whether they were, so a distant step costs what an early one
+  does. A complement with no end stays a goal beside it.
 
 ## Other choices
 

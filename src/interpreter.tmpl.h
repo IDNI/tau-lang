@@ -12416,35 +12416,27 @@ result<tref> interpreter<node>::with_steps_before(tref value, bool covered) {
 		: rewriter::replace<node>(value, literals));
 }
 
-// What @p spec says of single steps, `o1[0] = 1` for `G ([t = 0] -> o1[t] = 1)`, nullptr
-// where it goes on for ever, reads a step before the first one or speaks of a distant step:
-// a game over the clock takes that one without writing out the steps before it.
+// The last step @p spec speaks of, 0 for `G ([t = 0] -> o1[t] = 1)`; nullopt where it goes
+// on for ever, holds another temporal operator or reads a step before the first one.
 template <NodeType node>
-tref facts_of_single_steps(tref spec) {
+std::optional<int_t> last_step_spoken_of(tref spec) {
 	using tau = tree<node>;
-	constexpr int_t distant = 64;
-	trefs parts, facts;
+	int_t last = std::max(int_t{0}, last_fixed_step<node>(spec));
+	trefs parts;
 	gather_top_conjuncts<node>(spec, parts);
 	for (tref part : parts) {
-		const bool always = tau::get(part).child_is(tau::wff_always);
-		const tref body = always ? tau::trim2(part) : part;
-		if (fold_run_history<node>::same_at_every_step(part)) {
-			facts.push_back(body);
-			continue;
-		}
-		if (!always || fold_run_history<node>::has_temporal(body)) return nullptr;
-		const int_t last = last_constraint_change<node>(body);
-		if (last >= distant
-			|| zero_at<node>(body, last + 1).kind != zero_value::t_v) return nullptr;
-		for (int_t k = 0; k <= last; ++k) {
-			poll_limits();
-			const auto x = zero_at<node>(body, k);
-			if (x.kind == zero_value::open_v) return nullptr;
-			facts.push_back(x.template as_formula<node>());
-		}
+		if (fold_run_history<node>::same_at_every_step(part)) continue;
+		const tref body = tau::trim2(part);
+		if (!tau::get(part).child_is(tau::wff_always)
+			|| fold_run_history<node>::has_temporal(body)) return std::nullopt;
+		const int_t end = last_constraint_change<node>(body);
+		if (zero_at<node>(body, end + 1).kind != zero_value::t_v) return std::nullopt;
+		for (int_t k = std::min(end + 1, get_max_shift<node>(rule_reads<node>(body)));
+			k-- > 0;) if (zero_at<node>(body, k).kind == zero_value::open_v)
+				return std::nullopt;
+		last = std::max(last, end);
 	}
-	const tref all = build_wff_and<node>(facts);
-	return last_fixed_step<node>(all) < distant ? all : nullptr;
+	return last;
 }
 
 /** @internal @copydoc interpreter::takes_no_more_ @endinternal */
@@ -12713,8 +12705,8 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	// Use a choice for step zero and the preceding prediction thereafter.
 	// Beside the rules of the set this is one goal: the path is left or a rule broken.
 	// Two goals, one or the other, would double the normal form with every complement.
-	// A set that says nothing after some step has a complement that is no goal: the path
-	// counts up to that step, and a revision sees what is asked of each one.
+	// A set that says nothing after some step has a complement that is no goal: by that
+	// step the path is left or a rule broken. A hidden stream carries it from step to step.
 	if (!compiled.negatives.empty()) {
 		subtree_map<node, tref> on_update_clock;
 		const tref first = step_clock<node>(tau::ctn_eq, "t", 0);
@@ -12734,30 +12726,48 @@ result<tref> interpreter<node>::update_specification(tref value) {
 			}
 			const size_t n = std::min(neg.predictions.size(), compiled.inputs.size());
 			if (!n) continue;
-			const tref facts = facts_of_single_steps<node>(
-				run_clock_as_own<node>(neg.spec, time_point, true));
-			const int_t last = facts ? last_fixed_step<node>(facts) : 0;
+			const tref spec = run_clock_as_own<node>(neg.spec, time_point, true);
+			const auto last = last_step_spoken_of<node>(spec);
 			tref body = tau::_T();
 			auto also = [&body](tref fm) { body = tau::build_wff_and(body, fm); };
 			for (size_t k = 0; k < n; ++k) {
 				const auto& [x, type] = compiled.inputs[k];
 				const auto& z = neg.predictions[k];
-				const tref name = tau::build_var_name(x);
-				if (facts) {
-					for (int_t j = 0; j <= last; ++j) also(tau::build_bf_eq(
-						build_in_var_at_n<node>(name, j, type), j == 0 ? choice(z, type)
-							: build_out_var_at_n<node>(z, j - 1, type)));
-					continue;
-				}
-				const tref now = build_in_var_at_t<node>(name, type);
+				const tref now = build_in_var_at_t<node>(tau::build_var_name(x), type);
 				also(tau::build_wff_imply(first, tau::build_bf_eq(now, choice(z, type))));
 				also(tau::build_wff_imply(later,
 					tau::build_bf_eq(now, build_out_var_at_t_minus<node>(z, 1, type))));
 			}
-			on_update_clock.emplace(neg.clause, tau::build_wff_neg(facts
-				? tau::build_wff_and(body, facts)
-				: flatten_always_conjuncts<node>(tau::build_wff_and(
-					tau::build_wff_always(body), neg.spec))));
+			if (!last) {
+				on_update_clock.emplace(neg.clause, tau::build_wff_neg(
+					flatten_always_conjuncts<node>(tau::build_wff_and(
+						tau::build_wff_always(body), neg.spec))));
+				continue;
+			}
+			tref at_fixed_steps = tau::_T();
+			visit_top_conjuncts<node>(spec, [&](tref part) {
+				const tref asked = tau::get(part).child_is(tau::wff_always)
+					? tau::trim2(part) : part;
+				if (!fold_run_history<node>::same_at_every_step(part)) also(asked);
+				else at_fixed_steps = tau::build_wff_and(at_fixed_steps, asked);
+			});
+			tref left = tau::build_wff_neg(body), carried = tau::_T();
+			if (*last) {
+				const size_t bit = get_ba_type_id<node>(bool_carrier_type<node>());
+				const std::string& z = neg.predictions.front();
+				const std::string name = z.substr(0, z.find("_d_")) + "_left";
+				compiled.hidden.emplace_back(name, bit);
+				const tref before = tau::build_bf_neq_0(
+					build_out_var_at_t_minus<node>(name, 1, bit));
+				const tref now = tau::build_bf_neq_0(
+					build_out_var_at_t<node>(tau::build_var_name(name), bit));
+				carried = tau::build_wff_equiv(now, tau::build_wff_or(left,
+					tau::build_wff_and(later, before)));
+				left = now;
+			}
+			on_update_clock.emplace(neg.clause, tau::build_wff_always(tau::build_wff_and(
+				carried, tau::build_wff_imply(step_clock<node>(tau::ctn_eq, "t", *last),
+					tau::build_wff_or(left, tau::build_wff_neg(at_fixed_steps))))));
 		}
 		fm = rewriter::replace<node>(fm, on_update_clock);
 	}
