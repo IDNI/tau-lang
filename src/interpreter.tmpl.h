@@ -5467,7 +5467,9 @@ unplayed_steps<node> interpreter<node>::steps_before_(
 		return x ? typename steps::sample{ found::played, x }
 			: typename steps::sample{ found::lost, here };
 	};
-	ask.past = [this, start, read = ask.read](tref op) -> typename steps::said {
+	ask.past = [this, start, read = ask.read, compares = bool(current)](tref op)
+		-> typename steps::said
+	{
 		if (!start) return {};
 		typename steps::said s{ found::nothing, tau::_F(), tau::_T() };
 		tref on_run = growing_with_comparisons<node>(op);
@@ -5490,14 +5492,24 @@ unplayed_steps<node> interpreter<node>::steps_before_(
 			}
 			return x.kind == found::played ? tau::trim(x.value) : nullptr;
 		};
+		auto from_update = [start](tref x) { return x ? fixed_steps_moved<node>(
+			shift_time_constraints<node>(x, -start), -start) : nullptr; };
 		for (const bool most : { false, true }) {
 			auto run = history_reader(0, start, 0,
-				[most](tref, int_t) { return std::optional(most); }, false, true, sample);
-			const tref x = run.value_at(on_run, start - 1, false);
-			const tref here = x ? fixed_steps_moved<node>(
-				shift_time_constraints<node>(x, -start), -start) : nullptr;
-			if (here) (most ? s.greatest : s.least) = here;
+				[most](tref, int_t) { return most ? tau::_T() : tau::_F(); },
+				false, true, sample);
+			if (const tref here = from_update(run.value_at(on_run, start - 1, false)))
+				(most ? s.greatest : s.least) = here;
 			if (!s.read) s.read = run.missing_read, s.step = run.missing_step;
+		}
+		// Values are compared after every past: each missing comparison is a parameter.
+		if (compares && s.read && !tau::subtree_equals(s.least, s.greatest)) {
+			auto truth = [start](tref a, int_t j) {
+				return steps::truth_in_comparison(a, [=](tref v) {
+					return (is_io_initial<node>(v) ? get_io_time_point<node>(v)
+						: j + steps_ahead<node>(v)) - start; }); };
+			s.exact = from_update(history_reader(0, start, 0, truth, false, true, sample)
+				.value_at(on_run, start - 1, false));
 		}
 		// as the update names it
 		if (s.read && is_io_initial<node>(s.read))
@@ -7603,9 +7615,10 @@ struct fold_run_history {
 	// read from `anchor`; nullopt when it was not.
 	using carry_fn = std::function<std::optional<carried_past>(tref fm)>;
 	// The truth of an atom, with a `!` it can keep, that reads a sample the run
-	// does not have, at the step it is read at; nullopt when it is unknown. For a
-	// quantifier over such an atom it is a bound alone (between).
-	using guess_fn = std::function<std::optional<bool>(tref atom, int_t j)>;
+	// does not have, at the step it is read at: T, F or a formula that stands for it;
+	// nullptr when it is unknown. For a quantifier over such an atom T and F are bounds
+	// alone (between).
+	using guess_fn = std::function<tref(tref atom, int_t j)>;
 
 	// @p from: the first step the past operators read; @p first_step: the
 	// step the formula is read from, its time constraints counting from
@@ -8007,12 +8020,13 @@ private:
 				guessed = true;
 			}
 		}
-		const auto truth = unknown || !guessed ? std::nullopt : guess(fm, j);
-		if ((unknown || guessed) && !is_read_comparison<node>(fm))
+		const tref truth = unknown || !guessed ? nullptr : guess(fm, j);
+		const bool told = is_T(truth) || is_F(truth);
+		if ((unknown || guessed) && !is_read_comparison<node>(fm) && (told || !truth))
 			if (const tref same = between(fm, j, [&](tref v) {
-				return is_dropped(v) || is_guessed(v); }, is_dropped, truth)) return same;
-		if (unknown || guessed)
-			return !truth ? nullptr : *truth ? tau::_T() : tau::_F();
+				return is_dropped(v) || is_guessed(v); }, is_dropped,
+				told ? std::optional(is_T(truth)) : std::nullopt)) return same;
+		if (unknown || guessed) return truth;
 		subtree_map<node, tref> edges;
 		for (tref c : tau::get(fm).select_top([](tref n) {
 			return tau::get(n).is(tau::wff)
@@ -8278,11 +8292,10 @@ auto interpreter<node>::parts_read_by_revision() -> std::vector<part_read> {
 template <NodeType node>
 fold_run_history<node> interpreter<node>::history_reader(int_t anchor,
 	int_t start, int_t oldest,
-	std::function<std::optional<bool>(tref, int_t)> guess, bool open_way,
+	std::function<tref(tref, int_t)> guess, bool open_way,
 	bool of_update, const std::function<tref(tref, int_t)>& sample) const
 {
-	if (open_way && !guess) guess = [](tref, int_t) {
-		return std::optional<bool>{}; };
+	if (open_way && !guess) guess = [](tref, int_t) -> tref { return nullptr; };
 	return fold_run_history<node>(anchor, start,
 		[this, sample](tref v, int_t pos) -> tref {
 			if (sample) return sample(v, pos);
@@ -8320,7 +8333,7 @@ void interpreter<node>::carry_past_operators(int_t step) {
 			const tref x = history_.value(v, pos);
 			return x ? tau::trim(x) : nullptr;
 		}, history_.kept_from(), [=](tref op) { return certain(op, anchor, open_way); },
-			[](tref, int_t) { return std::optional<bool>{}; }, true);
+			[](tref, int_t) -> tref { return nullptr; }, true);
 	};
 	for (const auto& part : parts_read_by_revision()) {
 		const tref fm = part.fm;
@@ -8419,7 +8432,8 @@ result<tref> interpreter<node>::read_history(tref fm, int_t anchor,
 	if (!out && open_way && fold.missing_read && !fold.dropped) {
 		const tref grows = growing_with_comparisons<node>(fm);
 		auto says = [&](const bool most) { return history_reader(anchor, start, oldest,
-			[most](tref, int_t) { return std::optional(most); }, open_way)(grows); };
+			[most](tref, int_t) { return most ? tau::_T() : tau::_F(); },
+			open_way)(grows); };
 		const tref least = says(false), greatest = says(true);
 		if (least && greatest && tree<node>::subtree_equals(least, greatest)) out = least;
 	}

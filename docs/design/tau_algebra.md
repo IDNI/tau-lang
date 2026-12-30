@@ -194,14 +194,16 @@ A step before an output existed has no such sample. In a comparison
 a read of that output stays a read of its own past. Values of which the
 run played nothing are compared as they are written, after every past,
 so `O` of a conjunction stays below `O` of one of its members. If a value
-also reads the clock or a stream of the run, `past_truth` gives each past
-operator over such steps one truth at the last played step, within the
-bounds supplied by the history. `tau_ba::decide` then reads every value of
-the comparison with these truths. `O (o9 = 0)` and `O (o9 = 1)` can both be
-false there, which can only make a comparison fail. An operator has one
-truth wherever it is written, so a value that repeats a statement stays
-below it. With a future inside the operator, one bit does not tell what
-several steps leave open, and the value stays as written.
+also reads the clock or a stream of the run, `truth_in_comparison` gives
+each comparison one truth at each such step, named by its text and the
+step. `tau_ba::decide` then reads every value of the comparison with these
+truths, and a past operator says what the steps played make of them. So
+`O` of a conjunction is below `O` of its members there too, and an operator
+agrees with a lookback to one of its steps. `O (o9 = 0)` and `O (o9 = 1)`
+can both be false. Below a quantifier that binds a name in such a comparison
+the operator has one truth, within the bounds supplied by the history. With
+a future inside, one bit does not tell what several steps leave open, and
+the value stays as written.
 
 **Taking the offer.** For skipped inputs `for_every_unread_set`
 asks for one program in the intersection of all `A(v)`. Even if

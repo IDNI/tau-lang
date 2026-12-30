@@ -7882,9 +7882,11 @@ A comparison that hangs on an output the run never had must hold after
 every past: two updates that differ after some past are not equal. An
 input that nobody read keeps its one unknown value at each step played. If
 one of the values compared also reads a stream of the run or the clock
-`run`, each past operator over such an output can be true or false on
-its own; one that stands in both values has one truth. There neither `O (o2[t]:bv[1] = 0)` nor `O (o2[t]:bv[1] = 1)`
-need have held before `o2` existed.
+`run`, each comparison with such an output can be true or false at each
+step before the update, and it is the same wherever the values write it.
+So `O` of a conjunction stays below `O` of one of its members, and neither
+`O (o2[t]:bv[1] = 0)` nor `O (o2[t]:bv[1] = 1)` need have held before `o2`
+existed.
 
 Only a value or an update may name a fixed step before its start.
 `sat` and `run` refuse `o1[-1]` with "the stream position o1[-1]:tau

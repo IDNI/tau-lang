@@ -1455,6 +1455,68 @@ sets_equal_after_every_past_are_equal
 	> run 1 steps always (((i1[t] = { always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1))) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)) && (O (o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1)))
 
+# The run plays o1 and has no o2, o7. Where o2 was 1, o2 or o7 was 1, so the second statement
+# adds nothing after any past, also beside a stream that the run plays.
+past_operators_keep_their_order_beside_a_stream_of_the_run
+	right o3 1 1 0
+	> i1:tau := in console
+	> run 3 steps always (o1[t]:bv[1] = 1 && u[t] = 0 && ((i1[t] = { always ((O (o2[t]:bv[1] = 1)) && (O (o1[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1) }:tau) ? o3[t]:bv[1] = 1 : o3[t]:bv[1] = 0))
+	> always ((O (o2[t]:bv[1] = 1)) && (O (o2[t]:bv[1] = 1 || o7[t]:bv[1] = 1)) && (O (o1[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1)
+	> always ((O (o2[t]:bv[1] = 1)) && (O (o2[t]:bv[1] = 1 || o7[t]:bv[1] = 1)) && (O (o1[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1)
+	> F
+
+# What follows from the weaker event follows from the stronger one, and not the other way.
+past_operators_are_ordered_beside_the_clock_of_the_run
+	right o3 1 0 0
+	> i1:tau := in console
+	> run 3 steps always (u[t] = 0 && ((i1[t] <= { always ((O ([run >= 0] && o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1) }:tau) ? o3[t]:bv[1] = 1 : o3[t]:bv[1] = 0))
+	> always ((O (o2[t]:bv[1] = 1 || o7[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1)
+	> always ((O (o2[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1)
+	> T
+
+# The once is false, so o2 was not 1 at the step before. No program is in the offer. The second
+# offer asks for 0 there, which one past has.
+a_past_operator_agrees_with_a_lookback_beside_a_stream_of_the_run
+	right o3 1 0
+	> i1:tau := in console
+	> run 2 steps always (o1[t]:bv[1] = 1 && u[t] = 0 && ((i1[t] = 0) ? o3[t]:bv[1] = 1 : o3[t]:bv[1] = 0))
+	> (always !(O (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))) && o2[-1]:bv[1] = 1
+	> (always !(O (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))) && o2[-1]:bv[1] = 0
+
+# A statement and its negation are never true together, whatever stood at the steps before.
+a_past_operator_excludes_its_dual_beside_the_clock_of_the_run
+	right o3 1 1
+	> i1:tau := in console
+	> run 2 steps always (u[t] = 0 && ((i1[t] = 0) ? o3[t]:bv[1] = 1 : o3[t]:bv[1] = 0))
+	> always ((O ([run >= 0] && o2[t]:bv[1] = 1)) && (H ([run >= 0] && o2[t]:bv[1] != 1)))
+	> always ((O ([run >= 0] && o2[t]:bv[1] = 1)) && (H ([run >= 0] && o2[t]:bv[1] != 1)))
+
+# As the first of these, asked after twenty steps.
+past_operators_keep_their_order_after_twenty_steps
+	right o3 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+	> i1:tau := in console
+	> run 20 steps always (o1[t]:bv[1] = 1 && u[t] = 0 && ((i1[t] = { always ((O (o2[t]:bv[1] = 1)) && (O (o1[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1) }:tau) ? o3[t]:bv[1] = 1 : o3[t]:bv[1] = 0))
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> always ((O (o2[t]:bv[1] = 1)) && (O (o2[t]:bv[1] = 1 || o7[t]:bv[1] = 1)) && (O (o1[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1)
+
 # The same with both sets typed.
 typed_sets_equal_after_every_past_are_equal
 	right o1 1

@@ -1685,7 +1685,7 @@ private:
 	/// input that its step did not read stays in it, and it gets no carried value
 	/// that hangs on such an input.
 	fold_run_history<node> history_reader(int_t anchor, int_t start,
-		int_t oldest, std::function<std::optional<bool>(tref, int_t)> guess,
+		int_t oldest, std::function<tref(tref, int_t)> guess,
 		bool open_way, bool of_update = false,
 		const std::function<tref(tref, int_t)>& sample = {}) const;
 

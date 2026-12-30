@@ -591,20 +591,20 @@ TEST_CASE("pwr/history: a comparison without a value is unknown") {
 	REQUIRE( one );
 	REQUIRE( zero );
 	tref fm = spec_or_fail("G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1)).");
-	auto read = [&](tref at_1, std::optional<bool> guess) {
+	auto read = [&](tref at_1, tref guess) {
 		return fold_run_history<node_t>(0, 2, [=](tref, int_t pos) -> tref {
 				return pos == 1 ? tau::trim(at_1) : nullptr; }, 0, {},
 			[=](tref, int_t) { return guess; });
 	};
-	auto settled = read(one, std::nullopt);
+	auto settled = read(one, nullptr);
 	CHECK( settled(fm) );
-	auto open = read(zero, std::nullopt);
+	auto open = read(zero, nullptr);
 	CHECK_FALSE( open(fm) );
 	REQUIRE( open.missing_read );
 	CHECK( get_var_name<node_t>(open.missing_read) == "i2" );
 	CHECK( open.missing_step == 0 );
 	CHECK_FALSE( open.dropped );
-	auto yes = read(zero, true), no = read(zero, false);
+	auto yes = read(zero, tau::_T()), no = read(zero, tau::_F());
 	tref if_yes = yes(fm), if_no = no(fm);
 	REQUIRE( if_yes );
 	REQUIRE( if_no );

@@ -40,6 +40,8 @@ namespace idni::tau_lang {
 
 template <NodeType node>
 static bool keeps_value(tref fm, bool value);
+template <NodeType node, bool rewrite_neq, bool strict_order_literals>
+tref normalize_atomic_formula_operators(tref fm);
 
 // A goal whose truth persists in both directions can be asked past
 // any finite prefix. Beyond the longest shift all moving reads are
@@ -137,7 +139,10 @@ struct unplayed_steps {
 	// one formula where it is `played`. Where it is `nothing`, a read of a step that nobody
 	// played makes the difference. Over a future operator it is a formula of the steps to come,
 	// read at the first step of the update, and its own past operators count from there.
-	struct said { found kind = found::own; tref least = nullptr, greatest = nullptr;
+	// In a comparison of values `exact` is what it said, by the truth of each comparison
+	// that no step has (truth_in_comparison), where one can be written.
+	struct said { found kind = found::own; tref least = nullptr, greatest = nullptr,
+			exact = nullptr;
 		tref read = nullptr; int_t step = 0; tref discarded = nullptr;
 		bool unread_input = false; };
 	// A read that finds nothing: at its step of the update, or, in a past operator, at a step
@@ -282,6 +287,27 @@ private:
 	}
 
 public:
+	// The truth of @p a, a comparison or its negation, whose read v falls on the step @p at(v)
+	// of the update, where the run has none for one of them and values are compared. All that
+	// write this comparison for these steps share it. Null where it also reads a step of the
+	// update or a name that a quantifier binds.
+	static tref truth_in_comparison(tref a, const auto& at) {
+		bool no = false;
+		a = normalize_atomic_formula_operators<node, true, true>(a);
+		for (; tau::get(a).child_is(tau::wff_neg); no = !no) a = tau::trim2(a);
+		if (!is_read_comparison<node>(a) || speaks_of_variable<node>(a)) return nullptr;
+		subtree_map<node, tref> reads;
+		for (tref v : tau::get(a).select_top(is_child<node, tau::io_var>)) {
+			const int_t j = at(v);
+			if (j >= 0) return nullptr;
+			reads.emplace(v, read_at_step<node>(v, j));
+		}
+		{
+			const use_hooks_guard<node> hooks_off(false);
+			a = rewriter::replace<node>(a, reads);
+		}
+		return no ? tau::build_wff_neg(truth_of(a)) : truth_of(a);
+	}
 	// With the previous truth folded into the right operand, S and T
 	// ask just that operand at step zero. Before folding, only a true
 	// right operand of S or a false one of T settles it outright.
@@ -427,14 +453,12 @@ private:
 		return tau::build_wff_or(least, tau::build_wff_and(greatest,
 			free_truth(mine + (!varies ? 0 : most ? 1 : 2))));
 	}
-	// The truth of a past operator that hangs on steps nobody played, in a comparison of values.
-	// It is fixed before every path to come. An operator has one, wherever the sets compared
-	// write it, so a value equals itself, and one that repeats a statement stays below it.
-	tref past_truth(tref op) {
-		++truths;
+	// A truth that is fixed before every path to come, one wherever the sets compared write
+	// @p n: a value equals itself, and one that repeats a statement stays below it.
+	static tref truth_of(tref n) {
 		const size_t type = get_ba_type_id<node>(bool_carrier_type<node>());
-		return tau::build_bf_eq(tau::build_bf_uconst("", "past truth of "
-			+ TAU_TO_STR(op), type), tau::_1(type));
+		return tau::build_bf_eq(tau::build_bf_uconst("", "truth of " + TAU_TO_STR(n), type),
+			tau::_1(type));
 	}
 	bool varies(tref v) const { return !only || TAU_TO_STR(v) == *only; }
 
@@ -482,8 +506,9 @@ private:
 		const trefs reads = tau::get(a).select_top(is_child<node, tau::io_var>);
 		bool unread = false; // whether nobody played one of them at the last step asked
 		bool open_here = false; // whether that varies
-		// @p a where its reads @p vs are asked at the step @p j of the update
-		auto at_step = [&](const trefs& vs, int_t j) {
+		// @p a where its reads @p vs are asked at the step @p j of the update, and with
+		// @p alone at no other step
+		auto at_step = [&](const trefs& vs, int_t j, bool alone = true) {
 			subtree_map<node, tref> values;
 			found worst = found::own;
 			tref by = nullptr;
@@ -507,6 +532,10 @@ private:
 				if (speaks_of_variable<node>(a)) bound_truth = true;
 			}
 			open_here = unread && varies(by);
+			if (unread && keep_samples && alone)
+				if (tref own = truth_in_comparison(a, [j](tref v) {
+					return is_io_initial<node>(v) ? get_io_time_point<node>(v)
+						: j - get_io_var_shift<node>(v); })) return own;
 			// (a comparison that can stay is read again, which folds `x = x`)
 			return unread && !keep_samples ? truth(mine, open_here, way)
 				: values.empty() ? tau::reget(a) : rewriter::replace<node>(a, values);
@@ -517,7 +546,7 @@ private:
 		const int_t k = get_max_shift<node>(relative);
 		// from step k on each relative read is one of the update, and a fixed step is
 		// read at every step
-		const tref later = at_step(fixed, 0);
+		const tref later = at_step(fixed, 0, relative.empty());
 		if ((unread && !keep_samples) || !k) return later;
 		// The steps before k in stretches: each step that the run played is one, and so are
 		// those before the run.
@@ -547,7 +576,7 @@ private:
 			const tref here = j == last ? step_clock<node>(tau::ctn_eq, t, j)
 				: tau::build_wff_and(step_clock<node>(tau::ctn_gteq, t, j),
 					step_clock<node>(tau::ctn_lteq, t, last));
-			cases.push_back(tau::build_wff_and(here, at_step(reads, j)));
+			cases.push_back(tau::build_wff_and(here, at_step(reads, j, j == last)));
 		}
 		cases.push_back(tau::build_wff_and(step_clock<node>(tau::ctn_gteq, t, k), later));
 		return tau::build_wff_or(cases);
@@ -579,13 +608,16 @@ private:
 		if (s.discarded && !dropped) dropped = open_read{ s.discarded, 0, true, true };
 		const scoped_value here{ from_start, true };
 		const tref least = walk(s.least, way), greatest = walk(s.greatest, way);
-		// One bit tells all that several missing steps leave open only where the
-		// operator is T or F after them, so with no future inside.
-		if (settled && keep_samples && s.kind != found::played
+		// Where a missing comparison has no truth of its own, as below a quantifier that
+		// binds a name in it, the operator has one. It tells all that several missing steps
+		// leave open only where the operator is T or F after them, so with no future inside.
+		const bool compares = settled && keep_samples;
+		if (compares && !s.exact && s.kind != found::played
 			&& (has_temporal<node>(least) || has_temporal<node>(greatest))) unresolved = true;
 		const tref held = s.kind == found::played ? least
-				: settled && keep_samples ? tau::build_wff_or(least,
-					tau::build_wff_and(greatest, past_truth(op)))
+				: compares && s.exact ? walk(s.exact, way)
+				: compares ? tau::build_wff_or(least,
+					tau::build_wff_and(greatest, truth_of(op)))
 				: truth(mine, s.kind == found::lost
 					|| (s.kind == found::nothing && varies(s.read)), way, least, greatest);
 		// Once true with an always-true left side stays true. The
