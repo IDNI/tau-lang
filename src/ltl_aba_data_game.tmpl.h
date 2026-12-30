@@ -8822,13 +8822,13 @@ static tref written_values_at_step(tref fm, tref marked = nullptr) {
 			// substitute. Leave that date in the value's free past,
 			// shared by its literals. Other reads still see this move.
 			if (s == streams.end() && name != "this"
-				&& io_var_direction<node>(io_var_node<node>(v)) == 1
+				&& is_input_stream<node>(v)
 				&& base >= -(when + 1)) return {};
 			// A comparison can itself be the only constraint on an
 			// output of this move. Its value is still the player's to
 			// choose. Never invent a past step or an input to read.
 			if (s == streams.end() && when == -1
-				&& io_var_direction<node>(io_var_node<node>(v)) == 2)
+				&& tau::get(v).is_output_variable())
 				s = streams.emplace(name, read_steps_back<node>(v, 0)).first;
 			if (s == streams.end() || tau::get(s->second).get_ba_type() != tid
 				|| (when < -1 && base < -(when + 1))) {
