@@ -301,7 +301,7 @@ static tau_ba<BAs...> marked_written_relative(const tau_ba<BAs...>& x,
 	bool written)
 {
 	if (!written || x.written_relative) return x;
-	return tau_ba<BAs...>(x, x.run_update, true);
+	return tau_ba<BAs...>(x, x.run_update, true, {}, x.compared);
 }
 
 // Whether @p x is read as an update the run carries (tau_ba::run_update),
@@ -688,13 +688,14 @@ tau_ba<BAs...>::tau_ba(const rewriter::rules& rec_relations, tref main,
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...>::tau_ba(const tau_ba<BAs...>& x, bool run_update)
-	: tau_ba(x, run_update, x.written_relative) {}
+	: tau_ba(x, run_update, x.written_relative, {}, x.compared) {}
 
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...>::tau_ba(const tau_ba<BAs...>& x, bool run_update,
-	bool written_relative, htref before_folding)
+	bool written_relative, htref before_folding, bool compared)
 	: nso_rr(x.nso_rr), term(x.term), run_update(run_update),
+	  compared(run_update && compared),
 	  written_relative(written_relative),
 	  before_folding(before_folding ? std::move(before_folding) : x.before_folding) {}
 
@@ -720,12 +721,12 @@ tau_ba<BAs...> tau_ba<BAs...>::operator~() const {
 	// element.
 	if (tau_ba_detail::read_with_run(*this)) {
 		tref t = tau_ba_detail::complement_term(*this);
+		const bool comparing = compared || update_at_step<node>;
 		if (auto c = tau_ba_detail::constant_of_term<BAs...>(t))
-			return tau_ba<BAs...>(*c, true);
-		return tau_ba<BAs...>(tau_ba_detail::marked_written_relative(
-			tau_ba<BAs...>(nso_rr.rec_relations,
-				tau::build_wff_neg(nso_rr.main->get()), t),
-			written_relative), true);
+			return tau_ba<BAs...>(*c, true, c->written_relative, {}, comparing);
+		return tau_ba<BAs...>(tau_ba<BAs...>(nso_rr.rec_relations,
+			tau::build_wff_neg(nso_rr.main->get()), t),
+			true, written_relative, {}, comparing);
 	}
 	if (run_update)
 		return tau_ba<BAs...>(~tau_ba<BAs...>(*this, false), true);
@@ -908,7 +909,14 @@ static tau_ba<BAs...> combine(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b,
 			if (read_with_run(left) && same_as_written(left, right))
 				return value(value(tau::_F()), true);
 		}
-		return value(combine(value(a, false), value(b, false), op), true);
+		// wff_order builds a meet with a complement and wff_equality
+		// builds a symmetric difference. A union can join such
+		// counterexamples but does not introduce a comparison.
+		// Binding the result to a stream ends it (as_step_binding).
+		const value combined = combine(value(a, false), value(b, false), op);
+		return value(combined, true, combined.written_relative, {},
+			a.compared || b.compared || (update_at_step<node>
+				&& (op == tau::bf_and || op == tau::bf_xor)));
 	}
 
 	const bool written = a.written_relative || b.written_relative;
@@ -1287,7 +1295,7 @@ std::optional<tau_ba<BAs...>> with_formula_changed(const tau_ba<BAs...>& x,
 	if (changed == main) return std::nullopt;
 	if (!tau_ba_detail::is_expression(x))
 		return value(value(x.nso_rr.rec_relations, changed), x.run_update,
-			x.written_relative, x.before_folding);
+			x.written_relative, x.before_folding, x.compared);
 	auto v = tau_ba_detail::value_of_term<BAs...>(
 		tau_ba_detail::element_term_tree(x), [&change](const value& literal) {
 			return result<value>{}.with_value(
@@ -1296,7 +1304,7 @@ std::optional<tau_ba<BAs...>> with_formula_changed(const tau_ba<BAs...>& x,
 		note_pending_failure(std::move(v));
 		return std::nullopt;
 	}
-	return value(v.value(), x.run_update, x.written_relative);
+	return value(v.value(), x.run_update, x.written_relative, {}, x.compared);
 }
 
 // Where one trace decides it, 0 and 1 can be read off the normalized main, as
@@ -2113,12 +2121,13 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 			};
 			typename move_tests<node>::set_test set_test{
 				tau_ba_detail::is_expression(*this)
-					? tau_ba_detail::element_term_tree(*this) : nullptr };
+					? tau_ba_detail::element_term_tree(*this) : nullptr, one || compared };
 			const scoped_value reading{ move_tests<node>::expression, &set_test };
 			TAU_TRY(const auto sampled, tau_ba_detail::with_formulas(*this, at_step));
 			if (r.has_error()) return r;
-			if (set_test.changes == true) return r.with_value(!one);
+			if (!set_test.comparison && set_test.changes == true) return r.with_value(true);
 			std::optional<tau_ba> shared;
+			typename move_tests<node>::coverage proof;
 			if (set_test.for_all) {
 				using set = program_set_expr<node>;
 				set whole = set::literal(tau_ba_detail::element_main(sampled));
@@ -2126,7 +2135,8 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 					TAU_TRY(whole, program_set_of_term<node>(
 						tau_ba_detail::element_term_tree(sampled)));
 				}
-				TAU_TRY(auto projected, set_test.for_all(whole, set_test.start, one));
+				TAU_TRY(auto projected, set_test.for_all(whole, set_test.start));
+				proof = projected.proof;
 				auto value = [](const auto& self, const set& e) -> tau_ba {
 					using kind = typename set::kind;
 					if (e.op == kind::literal) return tau_ba(e.spec);
@@ -2136,7 +2146,7 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 					return tau_ba_detail::combine(a, b, e.op == kind::intersection
 						? tau::bf_and : e.op == kind::set_union ? tau::bf_or : tau::bf_xor);
 				};
-				shared.emplace(value(value, projected));
+				shared.emplace(value(value, projected.programs));
 				changed = true;
 			}
 			const auto& after = shared ? *shared : sampled;
@@ -2149,13 +2159,16 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 				const tref term = tau_ba_detail::element_term_tree(after);
 				// Closing the whole element retains the ordinary decision
 				// routes, including those for unions and kept quantifiers.
-				auto closed = [after, one, complete](const subtree_map<node, tref>& values) {
+				auto closed = [after, one, complete, proof](const subtree_map<node, tref>& values) {
 					result<bool> r;
 					TAU_TRY(const auto fixed, tau_ba_detail::with_formulas(after,
 						[&](tref f) { return bind_parameters<node>(f, values); }));
-					return complete ? fixed.decide(one) : tau_ba(fixed, true).decide(one);
+					return proof.check(complete ? fixed.decide(one)
+						: tau_ba(fixed, true).decide(one), false);
 				};
-				const tref prefix = complete ? nullptr : one
+				// A uniform side can witness membership. Its losing
+				// region gives no condition on the move.
+				const tref prefix = complete && !proof.sufficient_only ? nullptr : one
 					? tau_ba_detail::complement_term(after) : tau_ba_detail::element_term(after);
 				const bool in_term = term && tau_ba_detail::any_literal<BAs...>(
 					term, [&](const auto& e) {
@@ -2189,10 +2202,10 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 			// With the step reader but no trial, an output parameter
 			// stays a constant of the whole set. A program chooses it
 			// once, also in a union or a complement.
-			if (complete) return after.decide(one);
+			if (complete) return proof.check(after.decide(one), false);
 			// A missing stream in one operand cannot undo the samples
 			// already supplied to the others. The reader is off here.
-			if (changed) return tau_ba(after, true).decide(one);
+			if (changed) return proof.check(tau_ba(after, true).decide(one), false);
 		}
 		// With the past still unspecified, even a decision of one part
 		// from step zero can change the update. It is 0 or 1 only where
@@ -2406,7 +2419,7 @@ result<tau_ba<BAs...>> tau_with_term(const tau_ba<BAs...>& x, tref term) {
 	result<tau_ba<BAs...>> r;
 	TAU_TRY(auto v, tau_ba_detail::value_of_term<BAs...>(term));
 	return r.with_value(tau_ba<BAs...>(v, x.run_update,
-		x.written_relative));
+		x.written_relative, {}, x.compared));
 }
 
 template <typename... BAs>
@@ -2417,6 +2430,7 @@ bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs) {
 		tau_ba_detail::element_term_tree(lhs)
 			== tau_ba_detail::element_term_tree(rhs) &&
 		lhs.run_update == rhs.run_update &&
+		lhs.compared == rhs.compared &&
 		lhs.written_relative == rhs.written_relative &&
 		lhs.before_folding == rhs.before_folding;
 }
@@ -2456,11 +2470,11 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 			return r.with_value(tau_ba<BAs...>(
 				tau_ba_detail::marked_written_relative(
 					tau_ba<BAs...>(rewriter::rules{}, applied, t),
-					fm.written_relative), true));
+					fm.written_relative), true, fm.written_relative, {}, fm.compared));
 		TAU_TRY(tref normalized, normalizer_keeping_parts<node>(applied));
 		return r.with_value(tau_ba<BAs...>(
 			tau_ba<BAs...>(tree<node>::geth(normalized)), true,
-			fm.written_relative, fm.before_folding));
+			fm.written_relative, fm.before_folding, fm.compared));
 	}
 	// An expression is normalized literal by literal and keeps its term:
 	// no decision of the whole collapses it into T or F, or into another

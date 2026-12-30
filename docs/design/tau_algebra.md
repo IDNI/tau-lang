@@ -167,9 +167,11 @@ operator over a future input test, a player forced to predict that
 input can win on a strict subset. Unless this subset covers everyone,
 `ltl_constants_condition` needs the game with hidden testers.
 Choosing one winning assignment at the start of a run, a revision
-or a compiled strategy can use any certified win. This also applies
-when eliminating a choice of values before the start. Only an exact
-loss can rule out every assignment.
+or a compiled strategy must still allow the least winning values.
+Keep a proper subset in reserve while asking the exact game. Only
+if it supplies no region can a caller needing a single witness take
+one from that subset. This also applies when eliminating a choice
+of values before the start. Only an exact loss rules out every assignment.
 A closed question substitutes the
 proposed values in all the quotations at once. Its answer extends to
 other moves only with a proof that they ask the same question.
@@ -200,12 +202,29 @@ set obtained after reading the entire expression with those values.
 The offered set is the intersection of all `S(v)`. For equality to one,
 a counterexample consists of a single assignment and a program outside
 its set. For nonemptiness, one program must belong to every set.
+
+For comparison, `A <= B` means that for every `v`, the difference
+`A(v) & B(v)'` is empty. The intersection of these differences can
+be empty even if one of them contains a program. Equality uses the
+symmetric difference in the same way. The algebra keeps the reading
+of a difference formed during a move (`compared`) through normalization.
+Binding a value to a stream ends that calculation (`as_step_binding`).
+Thus a union received as one offer still asks for one common program.
+In a counterexample the reader gives each unknown sample a constant
+named by stream and date, shared between both sides and every path.
+This works for discarded outputs and for words of any width.
+
 Universal closure distributes over intersection. It also passes through
 a union when the other side is independent of the assignment. In the
 general case, split on a test of the dated inputs throughout the expression.
 Keep only jointly possible answers to the tests. A bit can also be fixed
 by its zero test when it occurs beside a future stream. For a single
 positive specification the ordinary universal value quantifier suffices.
+Predicate splits preserve the shape of the expression. Within such
+a chain, intersect each list of remaining literals only once for
+each remaining condition. Existentially eliminate the spent samples
+from the condition, keeping any restrictions they impose on live
+samples and on the move. A different set operation starts a new table.
 
 For a complemented test at fixed dates, let `P(v,z)` mean that path
 `z` satisfies the test at assignment `v`. The solver can check whether
@@ -220,7 +239,11 @@ width. The two paths can be supplied by the existing complement game.
 With wider inputs used only in comparisons with future streams, the
 test above need not hold. A complement can require even more paths,
 and two sides of a union can both depend on the input. When no split
-or Boolean reduction applies, projection can still be undecided.
+or Boolean reduction applies to the union, the union of the two
+separate intersections is a subset of the required intersection.
+A win there proves nonemptiness and supplies an installable program.
+Its losing region cannot justify a move that requires emptiness.
+Projection can still be undecided.
 A separate program for each assignment would change the answer.
 
 Only a question with the values

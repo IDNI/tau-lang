@@ -630,8 +630,13 @@ An update written at step s holds from step s+1, which is its own step 0.
   read it, including an input the update brings. The update is asked
   for every such value, with one program for all of them
   (`for_every_unread_set`), and refused where no program fits. A statement over one step
-  gets a quantifier over the value. The comparison of `u` asks the
-  same universal question as revision. Fixed and moving reads are
+  gets a quantifier over the value. The offer is empty (`u = 0`)
+  exactly when no such common program exists. Comparing
+  two values asks whether the comparison holds at **every** reading.
+  One reading and a program in `A & B'` disprove `A <= B`. For equality
+  the program can be in either difference. Both operands use the same
+  assignment to unread inputs and discarded samples. These are choices
+  of this implementation. Fixed and moving reads are
   put on the update's clock before gathering the skipped inputs.
   For example, at the first step `i2[-1]` and `i2[t-1]` name the same
   value. Copying that unknown bit asks for two different first outputs
@@ -651,6 +656,12 @@ An update written at step s holds from step s+1, which is its own step 0.
   complement of its zero test is empty at zero, so no program survives
   that intersection. A union may take a different side at each assignment.
   The outputs of the program on any given input history must stay the same.
+  For instance, suppose each side asks its own output to copy the
+  previous input bit. Write zero on the first output and one on the
+  second, then copy the previous input on both. That one program works
+  for either first bit. If the solver can only show that one side works
+  for every reading, that suffices to install a program. Failure of
+  that proof leaves the union undecided.
   The reader keeps these dated inputs even when a past operator also
   reads an absent output or has a goal that continues past the update.
   Before a refusal names the input, the update is asked once with such a value left to the
@@ -749,6 +760,12 @@ An update written at step s holds from step s+1, which is its own step 0.
   future operator. So are those of the statements that it quotes, from step 0
   on: `i1 <= { G (O (o2[t] = 1) -> o1[t] = 0) }` asks an offer about `o2 = 1`
   at any step, whichever rules run by then (`quoted_past_operators`).
+  This includes calls in quotations and clocks such as `[run = 0]`
+  with a fixed origin. A local clock or a fixed subscript in the
+  quotation moves with the start of the offer. For those operators,
+  and for a quotation that arrives later, fold the available history.
+  A discarded sample that still matters rules out installation, while
+  a comparison must hold for every possible value of that sample.
 
 ## Other choices
 

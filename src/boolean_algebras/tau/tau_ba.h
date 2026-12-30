@@ -143,9 +143,10 @@ struct tau_ba {
 	 * @param written_relative Whether the formula was written with a read
 	 * at a relative step other than t.
 	 * @param before_folding Typed source to retain, defaulting to the source of @p x.
+	 * @param compared Whether this is a difference formed while comparing carried values.
 	 */
 	tau_ba(const tau_ba<BAs...>& x, bool run_update,
-		bool written_relative, htref before_folding = {});
+		bool written_relative, htref before_folding = {}, bool compared = false);
 
 	/// Constructs the empty element, with a default `nso_rr` and no main
 	/// formula. `is_zero` and `is_one` read it as zero.
@@ -287,6 +288,10 @@ struct tau_ba {
 	 * step 0.
 	 */
 	const bool run_update = false;
+	/// An operation on carried values can build the counterexamples to
+	/// a comparison. The same term received as a single offer asks for
+	/// one program across readings. Keep that boundary through folding.
+	const bool compared = false;
 	/**
 	 * @brief Whether the formula, as it was typed in its constant, read a
 	 * stream at a relative step other than t (`x[t-k]`, `x[t+k]`), or
@@ -337,7 +342,7 @@ bool operator!=(const bool& one, const tau_ba<BAs...>& x) {
 	return !(x == one);
 }
 
-/// Syntactic equality compares the main, rules, term and both marks.
+/// Syntactic equality compares the main, rules, term and reading marks.
 template <typename... BAs>
 requires BAsPack<BAs...>
 bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs);
@@ -345,7 +350,7 @@ bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs);
 /**
  * @brief The element the closed term @p term over tau constants denotes, its
  * operators read as the operations of type tau, with the marks of @p x
- * (tau_ba::run_update, tau_ba::written_relative).
+ * (tau_ba::run_update, tau_ba::compared, tau_ba::written_relative).
  *
  * @tparam BAs Variadic template parameters.
  * @param x The element whose marks the result keeps.

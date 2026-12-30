@@ -10411,3 +10411,51 @@ one_program_can_cover_every_unread_word_on_separate_paths
 	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
 	> { o2[0]:bv[32] != i2[-1]:bv[32] }:tau' & { G (o1[t]:bv[1] = 1) }:tau
 	> F
+
+# Setting o3 to 255 throughout satisfies the left side for all
+# previous words. Both sides insist on the new value of o1.
+a_uniform_side_installs_a_union_over_an_unread_word
+	right o1 0 1 1
+	right no no update was performed
+	input i1 0 0 0
+	> i0:tau := in console
+	> i1:bv[8] := in file("i1")
+	> run 3 steps G (u[t] = i0[t]) && G (o1[t]:bv[1] = 0)
+	> { G (o1[t]:bv[1] = 1 && o3[t]:bv[8] >= i1[t-1]:bv[8]) }:tau | { G (o1[t]:bv[1] = 1 && o4[t]:bv[8] >= i1[t-1]:bv[8]) }:tau
+	> F
+	> F
+
+# At each of twenty dates, either zero leaves the same question
+# for the other dates. Writing one on both extra outputs covers
+# the alternatives of whether a pair of ones ever occurred.
+two_unread_bits_in_once_share_the_remaining_dates
+	right o1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+	right no no update was performed
+	input i2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+	input i3 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+	> set revision-history-steps 32
+	> i0:tau := in console
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 21 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+	> { G (o1[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && O ([run < 20] && i2[t]:bv[1] = 1 && i3[t]:bv[1] = 1) }:tau | { G (o1[t]:bv[1] = 1 && o5[t]:bv[1] = 1) && !O ([run < 20] && i2[t]:bv[1] = 1 && i3[t]:bv[1] = 1) }:tau
+	> F

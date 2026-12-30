@@ -2343,12 +2343,32 @@ interpreter<node>::create_spec_partition(tref spec, auto& output_partition, tref
 	return partition;
 }
 
+// A stream binds the whole right hand side. Its internal algebra
+// operations no longer describe how a comparison of two values
+// was reduced to a zero test. Leave the carried text unchanged.
+template <NodeType node>
+static tref as_step_binding(tref value) {
+	using tau = tree<node>;
+	if constexpr (pack_has_tau_ba_v<node>) {
+		const auto& c = tau::get(tau::trim(value));
+		if (c.is_ba_constant() && c.get_ba_constant_id()
+			&& is_tau_type<node>(tau::get(value).get_ba_type()))
+			with_spec(c, [&]<class BA>(const BA& x) {
+				if (x.compared) value = build_bf_ba_constant<node>(
+					typename node::constant(std::in_place_type<BA>, x, true,
+						x.written_relative, x.before_folding, false), tau::get(value).get_ba_type());
+			});
+	}
+	return value;
+}
+
 // The normal form of @p value, a value of a step. The revision asks an update that the
 // run carries for its divisors that can be 0 (plan_update). A normal form keeps no mark of
 // them, so such an update only gets its definitions put in.
 template <NodeType node>
 result<tref> normalized_step_value(tref value) {
 	using tau = tree<node>;
+	value = as_step_binding<node>(value);
 	const auto& c = tau::get(tau::trim(value));
 	if (c.is_ba_constant() && has_division_in_constant<node>(value)) {
 		auto carried = with_spec<result<tref>>(c, [&]<class BA>(const BA& x) -> result<tref> {
@@ -2664,8 +2684,9 @@ result<std::optional<subtree_map<node, tref>>> nearest_step_outputs(tref fm, int
 			return none(std::move(greatest).report());
 		TAU_TRY(auto found, std::move(greatest));
 		if (auto it = found.find(u); it != found.end()) {
-			out.emplace(u, it->second);
-			fm = rewriter::replace<node>(fm, u, it->second);
+			const tref value = as_step_binding<node>(it->second);
+			out.emplace(u, value);
+			fm = rewriter::replace<node>(fm, u, value);
 		}
 	}
 	trefs open;
@@ -5436,6 +5457,8 @@ unplayed_steps<node> interpreter<node>::steps_before_(
 	steps ask;
 	const int_t start = time_point + (current ? 1 : 0);
 	ask.start = start;
+	const auto* test = move_tests<node>::expression;
+	ask.comparison_reading = current && test && test->comparison;
 	ask.read = [this, start, current, nobody = missing_in_update_at(start, false)](
 		tref v, int_t j) -> typename steps::sample
 	{
@@ -5537,41 +5560,30 @@ static result<bool> changes_membership(unplayed_steps<node>& ask,
 // before any selector or counterexample path is chosen. Test predicates
 // of the prefix, keeping their joint feasibility, never a list of words.
 template <NodeType node>
-static result<program_set_expr<node>> for_every_unread_set(
-	const program_set_expr<node>& whole, int_t start, bool all_programs = false)
+static result<typename move_tests<node>::projection> for_every_unread_set(
+	const program_set_expr<node>& whole, int_t start)
 {
 	using tau = tree<node>;
 	using set = program_set_expr<node>;
 	using kind = typename set::kind;
+	using projection = typename move_tests<node>::projection;
+	bool sufficient_only = false;
 	const use_hooks_guard<node> hooks_on(true);
 	auto unread = [start](tref v) {
 		return is_unread_input<node>(v, 0) && get_io_time_point<node>(v) >= -start;
 	};
-	// For S = 1 the two universal quantifiers commute. A witness
-	// against it is one program and one assignment of the dated
-	// parameters in the complement. This works even for a mixed
-	// comparison with a future stream. For S = 0 or installation the
-	// program has to be chosen first, so keep the intersection below.
-	if (all_programs) {
-		subtree_map<node, tref> fixed;
-		return program_set_detail::map_literals<node>(whole, [&](tref f) {
-			return result<tref>{}.with_value(with_reads<node>(f, [&](tref v) -> tref {
-				if (!unread(v)) return nullptr;
-				auto [it, first] = fixed.try_emplace(v, nullptr);
-				if (first) it->second = tau::trim(tau::build_bf_uconst("",
-					get_var_name<node>(v) + "[" + std::to_string(get_io_time_point<node>(v))
-						+ "]", find_ba_type<node>(v)));
-				return it->second;
-			}));
-		});
-	}
 	auto reads = [&](tref f) {
 		trefs vs = tau::get(f).select_top(is<node, tau::variable>);
 		std::erase_if(vs, std::not_fn(unread));
 		return vs;
 	};
 	size_t witnesses = 0;
-	auto project = [&](const auto& self, const set& e, tref facts) -> result<set> {
+	// Each chain of predicate splits intersects readings of the same
+	// expression. map_literals preserves its shape and literal order.
+	// A recursive call on a different operation starts a fresh table.
+	using readings = std::set<std::pair<trefs, tref>>;
+	auto project = [&](const auto& self, const set& e, tref facts,
+		readings* asked = nullptr) -> result<set> {
 		result<set> r;
 		poll_limits();
 		// Substitution can settle a whole Boolean operation. In
@@ -5658,6 +5670,24 @@ static result<program_set_expr<node>> for_every_unread_set(
 		if (!test) {
 			if (auto fewer = program_set_detail::with_fewer_literals(e))
 				return self(self, nnf_program_set(*fewer), facts);
+			// A program that can always take the same side works for
+			// the union. Other programs may change sides with the
+			// reading. Failure to find a uniform side proves no loss.
+			if (e.op == kind::set_union) {
+				sufficient_only = true;
+				auto a = self(self, e.args[0], facts);
+				auto b = self(self, e.args[1], facts);
+				if (a.has_value() != b.has_value()) {
+					auto& lost = a.has_value() ? b : a;
+					auto& kept = a.has_value() ? a : b;
+					append_rejected_candidate(kept, "a side of the union could not "
+						"be projected", TAU_TO_STR(sample), std::move(lost).report());
+					return std::move(kept);
+				}
+				TAU_TRY(auto left, std::move(a));
+				TAU_TRY(auto right, std::move(b));
+				return r.with_value(set::set_union(std::move(left), std::move(right)));
+			}
 			// A complement needs a counterexample path for each
 			// valuation, possibly different paths of the same program.
 			// Suppose two valuations accepting one common trace always
@@ -5707,6 +5737,8 @@ static result<program_set_expr<node>> for_every_unread_set(
 				"the unread input could not be separated from the program-set choice",
 				{{label::value, TAU_TO_STR(sample)}});
 		}
+		readings local;
+		if (!asked) asked = &local;
 		std::optional<set> all;
 		for (bool yes : { false, true }) {
 			const tref given = tau::build_wff_and(facts, yes ? test : tau::build_wff_neg(test));
@@ -5724,7 +5756,29 @@ static result<program_set_expr<node>> for_every_unread_set(
 			TAU_TRY(auto side, program_set_detail::map_literals<node>(e, [&](tref f) {
 				return result<tref>{}.with_value(tau::reget(rewriter::replace<node>(f, replace)));
 			}));
-			TAU_TRY(auto answer, self(self, side, given));
+			// Forget spent samples, keeping every constraint they
+			// impose on the remaining ones and on the move. Thus two
+			// readings with the same residual have the same guard too.
+			trefs key;
+			subtree_set<node> live;
+			program_set_detail::visit_literals(side, [&](tref f, bool) {
+				key.push_back(tau::trim_right_sibling(f));
+				for (tref v : reads(f)) live.insert(v);
+				return true;
+			});
+			tref rest = given;
+			bool kept = false;
+			for (tref v : reads(given)) {
+				if (live.contains(v)) kept = true;
+				else rest = build_wff_ex<node>(v, rest, false);
+			}
+			if (rest != given) {
+				const tref fewer = kept ? without_quantifiers<node>(rest) : reduced;
+				rest = fewer ? fewer : given;
+			}
+			if (!asked->emplace(std::move(key), rest).second) continue;
+			TAU_TRY(auto answer, self(self, side, rest, asked));
+			if (answer.op == kind::literal && tau::get(answer.spec).equals_T()) continue;
 			if (!tau::get(possible).equals_T())
 				answer = set::set_union(set::literal(tau::build_wff_neg(possible)),
 					std::move(answer));
@@ -5733,7 +5787,9 @@ static result<program_set_expr<node>> for_every_unread_set(
 		}
 		return r.with_value(all ? std::move(*all) : set::literal(tau::_T()));
 	};
-	return project(project, nnf_program_set(whole), tau::_T());
+	result<projection> r;
+	TAU_TRY(auto programs, project(project, nnf_program_set(whole), tau::_T()));
+	return r.with_value(projection{ std::move(programs), { sufficient_only } });
 }
 
 template <NodeType node>
@@ -5773,6 +5829,15 @@ tref interpreter<node>::update_literal_at_step(tref fm,
 	// Leave the diagnostic to revision, even if the universal question
 	// below shows that there is no one program.
 	if (needs_history) *needs_history = true;
+	// In a comparison a missing sample is already one shared
+	// parameter of the counterexample. Dependence on it does not
+	// discard the counterexample as it would an offered update.
+	if (ask.comparison_reading && (ask.unread_input || ask.dropped) && !ask.unresolved) {
+		if (open.empty()) return here;
+		auto comparison = steps_before_(current, true);
+		here = comparison.with_some_values(fm, true, true);
+		return comparison.unresolved ? nullptr : run_clock_as_own<node>(here, ask.start, true);
+	}
 	// F in the upper bound rules out every completion. Otherwise an
 	// unresolved reading leaves the leaf for the set decision.
 	auto* set = move_tests<node>::expression;
@@ -6312,7 +6377,8 @@ static trefs past_operators_to_carry(tref fm) {
 }
 
 // Those in the statements that @p fm quotes, as they are typed and as an update asks them
-// (steps_before_). One with a clock or a fixed step asks something else at each step.
+// (steps_before_). A run clock has one origin. A local clock or a
+// fixed step moves with the start of the offer and needs a fresh fold.
 template <NodeType node>
 static std::vector<htref> quoted_past_operators(const io_context<node>& ctx, tref fm) {
 	using tau = tree<node>;
@@ -6329,14 +6395,24 @@ static std::vector<htref> quoted_past_operators(const io_context<node>& ctx, tre
 				todo.push_back(term);
 				continue;
 			}
-			const tref main = unpack_tau_constant<node>(b);
+			tref main = unpack_tau_constant<node>(b);
 			if (!main) continue;
+			if (tau::get(main).find_top(is<node, tau::ref>))
+				with_spec(tau::get(b)[0], [&](const auto& x) {
+					auto expanded = apply_defs_to_constant<node>(x.nso_rr, true);
+					if (expanded.has_value() && expanded.value()) main = expanded.value();
+				});
 			todo.push_back(main);
-			for (tref op : past_operators_to_carry<node>(resolve_io_vars<node>(ctx, main)))
-				if (!any_read<node>(op, is_io_initial<node>)
-					&& !tau::get(op).find_top(is<node, tau::constraint>))
-						ops.insert({ op, tau::trim_right_sibling(
-							growing_with_comparisons<node>(op)) });
+			for (tref op : past_operators_to_carry<node>(resolve_io_vars<node>(ctx, main))) {
+				if (any_read<node>(op, is_io_initial<node>)
+					|| tau::get(op).find_top([](tref n) {
+						return is<node, tau::ctnvar>(n) && !is_clock_of_run<node>(n);
+					})) continue;
+				const use_hooks_guard<node> hooks_off(false);
+				for (tref form : { op, growing_with_comparisons<node>(op) })
+					ops.insert(tau::trim_right_sibling(
+						shift_time_constraints<node>(form, 0, true)));
+			}
 		}
 	}
 	std::vector<htref> out;
@@ -12361,7 +12437,19 @@ result<tref> interpreter<node>::update_specification(tref value) {
 					f = unplayed_steps<node>::at_first_step(f, time_point);
 				return result<tref>{}.with_value(ask.with_some_values(f, true)); }));
 			if (ask.unread_input) {
-				TAU_TRY(expr, for_every_unread_set<node>(here, time_point));
+				TAU_TRY(auto projected, for_every_unread_set<node>(here, time_point));
+				expr = std::move(projected.programs);
+				// Only a winning subset can be used as the update.
+				// The ordinary planner could report a losing candidate
+				// as a refutation of the entire offer.
+				if (projected.proof.sufficient_only) {
+					TAU_TRY(auto anchored, program_set_detail::map_literals<node>(
+						expr, [&](tref f) { return result<tref>{}.with_value(
+							run_clock_as_own<node>(f, time_point, true)); }));
+					program_set_detail::floating_literals_scope floating;
+					if (!r.merge_take(projected.proof.check(
+						api<node>::program_set_realizable(anchored), true))) return r;
+				}
 			} else expr = std::move(here);
 			already_read = true;
 		}

@@ -80,16 +80,32 @@ struct move_tests {
 	const subtree_map<node, tref>* required = nullptr;
 	static inline thread_local const move_tests* active = nullptr;
 
-	// If a literal needs a discarded sample, ask about membership
-	// once for the expression being read, including all its siblings.
-	// This question also arises when no trial is active.
-	// Leave unread samples dated until all the operands have been
-	// read. The run supplies the same projection as for installation.
+	// A subset can supply a program. Only the exact set can prove
+	// that there are none.
+	struct coverage {
+		bool sufficient_only = false;
+		// The zero test returns false on a witness. The revision
+		// asks for realizability and returns true on that same win.
+		result<bool> check(result<bool> verdict, bool win) const {
+			if (sufficient_only && verdict.has_value() && verdict.value() != win)
+				return result<bool>{}.with_error(code::solver_error,
+					"no uniform side decided the union over unread inputs");
+			return verdict;
+		}
+	};
+	struct projection {
+		program_set_expr<node> programs;
+		coverage proof;
+	};
+	// For an offer, ask for a single program over all assignments.
+	// For a comparison, seek one counterexample at one assignment.
+	// The same distinction governs skipped and discarded samples.
 	struct set_test {
 		tref term;
+		bool comparison;
 		std::optional<bool> changes = {};
 		using set = program_set_expr<node>;
-		result<set> (*for_all)(const set&, int_t, bool) = nullptr;
+		result<projection> (*for_all)(const set&, int_t) = nullptr;
 		int_t start = 0;
 	};
 	static inline thread_local set_test* expression = nullptr;
@@ -158,6 +174,7 @@ struct unplayed_steps {
 
 	// How many steps the run played before the update.
 	int_t start = 0;
+	bool comparison_reading = false;
 	// What the read finds at a step of the update.
 	std::function<sample(tref, int_t)> read;
 	std::function<said(tref)> past;
@@ -440,6 +457,12 @@ private:
 	// all comparisons of both texts.
 	tref any_value(tref v, bool discarded) {
 		const size_t type = tau::get(v).get_ba_type();
+		// One counterexample program and one assignment disprove
+		// inclusion, equality or universality. The name fixes the
+		// sample across paths, quotations and both comparison sides.
+		if (comparison_reading) return tau::build_bf_uconst("",
+			get_var_name<node>(v) + "[" + std::to_string(get_io_time_point<node>(v) - start)
+				+ "]", type);
 		if (settled) return discarded ? build_bf_f_type<node>(type)
 			: tau::get(tau::bf, read_at_step<node>(v, get_io_time_point<node>(v) - start));
 		const auto [at, first] = unknown.try_emplace(v, nullptr);

@@ -589,3 +589,166 @@ an_open_prefix_keeps_its_output_names_without_compiling_a_game
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> { o1[-1]:bv[1] = 1 || G (i2[t]:bv[1] = 0) }:tau | { O (o9[t]:bv[1] = 1) && G (i2[t]:bv[1] = 1) }:tau
+
+# A one at the unread date forbids the offer's first one. A zero
+# admits it. Inclusion has to hold at both readings.
+inclusion_needs_every_reading_of_an_unread_bit
+	right o1 0 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in console
+	> run 4 steps G (o1[t]:bv[1] = 0) && G ((i1[t] <= { G (i2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> G ([t = 0] -> o1[t]:bv[1] = 1) && G ([t > 0] -> o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+
+# At one the rules coincide. At zero only the first has a program.
+# Their symmetric difference therefore has a counterexample.
+equality_of_two_values_needs_every_unread_assignment
+	right o3 0
+	input i2 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> i3:tau := in console
+	> run 1 steps G (u[t] = i1[t] && (o3[t]:bv[1] = 1 <-> i1[t] = i3[t]))
+	> G (o1[t]:bv[1] = 1)
+	> i2[-1]:bv[1] = 1 && G (o1[t]:bv[1] = 1)
+
+# Both sides refer to one bit. Even a counterexample cannot give
+# it two values by naming its date in different ways.
+equality_keeps_one_assignment_on_both_sides
+	right o3 1
+	input i2 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> i3:tau := in console
+	> run 1 steps G (u[t] = i1[t] && (o3[t]:bv[1] = 1 <-> i1[t] = i3[t]))
+	> i2[-1]:bv[1] = 1
+	> G ([t = 0] -> i2[t-1]:bv[1] = 1)
+
+# The quotation has been present from the start. Once remembers
+# the first one even after the history window has moved past it.
+a_run_clock_in_a_quoted_once_keeps_the_first_one
+	right o1 0 0 0 0 0 0
+	> set revision-history-steps 2
+	> i1:tau := in console
+	> run 6 steps o2[0]:bv[1] = 1 && G ([t > 0] -> o2[t]:bv[1] = 0) && G (o1[t]:bv[1] = 0) && G ((i1[t] <= { G (O ([run = 0] && o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> F
+	> F
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
+	> F
+
+# The remembered zero also matters. Leaving the first date free
+# would admit a spurious counterexample with o2 equal to one.
+a_run_clock_in_a_quoted_once_keeps_the_first_zero
+	right o1 0 0 0 0 0 1
+	> set revision-history-steps 2
+	> i1:tau := in console
+	> run 6 steps G (o2[t]:bv[1] = 0 && o1[t]:bv[1] = 0) && G ((i1[t] <= { G (O ([run = 0] && o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> F
+	> F
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
+	> F
+
+# A fixed negative date moves with each offer. After the sample
+# has gone, a possible one suffices to refute inclusion.
+a_dropped_fixed_date_cannot_prove_inclusion
+	right o1 0 0 0 0
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 4 steps G (o2[t]:bv[1] = 0 && o1[t]:bv[1] = 0) && G ((i1[t] <= { G (o2[-3]:bv[1] = 1 -> o1[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1)
+	> F
+
+# The proposed invariant permits a zero on o3. A previous one
+# already defeats inclusion. The word needs no case split.
+a_wide_unread_input_in_a_guard_allows_a_counterexample
+	right o1 0 0 0 0
+	> i1:tau := in console
+	> i2:bv[8] := in console
+	> run 4 steps G (o1[t]:bv[1] = 0) && G ((i1[t] <= { G (o3[t]:bv[8] >= i2[t-1]:bv[8]) }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> G (o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+
+# A constant reply of 255 meets the first side for
+# every old word. Its union with the second side is nonempty.
+one_uniform_side_proves_a_wide_union_nonempty
+	right o3 0
+	input i1 0
+	> i0:tau := in console
+	> i1:bv[8] := in file("i1")
+	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> { G (o1[t]:bv[1] = 1 && o5[t]:bv[8] >= i1[t-1]:bv[8]) }:tau | { G (o1[t]:bv[1] = 1 && o4[t]:bv[8] >= i1[t-1]:bv[8]) }:tau
+
+# A counterexample to historically supplies a past i2 with a
+# later i3, witnessing once. Every c wins, including zero.
+a_partial_game_cannot_hide_the_least_winning_constant
+	needs ltlsynt
+	right o1 0
+	input i1 0
+	input i2 0
+	input i3 0
+	> set ltl-fixpoint-route off
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 1 steps G (o1[t]:sbf = <:c>:sbf && (<:c>:sbf = 1 || O (i2[t]:bv[1] = 1 && F (i3[t]:bv[1] = 1)) || H (i1[t]:bv[1] = 1 && i2[t]:bv[1] = 1 -> G (i3[t]:bv[1] = 0))))
+
+# The call in the quotation has the same past as its expansion.
+# Once is false through the prefix, and the proposed rule keeps
+# o2 zero. A free choice of the dropped first bit would forbid it.
+a_past_operator_in_a_quoted_definition_keeps_its_value
+	right o1 0 0 0 1
+	> set revision-history-steps 1
+	> q() := O (o2[t]:bv[1] = 1)
+	> i1:tau := in console
+	> run 4 steps G (o2[t]:bv[1] = 0 && o1[t]:bv[1] = 0) && G ((i1[t] <= { G (q() -> o1[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
+	> F
+
+# The quotation comes too late to have its own carried truth.
+# A possible one at date zero puts the proposed program outside.
+a_late_quotation_cannot_assume_a_dropped_bit
+	right o3 1 1 0
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o2[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> i1[t] <= i2[t]))
+	> F
+	> F
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1)
+	> G (O ([run = 0] && o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0)
+
+# The zero test here is of the value handed to u. One program
+# cannot write both first replies to the same future input.
+a_union_handed_to_u_still_needs_one_program
+	right o3 1
+	input i2 0
+	> i0:tau := in console
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 1 steps G (u[t] = i0[t] | i1[t]) && G (o3[t]:bv[1] = 1 <-> u[t] = 0)
+	> i2[-1]:bv[1] = 0 && o5[0]:bv[1] = 0
+	> i2[-1]:bv[1] = 1 && o5[0]:bv[1] = 1
+
+# Zero on o3 violates the bound at a possible former one.
+# Observing the sign separates a wrong inclusion from a legal move.
+a_wide_unread_guard_rejects_an_unconstrained_reply
+	right o4 0
+	input i2 0
+	> i1:tau := in console
+	> i2:bv[8] := in file("i2")
+	> run 1 steps G (u[t] = i1[t] && (o4[t]:bv[1] = 1 <-> i1[t] <= { G (o3[t]:bv[8] >= i2[t-1]:bv[8]) }:tau))
+	> G (o1[t]:bv[1] = 0)
