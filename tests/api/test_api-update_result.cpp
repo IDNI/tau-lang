@@ -704,6 +704,16 @@ TEST_SUITE("the result of an update") {
 		CHECK_UPDATE(run.give("F.").update, update_result::nothing(1));
 	}
 
+	// The offer starts at 1, so its fixed -2 is before the run began.
+	TEST_CASE("an uncarried rule can depend on a missing fixed step") {
+		tau_api::reset_definitions();
+		auto i = built("always (i1[t]:sbf = 0 "
+			"? u[t] = 0 : u[t] = i0[t]).");
+		auto shut = played(i,
+			{ { "i0", "o9[-2]:sbf = 1." }, { "i1", "0" } });
+		CHECK_UPDATE(shut.update, refused(0, update_refusal::history));
+	}
+
 	// The specification itself can turn down a rule that could be kept.
 	TEST_CASE("a rule the specification does not take") {
 		tau_api::reset_definitions();

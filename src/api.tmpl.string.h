@@ -687,9 +687,8 @@ update_refusal refusal_of(tref rule, tref value = nullptr,
 				// operator is not asked: whether the rule hangs on it can be
 				// a longer question than the step was.
 				if (!i || !rule || holds_past_operator<node>(rule)
-					|| !tau::get(rule).find_top([](tref v) {
-						return is_child<node, tau::io_var>(v)
-							&& get_io_var_shift<node>(v) > 0; }))
+					|| !(has_lookback<node>(rule)
+						|| any_read<node>(rule, fixed_before_start<node>)))
 					return update_refusal::not_taken;
 				const ltlsynt_question_scope small(ltlsynt_side_question);
 				const data_game_work_scope quick(size_t{1} << 20);
