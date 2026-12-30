@@ -588,10 +588,42 @@ base, the search registers the finite table before calculating its cells.
 Calls within a round share those cells. A variable or stream can read the
 selected predicate round by equality with each tuple.
 
-When `settles` finds an ordered sequence of rounds or a strict decrease
+When `settled_value` finds an ordered sequence of rounds or a strict decrease
 of a finite argument on every recursive read, the search can follow just
 the supplied arguments. An increasing or decreasing value can stop at
 its endpoint. None of these shortcuts changes the fallback of the call.
+
+**Reaching an equality on words.** `settled_value` first checks that
+all recursive reads have one delay and that the starting rows for all
+residues agree. For a constant predicate seed over wrapping words,
+`word_orbit` checks the step with each recursive read in turn set to
+the opposite truth. Each alone must force that truth. With all reads
+set to the seed, the result must change from the seed exactly on an
+equality `A(x) = B(x)`. The equality can come from a repeated parameter
+or from the body. Each read gives a move from x to the tuple it reads.
+After k iterations the tuples that changed are exactly those that can
+meet the equality in zero through k − 1 moves. These sets grow and the
+word domain is finite, so the whole relation settles.
+
+Write `D = A - B` in wrapping arithmetic of width w. The first move can
+take a tuple into a smaller set. On that set each move M must add a
+fixed stride to D. The search takes `d_M = D(M(N(x))) - D(N(x))` for
+one first move N with the moving coordinates set to zero. Only parameters
+preserved by every move remain. It then proves this identity for **every**
+N and x by arithmetic normalization or by ruling out a counterexample.
+An unproved identity leaves the ordinary iteration in charge.
+
+From each first image `N(x)` the differences run through `D(N(x))`
+plus every sum of strides. Modulo 2^w these sums are exactly the
+multiples of the greatest common divisor of the strides and 2^w.
+Indeed, repeated addition of the stride with the fewest trailing
+zeros already gives all those multiples. For d the bitwise OR of the
+strides, the two sides at `N(x)` need only agree on the low bits selected
+by `~d & (d - 1)`, all bits when d is zero. The initial equality counts
+separately. For example, `M(x,y) = (x, (y | {1}) + {1})` visits every
+even second word, and may start at an odd one. It reaches the diagonal
+exactly when x is even or x = y. This formula applies to the whole
+relation before the caller supplies either argument.
 
 Term equality, formula equivalence and comparison of rounds use
 `same_over_unresolved_calls`. It asks each comparison directly if no

@@ -29,6 +29,8 @@
 #include "definitions.h"
 #include "anti_prenex/anti_prenex.h"
 #include "backends/bdds/babdd.h"
+#include "heuristics/normalize_arith.h"
+#include "overflow_mode.h"
 #include "rounding_mode.h"
 #include "scoped_value.h"
 #include "second_order/so_written.h"
@@ -3556,22 +3558,116 @@ struct recurrence_values {
 		});
 	}
 
-	// Independent names already describe the whole relation. A call
-	// left in an argument has no definition and may have no value.
-	void prepare() {
-		if (!shifted) return;
+	// Return the subject that ranges over all tuples. Independent
+	// names already do. An unresolved argument may have no value.
+	tref prepare() {
+		if (!shifted) return nullptr;
 		const trefs args = second_order::call_arguments<node>(ref_of(form));
 		std::set<uint64_t> names;
 		for (tref a : args) {
 			const auto& t = tau::get(a);
-			if (t.find_top(is_definition_call<node>)) return;
+			if (t.find_top(is_definition_call<node>)) return nullptr;
 			if (t.child_is(tau::variable) && t[0].child_is(tau::var_name))
 				names.insert(t[0][0].data());
 		}
 		if (names.size() == args.size() && std::ranges::none_of(rules->rules,
 			[&](const entry& e) { return std::ranges::any_of(e.free_names,
-				[&](uint64_t id) { return names.contains(id); }); })) return;
-		add_subject(with_fresh_args(form));
+				[&](uint64_t id) { return names.contains(id); }); })) return form;
+		const tref open = with_fresh_args(form);
+		add_subject(open);
+		return open;
+	}
+
+	// A change from the seed at any predecessor propagates to this
+	// tuple. Compute all tuples from which an equality can be reached.
+	static tref word_orbit(const trefs& args, tref op, tref seed) {
+		const size_t type = tau::get(args.front()).get_ba_type();
+		const auto& body = tau::get(op);
+		// Only total word expressions. In particular no partial reads or
+		// applications whose meaning could change under substitution.
+		if (body.find_top([&](tref n) {
+			const auto& t = tau::get(n);
+			if (!t.is(tau::bf)) return is_logical_or_functional_quant<node>(n)
+				|| is_temporal_quantifier<node>(n);
+			const auto& x = t[0];
+			return t.get_ba_type() != type || !(literal_key_detail::is_constant_side<node>(n)
+				|| (x.is(tau::variable) && x.child_is(tau::var_name))
+				|| x.is(tau::bf_parenthesis) || is_arith_form_operator<node>(x.get_type())
+				|| is_arith_boolean_operator<node>(x.get_type()));
+		})) return nullptr;
+
+		// These cofactors determine the step for every combination of
+		// predecessor truths, including a test introduced by rule_of.
+		const bool down = tau::get(seed).equals_T();
+		const tref end = down ? tau::_F() : tau::_T();
+		const trefs reads = body.select_all(is_definition_call<node>);
+		if (reads.empty()) return nullptr;
+		subtree_map<node, tref> initial_values;
+		for (tref read : reads) {
+			if (!tau::get(read).is(tau::wff) || !tau::subtree_equals(
+				rewriter::replace<node>(op, read, end), end)) return nullptr;
+			initial_values.emplace(read, seed);
+		}
+		const tref first = unequal_to_not_equal<node>(rewriter::replace<node>(op, initial_values));
+		const tref hit = down ? tau::build_wff_neg(first) : first;
+		const auto& test = tau::get(hit)[0];
+		if (!test.is(tau::bf_eq)) return nullptr;
+
+		struct transition {
+			subtree_map<node, tref> to;
+			tref left, right;
+			tref apply(tref n) const { return rewriter::replace<node>(n, to); }
+		};
+		std::vector<transition> moves;
+		subtree_map<node, tref> zero;
+		for (tref read : reads) {
+			const auto to = second_order::call_arguments<node>(ref_of(read));
+			auto& m = moves.emplace_back();
+			for (size_t j = 0; j < args.size(); ++j) {
+				if (tau::subtree_equals(args[j], to[j])) continue;
+				m.to.emplace(args[j], to[j]);
+				zero.emplace(args[j], tau::_0(type));
+			}
+			m.left = m.apply(test.first());
+			m.right = m.apply(test.second());
+		}
+
+		// D = left - right. After any first move, each move must add
+		// its own stride to D. Only coordinates preserved by every move
+		// may be parameters of the stride.
+		auto equal = [](tref a, tref b) {
+			const auto proof = normalize_arith_equation<node>(a, b, std::identity{});
+			if (proof.holds) return *proof.holds;
+			const tref differs = tau::build_bf_neq(proof.lhs, proof.rhs);
+			return tau::get(differs).equals_F()
+				|| (pack_can_solve<node>(differs) && pack_sat_status<node>(differs) == false);
+		};
+		tref strides = tau::_0(type);
+		for (const auto& m : moves) {
+			const tref change = tau::build_bf_sub(tau::build_bf_sub(m.left, test.first()),
+				tau::build_bf_sub(m.right, test.second()));
+			tref stride = nullptr;
+			for (const auto& from : moves) {
+				check_limits();
+				const tref after = from.apply(change);
+				if (!stride) stride = normalize_arith<node>(
+					rewriter::replace<node>(after, zero), std::identity{});
+				if (!equal(after, stride)) return nullptr;
+			}
+			strides = tau::build_bf_or(strides, stride);
+		}
+
+		// The generated subgroup consists of the words zero on the
+		// common trailing zeros of the strides, all bits if none moves.
+		const tref one = pack_value_constant<node>(type, 1);
+		if (!one) return nullptr;
+		const tref mask = normalize_arith<node>(tau::build_bf_and(tau::build_bf_neg(strides),
+			tau::build_bf_sub(strides, one)), std::identity{});
+		tref ever = hit;
+		for (const auto& m : moves)
+			ever = tau::build_wff_or(ever, tau::build_bf_eq(
+				tau::build_bf_and(m.left, mask), tau::build_bf_and(m.right, mask)));
+		return down ? tau::build_wff_neg(ever) : ever;
 	}
 
 	// With one delay and equal starting rows every residue follows
@@ -3583,8 +3679,15 @@ struct recurrence_values {
 			return nullptr;
 		if (written) for (const auto& [_, body] : rules->ordered)
 			if (reads_other_steps<node>(body->get())) return nullptr;
-		// Coalescing several residues requires finite rows of finite height.
 		const auto args = second_order::call_arguments<node>(ref_of(open));
+		const bool predicate = tau::get(form).is(tau::wff);
+		const size_t word = predicate && !args.empty() ? tau::get(args.front()).get_ba_type() : 0;
+		const bool words = word && !arith_overflow_off && !pack_widening_active<node>()
+			&& pack_modular_width<node>(word) && !pack_keeps_type<node>(word)
+			&& pack_type_has_arith_ops<node>(word) && std::ranges::all_of(args, [word](tref a) {
+				return tau::get(a).get_ba_type() == word; });
+		if (open == form && !words) return nullptr;
+		// Coalescing several residues requires finite rows of finite height.
 		if (max_shift > 1 && std::ranges::any_of(args, [](tref a) {
 			return !pack_type_is_finite<node>(tau::get(a).get_ba_type()); })) return nullptr;
 		const size_t next_index = max_lookback + 1;
@@ -3612,7 +3715,6 @@ struct recurrence_values {
 				if (tau::get(part).is(tau::capture) && tau::get(part).data() == n.name)
 					return nullptr;
 		}
-		const bool predicate = tau::get(form).is(tau::wff);
 		const auto seed = pass.rule_of(prev, rule_counting);
 		if (seed.fit != rule_fit::takes || tau::get(seed.body).find_top(is_definition_call<node>))
 			return nullptr;
@@ -3637,6 +3739,18 @@ struct recurrence_values {
 			if (!*same) return nullptr;
 		}
 		round.count(*rules);
+		if (words && (s.equals_T() || s.equals_F())) {
+			if (tref v = word_orbit(args, tail.body, seed.body)) {
+				if (open == form) return v;
+				const auto actual = second_order::call_arguments<node>(ref_of(form));
+				subtree_map<node, tref> instance;
+				for (size_t j = 0; j < args.size(); ++j) instance.emplace(args[j], actual[j]);
+				return tau::get(v).substitute(instance);
+			}
+		}
+		// At independent names the ordinary search already iterates
+		// whole rows. Only an instance has a second end to follow.
+		if (open == form) return nullptr;
 		auto chain = [&](bool up, tref next = nullptr) {
 			const tref bound = predicate ? (up ? tau::_T() : tau::_F())
 				: (up ? tau::_1(type) : tau::_0(type));
@@ -5272,7 +5386,6 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 	// hold one would never repeat.
 	if (outer) steps.others.missing.choices = nullptr;
 	TAU_TRY_VOID(steps.follow_indexes());
-	steps.prepare();
 	auto answer = steps.search(fallback, first, last, written);
 	if (answer.has_value() || !(steps.countdown || steps.needs_table)) return answer;
 
@@ -5341,8 +5454,9 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 		for (size_t j = 0; j < given.size(); ++j)
 			needs_text |= used.contains({ main_sig, j }) && reads_other_steps<node>(given[j]);
 	}
-	if (!direct && !rules->partial && !others.missing.variable && !needs_text && subjects.size() > 1)
-		if (tref v = settled_value(subjects[1], written); v && !holds_fresh(v)
+	const tref whole = direct ? nullptr : prepare();
+	if (whole && !rules->partial && !others.missing.variable && !needs_text)
+		if (tref v = settled_value(whole, written); v && !holds_fresh(v)
 			&& !tau::get(v).find_top(is_definition_call<node>)) return reduced(v, values[0].kind);
 	// The text of the call for a value of it. Beside a question for the truths of missing
 	// comparisons the value holds the same marks, unless an argument has reads of its own.
