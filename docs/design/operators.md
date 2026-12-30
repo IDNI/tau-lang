@@ -112,9 +112,9 @@ puts a trailing complement on the result. A space or an explicit `&`
 keeps the product.
 
 At each quotation depth the declaration check includes explicit element
-uses and the head of a linked letter substitution. A linked table stores
+uses and the head of a linked letter substitution. A linked function stores
 its head as a variable of the result algebra. Counting that variable
-again as a scalar would give the table two types. `constant_uses` reads
+again as a scalar would give the function two types. `constant_uses` reads
 the head once and descends into the actual arguments. An untyped adjacent
 call can still take its kind from a caller or another reached rule.
 
@@ -239,10 +239,12 @@ on which the comparison matters, at the same step. A moving read left
 over after the guard and column reductions still needs a whole question.
 The same refusal applies when the full
 question has no applicable bound, including general moving applications
-of a hom or xhemi. A Boolean function instead has its fixed corner
-table even over an infinite element algebra.
+of a hom or xhemi. A Boolean function has a fixed number of coefficients
+even over an infinite element algebra.
 
-In a run, read the guards on the whole expanded rule first. If they
+In a run, read the guards on the whole expanded rule first. The same
+guard holds inside an element quantifier at that step unless the binder
+hides the guarded name. If the guards
 cover every call of a name, keep its named images. Under `o1[t] = p`,
 `r(o1[t]) = 0` commits just the image that `r(p) = 0` commits. Both
 allow a later revision asking for `r(p') = 1`, witnessed by the block
@@ -378,7 +380,7 @@ and checks that operands requiring a common choice agree. For an
 xhemi only an attained zero suffices on its own. The term binder stays
 at the argument until inference checks the original application.
 An address at another step is still read by the comparison, also in a
-typed constant table (`element_at`).
+typed function constant (`element_at`).
 
 **A pass of its own, before the functions.** The alternative was to add operators as rules
 to `so_eliminate`. Every rule there may use `f(t) = f(1) & t | f(0) & t'`, so each would need
@@ -390,19 +392,18 @@ term that it does not read, so `h(f(x))` needs nothing special.
 independently. `@in(h@d, t)` checks the domain and `@out(h@r, y)`
 the range. The name for the image belongs to the enclosing scope.
 
-Check the declaration before opening any table. Bind its parts after reading
+Check the declaration before expanding a function. Bind its parts after reading
 the body, since an annotation on a call can supply a missing result base.
 For a substitution or a kernel, either side can supply the common base.
-For a table of functions the
-points at which the argument is evaluated have the type of the domain's base,
+For a function argument the points at which it is evaluated have the type of the domain's base,
 even when the only test at a point is equality to zero. A written kernel takes
 its coefficient type from the declared algebras. When testing membership in
 `sbf[n]`, the same argument positions count as when evaluating the kernel.
 
 **`gh`, `lh` and operators on functions are no new kinds for the engine.** A `gh` is a tuple of
 functions, an `lh` one function of k + m arguments, its relation. A function of k arguments over
-B is a table of 2^k elements of B and every operation goes point by point, so a `hemi` between
-functions is a union of `hemi`s between the bases, one for each pair of points; a `hom` is
+B has 2^k coefficients in B. Every operation goes point by point, so a `hemi` between
+functions is a union of `hemi`s between the bases, one for each pair of points. A `hom` is
 one in which the parts at different points of the domain are disjoint and make 1 together. The other
 way, the conditions above on the function algebra itself, is right as well and shorter to
 state. It would need zero tests of functions in this pass.
@@ -471,7 +472,7 @@ There is no corresponding block syntax for `xhemi`.
 - Transitive and symmetric hemis.
 - The two axioms for constants and constants of kind `gh` or `lh`.
   Constants of kind `hemi`, `hom` and `xhemi` can take or return
-  function tables. These applications require total arguments.
+  functions. These applications require total arguments.
 - Printing solutions for operators other than element-valued constant
   hemis. A block whose argument applies an element to several values
   can still fail to print the resulting element.

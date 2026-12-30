@@ -122,7 +122,10 @@ One-sided fills in `cached` and `memoised` drop a result after a departure.
 Fills that must return a reference require the form throughout.
 
 **A question inside a question is asked as if alone.** Whether a constant of type `tau` is 0
-is a decision of its own, asked in the middle of another one, and its answer is kept.
+is a decision of its own, asked in the middle of another one. For a value
+on its way to `u`, only the question with the move and history put in
+can keep its answer. `tau_ba::decide` calls `anti_prenexing::taint` to
+prevent reuse of the enclosing normalization with another move.
 The programs of that value choose their constants. A run that has already
 chosen a value for the same name at another depth can use the same answer.
 `own_question_scope`, which every operation of the algebra holds, sets aside what the

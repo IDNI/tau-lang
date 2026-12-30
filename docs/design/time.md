@@ -129,8 +129,11 @@ turns `x[t-k]` into a read of the fixed step u−k. The pass runs when a
 constant is decided or compiled. Its value and printed form stay as
 written.
 
-Every read of the same stream at the same past step has one value.
-In an update a read of a step the run has played uses that history.
+In the past of a constant every read of the same stream at the same
+step has one value. An update uses the history of the run up to and
+including the step that writes `u`, even when the text was stored
+earlier. Comparing offers and taking an update have separate rules
+for steps before an output existed.
 See [tau_algebra.md](tau_algebra.md) and [revision.md](revision.md).
 
 **Calls before the start check.** `typed_with_definitions` types a

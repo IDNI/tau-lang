@@ -49,6 +49,11 @@ the clock set.
 `historically` are kinds of `since`. The flag is the usual one,
 `f = q || (p && f one step before)`.
 
+At the first step of a clause `at_first` replaces a since or trigger
+under no other temporal operator by its right operand. It looks through
+negation, conjunction and disjunction. An update first brings in what
+the run remembers of the preceding steps.
+
 **3. Where no rule of step 1 applies**, as for untils nested on both sides or a past
 operator over a future one, the formula is *followed*: after each step what it still
 asks is a conjunction of disjunctions of its untils, and one flag says which
@@ -57,6 +62,11 @@ to a shape where these flags decide it. `tracked` splits the cases and
 `open_waits` sets the flags. A start asks once, an event asks for a goal
 from the start, and a recurrence asks for it again after each success.
 At a finite end only disjunctions containing a weak until may remain open.
+
+For a since with several goals on its right, `since_followed` separates
+the conjuncts that hold at every earlier step whenever they hold,
+such as `F a`. Each gets a since of its own with the remaining conjuncts.
+This avoids a flag for each subset of the goals.
 
 The flags and their guards use the same disjunctions as keys. The reduction
 removes redundant alternatives in reverse order, both for these guarded
@@ -190,7 +200,7 @@ its regions and distances determine both the verdict and the moves,
 including for recurring goals. A verdict alone need not yield an
 executable strategy.
 
-**Written updates.** A rule can hand `u` a value that reads the run.
+**Written updates in a strategy.** A rule can hand `u` a value that reads the run.
 At step `s` its first step is `s+1`, so its `o2[-1]` reads `o2[s]`.
 Before any code window for a strategy, `solve_data_game` finds the
 values marked `run_update`. The same decision applies to a trial, the
@@ -609,7 +619,7 @@ What the route leaves to the pipeline of [temporal_decisions.md](temporal_decisi
   formula names the value at the step that chooses it, as `ex x G(o1[t] = x)` does
   (then `x` is `o1[t]` there, and `o1` keeps it), or it is one value for all steps
   that are played alone (above). The search combines Boolean equations
-  of one step and checks a table entry by entry. A guard over data can
+  of one step and checks a function entry by entry. A guard over data can
   leave the choice open. `commute_quantifiers_over_time` moves negations
   inward and separates the cases of `<->`, `^^` and `? :`. In general
   `x` may be chosen after

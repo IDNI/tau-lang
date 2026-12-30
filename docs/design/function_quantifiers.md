@@ -26,15 +26,15 @@ few of them.
 | `so_link` | brings a parsed formula into the form below, before types are inferred |
 | `so_link_operators`, `so_written` | resolve dependencies, bind named images and distinguish a map fixed for the trace from a local choice |
 | `so_operators`, `so_types` | reduce operator blocks by direction, finite columns or values, and decide eligible atomless observations |
-| `so_points` | points of a table and the expansion at the corners reached by the arguments |
-| `so_coefficients` | one table for all occurrences of a function in a Tau tree |
+| `so_points` | expansion at the corners reached by the arguments |
+| `so_coefficients` | one set of coefficients for all occurrences of a function in a Tau tree |
 | `so_tau` | translates a Tau tree into the small representation of `so_ir` and back; the values of `solve` |
 | `so_ir`, `so_ops` | terms and formulas over one algebra, the one walk that rewrites them (`once`, `ir::over`) and the one that reads them (`ir::visit`), substitution, the test "is this term 0", and what is asked of a block of functions and of operators alike: which members share a variable, how far a quantifier goes in |
 | `so_rules` | the loop over a table of rules, one for functions and for operators |
 | `so_eliminate` | the rules that remove a block of functions, and their table |
 | `so_closure` | diagrams for implications between values, elimination for sums of values |
 | `so_own` | functions applied to variables of their own: few arguments are enough |
-| `so_inner` | remove or shorten the tuple common to whole tables |
+| `so_inner` | remove or shorten the tuple common to whole functions |
 | `so_prefix` | the rule for one equation under any order of `ex` and `all` |
 | `so_horn_clauses` | the least solution of Horn clauses at a corner and its neighbours |
 | `so_horn` | removes element variables where one step is exact in every algebra |
@@ -96,9 +96,10 @@ moved: type inference may learn the number from a use and the 0/1 restriction
 only later from a definition head. Keep what was settled only for the pass
 and the scope that settled it. The dependency walk uses
 the visible definition, its arity and fixed index coordinates. A temporal
-read in another overload cannot move the argument of this call. A name bound
-inside a term hides a function of the same name, also inside an argument. An indexed definition
-survives renaming of a local map.
+read in another overload cannot move the argument of this call. A binder
+hides the definition of the same name in applications with arguments,
+also inside another argument. An empty list always calls a definition.
+An indexed definition survives renaming of a local map.
 
 The same walk records partial operations in the bodies a call can reach.
 In `hemi(p -> y)(a)` the comparison needs a value for all three terms,
@@ -299,7 +300,7 @@ Only an invertible sum P supplies a unique definition for use in
 other equations. With a singular sum the other constraints stay
 together. For an open projection, ordinary closure gets the first
 choice of result. A printed witness can come from the interval,
-diagrams or the coefficient table.
+diagrams or the coefficients.
 
 **Sums of calls moved by offsets** (`odd_sum`, `even_sums`). Each call of the sum has the bound
 variables in the same places, each with an offset. An odd number of calls defines the function,
@@ -320,7 +321,7 @@ formula elimination. A rule parameter can still become a missing stream
 read, whose star matters at the enclosing comparison. After expansion, `resolve_values`
 uses the identity for free coordinates. It leaves quantified coordinates
 intact so that `even_sums` sees the original translates, including when
-`solve` is asked for the table. The last use, in `with_type_from_calls`,
+`solve` is asked for the function. The last use, in `with_type_from_calls`,
 is a retry for an unresolved free function. There the normalizer has
 already tried elimination and can remove a remaining bound argument.
 
@@ -360,7 +361,7 @@ region allows it on. Several such requirements over a finite base can
 share a bit. Keep all their masks in the same decision. Over an atomless
 base the separate inequation rule can split a nonempty region.
 
-If closure declines and the functions inside arguments have small tables,
+If closure declines and the functions inside arguments have few coefficients,
 `open_inner` names the coefficients they reach, bound outside the
 quantifiers over elements, and tries closure again on the outer functions. Setting every inner row to zero
 can prove unconditional success. Any other result leaves all rows free
@@ -371,17 +372,17 @@ an additional inequation. Otherwise request a term from the diagram.
 Substitute scalar choices into the term and the remaining conditions.
 A candidate for a crisp function must use only bit coefficients. An
 unsplit symbolic answer is printed with the original formal positions,
-including unused arguments. The ordinary table path remains available.
+including unused arguments. Expansion at the corners remains available.
 
 The last method is Gaussian elimination for sums in the Boolean ring. For
 `f(x ^ y) ^ f(x) ^ f(y) = 0` each corner of x and y gives a linear equation
-in table entries. Calls at the same arguments use the same column, so two
+in the coefficients. Calls at the same arguments use the same column, so two
 copies cancel. Each pivot expresses one column in terms of lower columns on
 the part where its factor holds. Reduce an incoming row from the highest
 column down. Earlier rows can stay as they are.
 
 In `f(x,0,0,p) ^ f(x,0,1,p) ^ f(x,1,0,p) = x`, each setting of x selects
-disjoint table entries, and p is fixed throughout. One row with three
+disjoint sets of coefficients, and p is fixed throughout. One row with three
 columns suffices for all x and p. A universal variable can stay symbolic
 when each function in its equation sees it at a fixed place across all
 calls. The method enumerates it if it also occurs in an argument that
@@ -398,7 +399,7 @@ methods on different cells of the constants. A trial whose diagrams pass 100000
 nodes (`closure_nodes`) declines, and the other rules go on.
 
 For a closed request with no unread terms or atoms, try closure and
-the inner-table rule again after each opening. Decide this at entry,
+`open_inner` again after each opening. Decide this at entry,
 before any splitting or lifting. A formula with free names keeps the
 order that produces its printed projection. A request for a function
 goes through `solve_for` separately. During one elimination each trial
@@ -420,7 +421,7 @@ Any part left by the quick decision goes to `anti_prenex` as for `qelim`. On bot
 rebuilds the same binders around the result. The bit pass looks under
 connectives for the head of each such prefix.
 
-A table that a formula reads by address, `all a, b (o[t](a, b) = ...)`, is such a prefix. Written
+A quantified call on a stream of functions, `all a, b (o[t](a, b) = ...)`, is such a prefix. Written
 out, its term selects a different variable at each corner. With k places there are
 r = 2^k such variables. On bits, after reading them and before reading the
 address, the diagram of the lookup has 2^r possible residual functions.
@@ -458,15 +459,15 @@ way in every such build. When it is spent, the rules and the expansion go on:
 a budget chooses a method and never refuses a formula.
 
 **The number of arguments is independent of the method.** The linker
-records the arity. A rule that uses only the calls need never enumerate a
-table. When a table is needed, `at_corners` follows just one branch at an
+records the arity. A rule that uses only the calls need never enumerate the
+coefficients. In an expansion, `at_corners` follows just one branch at an
 argument that is already 0 or 1. Repeated occurrences of the same argument
 in a call share one choice of bit. The key is a vector of bits, one per
 argument. The calls of one function share a coefficient at each point.
 In the translation for the SAT solver a coefficient belongs to the
 quantifier of its function, wherever it is first reached. Keep a contiguous prefix
 by ordinal and use sparse keys for gaps and tuples too wide for a word.
-A complete table can still cost 2^k elements.
+A full expansion can still cost 2^k elements.
 
 **The position of the quantifier determines when the choice is made.**
 `functions_over_time_as_elements` writes a function bound across time over
@@ -481,18 +482,18 @@ or 1. This condition restricts the witnesses of `ex` and the instances of
 
 Functions require Boolean algebras. A stream of functions is played as one stream
 for each value at zeros and ones (`o1.b0`, `o1.b1`). A declaration registers
-those rows in the stream layout. Both the declaration and each application
+those entries in the stream layout. Both the declaration and each application
 read the same list of argument bits, first argument changing fastest.
 In `o1.b01` the first argument is 0 and the second is 1. A member of a
-tuple that is a function has its rows below its own name, `o1.price.b1`,
+tuple that is a function has its entries below its own name, `o1.price.b1`,
 and the stream layout keeps the member whole for the reads. `adt_stream_rows`
-in `adt_flatten.tmpl.h` is the one place that lists the rows for a
+in `adt_flatten.tmpl.h` is the one place that lists the entries for a
 declaration. Listing all 2^n is the way for small n only. A fixed
-application needs only the reachable rows. A declared output still writes
+application needs only the reachable entries. A declared output still writes
 the function whole, so `add_other_entries` in `io_context.tmpl.h` makes the
-other rows outputs of the run, which plays 0 for them. An equality of whole
-tables includes all rows, even against 0 or 1. It must be expanded
-before a split into independent parts can separate those rows.
+other entries outputs of the run, which plays 0 for them. An equality of whole
+functions includes all entries, even against 0 or 1. It must be expanded
+before a split into independent parts can separate those entries.
 
 **A relation at one step.** The linker keeps the arguments for typing. The
 temporal reduction can still treat a whole quantified comparison as one
@@ -505,7 +506,7 @@ the data on an edge, leaving its destination, player and clock intact.
 
 There is an earlier use of the same split. After typing and opening
 function applications, `separate_table_rows` can expose the comparisons
-of a relation between tables before normalization. For example, each
+of a relation between functions before normalization. For example, each
 corner of `all x (a[t](x) & b[t](x)) = 0` reads a different pair of
 entries. Neither side alone selects one entry. At this point
 `independent_step_rows` requires ordinary reads of the current step,
@@ -537,7 +538,8 @@ a link to a later bit.
 the corresponding read of o at k. In `temporal_binders::prepare` the
 search for a forced value at a clock change combines the Boolean
 equations of the step. Two inclusions can fix the same value as
-one equation. This applies to individual rows of a table too. It substitutes into the entire scope, so a change at k+1
+one equation. This applies to individual entries of a function too.
+It substitutes into the entire scope, so a change at k+1
 can still falsify the requirement. An input guard left at k supplies no
 such equation. A different trace can supply a different witness, whereas
 a function constant still has one value across traces.
@@ -550,9 +552,7 @@ ex c G (D -> R(c))  =  G (D -> ex c G R(c))
 all c F (D && R(c)) =  F (D && all c F R(c))
 ```
 
-In the first line the witness at the first step of D works throughout
-the suffix. Conversely a single witness works at every step of D.
-The second line is the dual. If the rows have distinct coefficients
+If the rows have distinct coefficients
 and each names its coefficient by an equation, the first choice
 distributes over the conjunction of rows. The dual distributes over
 a disjunction of disequations. Each inner choice now falls under
@@ -565,17 +565,17 @@ The function rule selector can call `separate_table_rows` after opening
 the coefficients in `as_applications`, before `keep_quantified_values`.
 The fixed-step rule above remains available for other scopes and types.
 
-**A table read by an update.** A run can write a quotation at one step
-and zero at every other step. The quotation can read a whole table
+**A function read by an update.** A run can write a quotation at one step
+and zero at every other step. The quotation can read a whole function
 from the played prefix when revision takes it. A positive assignment
 to a single output need only copy the text. In `run_program::normalize`,
 `disjoint_update_copies` uses the clock sets of `early_time` to check
 that each sample has at most one such assignment. A fixed date always
 names the same sample. Two overlapping assignments can force the quoted
 set to equal zero or one and thereby constrain a bit of the played
-table. They keep the ordinary comparison of values at the move.
+function. They keep the ordinary comparison of values at the move.
 
-A function constant has a constant for each corner of its table. The name
+A function constant has one constant per corner. The name
 includes the argument bits. An application uses `table_at`, so no other
 corner is needed for an argument already equal to zero or one. Calls of a
 definition and later steps use the same names. The existing depth of an
@@ -597,12 +597,12 @@ parenthesis might already have become a product, or an argument list
 with several entries might still lack its declaration. The second read
 and the typing of each value use the collected types for that depth.
 Only types pass between blocks. Separate nonemptiness questions may
-choose different tables.
+choose different functions.
 
 A rule written before the type is known holds `<:c>(x)` as `@adjacent`, with the prime
 recorded separately. The type determines how to apply the constant. A written `&` always means a product. A comma in the
 argument list permits a direct call of a function of several arguments,
-which uses the same table in the same argument order as a parameter.
+which uses the same coefficients in the same argument order as a parameter.
 
 **The argument of a call says what kind of function it is.** A parameter is a
 function when its head writes a type of functions. Its variable has the type of the
@@ -654,15 +654,13 @@ checks that definition against the Boolean function type.
 elements. Equal terms and complements share a choice. When fewer
 bound elements than distinct terms occur and only Boolean operations
 act on those elements, it can split on the elements instead. A call
-without bound elements need not open a larger table than its companions.
+without bound elements need not expose more coefficients than its companions.
 
 **A call can be a coefficient.** In a Boolean term over words,
 `is_pure_term` reads a call as one coefficient when the whole call is
 free of the block being eliminated. The same applies inside a fixed
 sum such as `f(0) + a`. Only a Boolean function can be expanded at
-its corners. With `a = f(0,c)` and `b = f(1,c)`, its equation
-`f(y,c) = 0` says `a & y' | b & y = 0`. Every set bit of `a` must be
-in `y` and every set bit of `b` outside it. Thus
+its corners. With `a = f(0,c)` and `b = f(1,c)`, the formula
 
 ```
 ex y:bv[64] (f(y,c:bv[64]) = 0 && y != 0)
@@ -717,10 +715,10 @@ first. Equal argument tuples must receive equal values. A conflicting
 choice contributes 0 to a join or 1 to a meet. Shorter calls retain
 the remaining letters, and a bare element retains them all.
 
-The constant zero and one tables attain their endpoints at every
+The constant zero and one functions attain their endpoints at every
 address, even in `f(f(0))`. Moving a join or meet through an operator
 still needs preservation of the corresponding endpoint and a total
-address. Keep the table binder on the call for type and arity checks.
+address. Keep the function binder on the call for type and arity checks.
 
 An element or stream read from outside the block has fixed values at
 these points. A bound element has a variable at each point. Only a
@@ -736,9 +734,9 @@ the entry at zero is independent of the first letter. The equality
 fixes b1 uniquely and g stays free. A second argument list on `g(0)`
 would ask for another function application.
 
-In an atom where every application uses the same table in every part,
+In an atom where every application uses the same coefficients in every part,
 only letters in the constants can distinguish two parts. This includes
-tables with bit coefficients and bound projections of the full split
+functions with bit coefficients and bound projections of the full split
 width. Keep one assignment per restriction to those letters,
 filling unused positions with zero. This removes repeated conjuncts of a zero test and repeated disjuncts
 of a nonzero test. The cache includes the positions, since two atoms
@@ -746,8 +744,8 @@ can share a subterm and use different letters. An ordinary element, a
 shorter projection with separate coefficients, an outside parameter
 or an opaque term still gets the full split.
 
-A stream table names a row only when the address can select it.
-`stream_at` uses the same corner expansion as a constant table. Each
+A call on a stream of functions names an entry only when the arguments can select it.
+`stream_at` uses the same corner expansion as a function constant. Each
 fixed bit selects one branch and every occurrence of an equal argument
 selects the same branch. The row name still spells all address bits.
 The fixed factors of one stay until inference checks their written
@@ -799,8 +797,8 @@ function nothing is written twice, and they leave one by one.
   (`is_function_in`).
 - A pass that builds the argument of a call anew keeps the data of its `ref_arg`.
 - Functions are recognized after declared types are resolved and before types are
-  inferred. What a name means is settled by the quantifier that binds it: a call of a
-  bound name is an application or an error, never a call of a definition.
+  inferred. A quantifier settles the meaning of an application with
+  arguments. A call such as `c()` still goes to the definition of `c`.
 - A function type written on a free name or inferred by comparison holds for the
   expression. The linker reads its applications as it does under a quantifier.
   The printer puts a non-default type on the first free application.
@@ -823,6 +821,10 @@ function nothing is written twice, and they leave one by one.
 
 ## What is missing
 
+- A function constant can fail to take a pair as two arguments.
+  A function in a tuple stream can fail to take two arguments
+  without its type at the call. The questions marked `open` in
+  [functions_by_reading.txt](../../tests/repl/regressions/functions_by_reading.txt) show both.
 - A call of `sbf[k]` with k varying arguments can still reach all 2^k
   coefficients.
 - The solver is asked first when a plan would name more than

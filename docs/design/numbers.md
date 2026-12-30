@@ -247,6 +247,9 @@ for the order in which the body, calls and defaults supply these types.
 In a function `guess_numbers` gives a bare numeral in `min` or `max`
 the width required by its position, then tries the operand beside it.
 At a shared position it uses the wider of the available operand types.
+The printer keeps a conversion between signed and unsigned words in
+`min` and `max`. Dropping it would leave operands of different families,
+even when the result type alone gives the width.
 An indexed function must keep one result type. It can use `min` and
 `max` under `overflow off`, but the operations tested by `can_wrap` are
 refused. Division and remainder in this mode need a formula to carry

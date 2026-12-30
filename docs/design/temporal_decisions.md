@@ -496,9 +496,11 @@ the user than in the tests.
     the same inputs. A common output or rigid name joins the parts.
     Finite traces keep a single choice of the end for the whole formula.
 
-- **A value compared with zero.** `A = 0` requires emptiness for every
-  past. `A != 0` needs a program for one past. See [the tau algebra](tau_algebra.md)
-  for shared choices and [revision](revision.md) for a value passed to `u`.
+- **A value compared with zero.** For a value on its own, `A = 0`
+  requires emptiness for every past. `A != 0` needs a program for one
+  past. For a value passed to `u` the comparison belongs to the step
+  that writes it. See [revision](revision.md) for a run and
+  [the gap in verdicts](tau_algebra.md#what-is-missing).
   - `tau_ba::decide` applies definitions and settles divisions first.
     When a value quantifier stays over time, `constant_at_step_zero`
     starts the written statements before temporal normalization.

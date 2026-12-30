@@ -123,8 +123,10 @@ keep their own symbols.
 does not by itself replace the text used for revision. A value can
 read the history of the run when it reaches `u`.
 
-`with_updates_marked` follows values passed to `u`, including constants
-passed on by another update. For a marked value (`run_update`),
+In a run `with_updates_marked` marks constants on the way to `u`,
+including those passed on by another update. The start belongs to the
+step at which `u` takes the value. A copy made earlier keeps the text.
+For a marked value (`run_update`),
 `tau_ba::decide` reads each literal against the same past and candidate
 move before deciding the set or its complement. At the next step the
 update reads that move as step -1. While the outputs are open,
@@ -196,19 +198,24 @@ turn out together, and where that is no more than one way for each of them
 and one more, `decide` asks every way with its truths put in. Elsewhere one
 game has the value as a constant.
 
-A step before an output existed has no such sample. In a comparison
-a read of that output stays a read of its own past. Values of which the
-run played nothing are compared as they are written, after every past,
-so `O` of a conjunction stays below `O` of one of its members. If a value
-also reads the clock or a stream of the run, `truth_in_comparison` gives
-each comparison one truth at each such step, named by its text and the
-step. `tau_ba::decide` then reads every value of the comparison with these
-truths, and a past operator says what the steps played make of them. So
-`O` of a conjunction is below `O` of its members there too, and an operator
-agrees with a lookback to one of its steps. `O (o9 = 0)` and `O (o9 = 1)`
-can both be false. A comparison with a step to come, or with a name that a
-quantifier binds, has no one truth. There the operator speaks of the read at
-its date, as a direct read of that step does.
+**An output before it existed.** `update_literal_at_step` checks whether
+the run supplies any part of the past. `tau_ba::decide` uses one reading
+for all operands, including the literals of a complement.
+
+- If no value reads a stream of the run or its clock `run`, the past
+  consists of values. Each output at each earlier step has one unknown
+  value, even in a comparison with a later input. A local constraint on
+  `t` supplies no part of the run. An input the run never read also has
+  one value per step. A past operator over an input needs the length of
+  the played prefix even when every sample was skipped.
+- If any operand uses the run, the others use that same prefix.
+  `truth_in_comparison` names a test on a missing output by the
+  comparison with its reads dated. Two tests of the same bit at the
+  same step, `o9 = 0` and `o9 = 1`, can both be true or both false.
+  Repeating the test shares its truth, also across literals and under
+  a past operator. A direct read and a lookback to the same date agree.
+  A test involving a future step keeps its dated reads. Under a past
+  operator a bound name can likewise require the dated comparison.
 
 **Taking the offer.** For skipped inputs `for_every_unread_set`
 asks for one program in the intersection of all `A(v)`. Even if
@@ -307,7 +314,7 @@ can sometimes decide `{ A } & { B }` separately.
 `{ always o1[t] = o1[t-1] }` as an update after `o1 = 1` asks for 1, after `o1 = 0` for 0.
 So a value is one set of programs *for each past*, a past being the values of the
 streams, inputs too, before step 0. The operations work past by past, and all the
-constants in a comparison share the past. Outside a run `=` and `<=`
+constants in a comparison share the past. For values on their own `=` and `<=`
 compare the sets for every past. `!=` asks for a difference at some
 past. On finite traces a fixed negative index still names a past
 value. A relative read before the start follows the finite boundary
@@ -456,6 +463,10 @@ the depth of the running specification.
 
 ## What is missing
 
+- A verdict can miss the step that writes a value to `u`.
+  `verdict_of_tree` asks the written formula without the interpreter's
+  reading of the move. Then `sat` and `valid` can compare the value over
+  every past. See the [example in the release notes](../../CHANGELOG.md#known-faults).
 - Splitting an intersection for a verdict gives no program of the whole.
   `run` plays the compiled specification with all its predictions.
 - The [direct route](fixpoint_route.md) has no game for a compiled set that reads a step

@@ -201,6 +201,9 @@ aliases. In these definitions the argument positions stay separate while
 the result is open. The ordinary inference rounds let a later definition or
 a later use of a stream settle it. A result annotation constrains the result.
 
+A definition entered alone can wait for its first use, including a use
+in a quotation or through another definition. This holds under
+`overflow off` even for a cast with an operand of unknown width.
 After the body and the calls have supplied their types, `take_one_type`
 gives the remaining parameters the common type of the other parameters.
 When none has a type it uses the result type if known. This applies at
@@ -215,7 +218,9 @@ sum by a sixteen-bit product leaves the stored caller expecting nine bits.
 The diagnostic names the caller, both widths and the function that changed.
 Defining the caller again lets the ordinary width rule type its body anew.
 
-The rules of a recurrence share their types. A type given by
+The rules of a recurrence share their types. Each body keeps the
+arithmetic in force where that rule was stated, even when a text
+replaces just the initial rule of a stored recurrence. A type given by
 any rule takes precedence over calls and defaults. `validate_rr_types_in` refuses
 a call that disagrees with it.
 
@@ -429,14 +434,17 @@ read as an equation between products of one-letter names. Before the line is
 cut into commands, the declaration word is marked, by the same pass that
 collects the declared type names for a conditional. The grammar reads it as a
 declaration where one fits there, and as letters where not.
+The name pass leaves a colon at the depth of each `?` for the
+conditional. The name after it can name a type elsewhere. A comma in
+a list of bound variables inside a call does not start another argument.
 
 **Names.** `transform_ref_args_to_captures` collects parameter terms in
 the head. It uses the same typed term for an argument on its own and for
 one inside an expression. In the body only occurrences of head parameters
 become captures, stopping at a binder of the parameter.
 
-A name that a quantifier binds is no call: in `ex f all x f(x) = x` the `f` is the
-bound one, whatever `f` is defined as. A free name in a body never comes under a binder around
+In `ex f all x f(x) = x` the `f` is the bound one, whatever `f` is defined as.
+The empty argument list in `f()` still calls a definition. A free name in a body never comes under a binder around
 the call. The binder is renamed where it would. The binders of elements are kept apart by
 their numbers.
 
@@ -515,34 +523,18 @@ gives 1 forever under the zero map. Under identity the rows alternate
 between 1 and 0, so the default result is 0. The caller can test the
 same column to distinguish the two cases.
 
-On an infinite domain, a step can introduce a fresh image at every
-round. For example, shifting each free Boolean generator to the next
-is a hom. Starting at the first generator and adjoining it to the
-image of the previous row gives a strictly increasing sequence.
-Searching for a repeated symbolic row need never end.
-
-`fixed_point_transformer::operator_rounds` expands plain helpers and
-checks for a seed s at zero and a single step F at each later index.
-The step can read the previous value at the same tuple. The proof
-uses independent parameters for the tuple, and two arbitrary elements
-x and y subject to y = F(x). Write A for s ≤ x ≤ y and B for y ≤ x ≤ s,
-in the Boolean order. The proof obligations are
-
-- At x = s, A or B holds.
-- A implies y ≤ F(y), and B implies F(y) ≤ y.
-- Under A or B, each comparison P using the call has P(y) equivalent
-  to P(F(y)). Here a fixed actual argument can specialize its parameter.
-
-The first two establish that no tuple can enter a nonconstant cycle.
-The third makes each observed truth constant from the first successor
-on, including along an infinite chain. For instance, for F(x) = s | h(x)
-with a hemi h, every row contains s. Once a row strictly contains s it
-cannot return to s. If the first successor is s then s is fixed.
-The proof uses `operator_domain` as a premise for all choices of the
-maps. The indexed successor used in the question shares its images
+On an infinite domain a step can introduce a fresh image at every
+round. `fixed_point_transformer::operator_rounds` expands plain helpers
+and checks for a seed s at zero and a single step F at each later
+index. The step can read the previous value at the same tuple.
+For each operator allowed by `operator_domain`, the rounds at each
+tuple must stay ordered in one direction. Each comparison using
+the call must keep its truth from the first successor on. Here a
+fixed actual argument can specialize its parameter. The indexed
+successor used in the question shares its images
 with the caller. The comparisons are those in which this very call
 stands as written. `k(A())` and `k(1)` are two calls, also where
-`A()` is 1. If P(s) and P(F(s)) also agree for every comparison, the
+`A()` is 1. If every comparison also agrees at s and F(s), the
 seed itself answers the question. The trace writer keeps the successor
 with its written arguments, since one that folds away can still read
 a step that a finite trace does not have.
@@ -601,9 +593,8 @@ the opposite truth. Each alone must force that truth. With all reads
 set to the seed, the result must change from the seed exactly on an
 equality `A(x) = B(x)`. The equality can come from a repeated parameter
 or from the body. Each read gives a move from x to the tuple it reads.
-After k iterations the tuples that changed are exactly those that can
-meet the equality in zero through k − 1 moves. These sets grow and the
-word domain is finite, so the whole relation settles.
+At the fixed point the tuples that changed are exactly those that
+can reach the equality, counting also zero moves.
 
 Write `D = A - B` in wrapping arithmetic of width w. The first move can
 take a tuple into a smaller set. On that set each move M must add a
@@ -613,12 +604,8 @@ preserved by every move remain. It then proves this identity for **every**
 N and x by arithmetic normalization or by ruling out a counterexample.
 An unproved identity leaves the ordinary iteration in charge.
 
-From each first image `N(x)` the differences run through `D(N(x))`
-plus every sum of strides. Modulo 2^w these sums are exactly the
-multiples of the greatest common divisor of the strides and 2^w.
-Indeed, repeated addition of the stride with the fewest trailing
-zeros already gives all those multiples. For d the bitwise OR of the
-strides, the two sides at `N(x)` need only agree on the low bits selected
+For d the bitwise OR of the strides, the two sides at each first
+image `N(x)` need only agree on the low bits selected
 by `~d & (d - 1)`, all bits when d is zero. The initial equality counts
 separately. For example, `M(x,y) = (x, (y | {1}) + {1})` visits every
 even second word, and may start at an odd one. It reaches the diagonal

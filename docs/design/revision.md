@@ -414,8 +414,12 @@ An update written at step s holds from step s+1, which is its own step 0.
   and the earlier steps fixed. A preference orders only moves that meet
   the rule with their own update. The same convention applies to 1,
   equality and inclusion, and to each part of an expression that flows
-  to `u`. See [Comparing an offer](tau_algebra.md)
-  for unknown samples.
+  to `u`. See [the tau algebra](tau_algebra.md) for unknown samples.
+  The value can pass through several streams. `update_carrying_reads`
+  starts at `u[s]` and follows the comparisons back to the reads that
+  supplied it. With `u[1] = o4[0]` the stored text comes from step 0
+  and its `o2[-1]` comes from step 1. A fixed date, a shift or a clock
+  can leave other samples of the same stream outside the update.
 - **If the search finds no agreeing move**, it leaves only the current
   outputs open in each comparison because an outside offer must never
   stop a run that could go on. Thus `u[s] = 0` holds if no choice of
@@ -573,23 +577,26 @@ An update written at step s holds from step s+1, which is its own step 0.
   read it too. The old rules can use zero where they allowed any
   input. For the update `account_for_unread` and `first_steps_written_out`
   require one program for every reading. A running rule can give way
-  at that step. Before naming a skipped input in a refusal, Tau asks
-  whether supplying a value could help.
+  at that step. On refusal `refuse_unread_input_` asks whether some
+  value could help. For a set expression `refuse_unread_set_` asks
+  this of the whole expression. Both name the input unless the answer
+  rules out every value.
 - **A discarded sample** has one unknown value per stream and run
   step as well. Revision refuses a dependence on its value.
   `unplayed_steps::hangs_on` compares two assignments on the same
   continuation. A discarded bit makes `o1[-2] = x` true for just
   the x equal to the bit.
 - **A step before the run or before an output existed** has no sample.
-  Each comparison that needs it has a truth of its own at that step.
+  When deciding whether to take the update, each written occurrence
+  of a comparison that needs the sample has a truth of its own there.
   This truth is shared across the values of x, even in `o9[-2] = x`.
-  An entry of a table is an output of its own, and it is needed only
+  An entry of an output stream of functions is an output of its own. It is needed only
   where the arguments select it. `where_it_misses` writes that as a
   condition on them: `ex a o9[-2](a) != 0` is true if the run played
   `o9[-2](0) = 1`, and open at a = 1 alone. An entry is selected where
   the meet of all arguments, each as it is or complemented, is not 0.
-  So the condition is the table itself with 1 for each entry that is
-  missing and 0 for the others, compared with 0: at `(x, x')` the
+  Apply a function with 1 for each missing entry and 0 for the others
+  to those arguments and test whether the result differs from 0. At `(x, x')` the
   entries 00 and 11 stand under `x & x'` and are never needed. A `fex`
   or `fall` in a term needs an entry if some value of its variable
   selects it. A star decides the comparison under this condition too,
@@ -605,17 +612,16 @@ An update written at step s holds from step s+1, which is its own step 0.
   normal form where it can miss a read (`normalize_tau`). Over one bit
   the normal form of `o9[t-1] != 1` is `o9[t-1] = 0`, which is another
   comparison there, and the move chosen for the first would fail the
-  test of the second. An input that the run never had is no stream of
-  the run and gives a comparison no truth of its own. Its value is one
-  constant for all sets, unless a set beside it is compared after every
-  past: then it is a read of that past in all of them. A set with a past
-  operator that reads such an input is always compared after the steps
-  of its run, since what the operator says depends on their number.
+  test of the second. The earlier [comparison of the values](tau_algebra.md)
+  shares the same test at the same date across all its operands.
 - **The whole offer counts.** A single specification is checked on
   all continuations with the values already played in place. In a
   union, meet or complement ask whether one program can belong to
   the set for one choice of missing truths and lie outside it for
   another. A union may cover every choice even if one side varies.
+  The answer belongs to the whole offer. Checking its sides again
+  after choosing one could reject an offer whose other side covers
+  exactly the missing cases.
   See [the tau algebra](tau_algebra.md) for the separate questions
   of comparing the offer and taking it for all skipped inputs.
 - **Past operators** start with what the history supplies. A truth
@@ -681,19 +687,21 @@ An update written at step s holds from step s+1, which is its own step 0.
   equality and inclusion require agreement at every possible value
   of that sample. Inequality negates the whole equality.
 - `last_step_spoken_of` finds the step after which a set says nothing more.
-  The complement of such a set is a rule about that step and no goal: by then
-  the predicted inputs were left or a rule of the set was broken. A hidden
-  output tells whether they were, so a distant step costs what an early one
-  does. A complement with no end stays a goal beside it.
-  A past operator is read with the steps played first. Where the clocks of its
-  statement ask it at the first step alone, it is its right operand there, so such
-  a set ends too. Asked at a later step, it is a hidden output of the update, which
+  For the complement a rule asks whether by then the inputs have
+  differed from the prediction or a rule of the set has been broken.
+  A hidden output remembers this without a separate clause for each
+  intervening step. A test that needs a later fixed input waits for
+  that step. A complement with no end stays a goal beside it.
+  First fold in what a past operator remembers of the steps played.
+  At the very start of the run, with no preceding step, since and
+  trigger need only their right operand. A test confined to the first
+  step of the update leaves no later obligation. Asked at a later
+  step, a past operator is a hidden output of the update, which
   remembers what it says (`past_as_outputs`): over the past alone, and with the steps
   it asks read, it names no step after those of the set. Otherwise the complement
   stays a goal. A read before the first step of the update counts as any other one where the
   run played that step. The complement of a set that its clocks make empty asks for
-  nothing. Said as a goal, each of these made the older rules give way at later
-  steps, where the update asks for nothing.
+  nothing. The older rules can thus hold again at later steps.
 - An update that asks an input which its step did not read holds for each value of
   it, and its sets are written once for each case. A set that its clocks make empty
   or full in one of them is `F` or `T` there (`decided_by_clocks`), so that an
@@ -817,6 +825,13 @@ it leaves the revision number alone.
 
 ## What is missing
 
+- An input read only inside a quotation can be missed when the
+  value reaches `u` through another output. A comparison on several
+  steps can also tie two different tests of a missing output to one
+  bit. See [the known faults](../../CHANGELOG.md#known-faults).
+- A goal on separate outputs leaves the alternatives of a union open.
+  When a goal shares an output with one side, a later update can lose
+  that side. See [choices of an update](../../tests/repl/regressions/choices_of_an_update.txt).
 - Tau can still miss a witness outside `O` when a comparison inside
   it needs a step never played.
 - Whether the rule stays whole is asked once for all steps an update names. Where one of
