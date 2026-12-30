@@ -3520,6 +3520,9 @@ result<std::optional<solution<node>>> interpreter<node>::choose_update_move_() {
 			if (added && !prefix) {
 				const auto b = temporal_binders<node>::scoped(question);
 				if (const size_t n = undecided_parts(b)) {
+					for (bool value : { false, true })
+						if (const tref q = with_steady_conditions<node>(b.fm, value))
+							where->second.emplace_back(q, bound_kind::stronger);
 					// Trying a constant output strategy can settle a
 					// comparison between two otherwise undecided goals.
 					// This proves a win only. Keep the inputs universal.

@@ -1045,6 +1045,13 @@ static size_t undecided_parts(const temporal_binders<node>& b) {
 	return found.size();
 }
 
+template <NodeType node>
+static bool reads_updates_or_itself(tref fm) {
+	return any_read<node>(fm, [](tref v) {
+		return get_var_name<node>(v) == "u" || get_var_name<node>(v) == "this";
+	}) != nullptr;
+}
+
 // @p fm with each part that no decision procedure decides replaced by @p value, in the
 // normal form a run makes its program from: with true a formula that @p fm implies,
 // with false one that implies @p fm. nullptr when there is no such part, when one stands where it
@@ -1089,10 +1096,7 @@ static tref with_undecided_parts_as(tref fm, size_t parts, bool value,
 	auto over_time = [](tref n) { return is_quantifier_over_time<node>(n); };
 	if (!parts || parts >= undecided_parts_below
 		|| tau::get(fm).find_top(is<node, tau::ref>)) return nullptr;
-	if (!value && tau::get(fm).find_top([](tref n) {
-		return is_child<node, tau::io_var>(n)
-			&& (get_var_name<node>(n) == "u"
-				|| get_var_name<node>(n) == "this"); })) return nullptr;
+	if (!value && reads_updates_or_itself<node>(fm)) return nullptr;
 	const bool finite = ltl_finite_routing();
 	const bool one_trace = value && !atom_has_any_input<node>(fm);
 	const bool_carrier_scope<node> carrier(fm);
@@ -1298,6 +1302,60 @@ static tref with_undecided_parts_as(tref fm, size_t parts, bool value,
 	return normal.value();
 }
 
+// A formula that implies @p fm and has no such quantifier, nullptr when there is none:
+// each condition that stands beside the value of one has the truth @p value at every
+// step. `(all x F (i1[t] = x || o1[t] = 0)) <-> (all x F (i1[t] = x))` compares a formula
+// with itself where `o1[t] = 0` never holds. A program has to keep the conditions so,
+// thus one on inputs alone stays as it is, and one that negates another has the other
+// truth.
+template <NodeType node>
+static tref with_steady_conditions(tref fm, bool value) {
+	using tau = tree<node>;
+	if (ltl_finite_reading() || ltl_played_from_later_step
+		|| tau::get(fm).find_top(is<node, tau::ref>)
+		|| reads_updates_or_itself<node>(fm)) return nullptr;
+	// It reads no variable, whose value belongs to a quantifier.
+	auto is_condition = [](tref n) {
+		if (!tau::get(n).is(tau::wff) || has_temporal<node>(n)) return false;
+		bool chosen = false;
+		for (tref v : tau::get(n).select_top(is<node, tau::variable>)) {
+			const auto& t = tau::get(v);
+			const bool constant = t.child_is(tau::uconst_name);
+			if (!constant && !t.child_is(tau::io_var)) return false;
+			chosen |= constant || t.is_output_variable();
+		}
+		return chosen;
+	};
+	trefs statements;
+	append_leaves<node>(fm, statements, [](tref n) -> tref {
+		const tref op = op_of<node>(n);
+		return op && (tau::get(op).is(tau::wff_and)
+			|| tau::get(op).is(tau::wff_always)) ? op : nullptr;
+	});
+	const use_hooks_guard<node> hooks_on(true);
+	subtree_set<node> steady;
+	subtree_map<node, tref> truths;
+	for (tref s : statements) {
+		if (!keeps_quantifier_over_time<node>(s)) continue;
+		for (tref c : tau::get(s).select_top(is_condition)) {
+			const tref yes = to_nnf<node>(c),
+				no = to_nnf<node>(tau::build_wff_neg(c));
+			const bool holds = steady.contains(yes)
+				|| (value && !steady.contains(no));
+			steady.insert(holds ? yes : no);
+			truths.emplace(c, holds ? tau::_T() : tau::_F());
+		}
+	}
+	if (truths.empty()) return nullptr;
+	const tref rest = tau::reget(rewriter::replace<node>(fm, truths));
+	if (keeps_quantifier_over_time<node>(rest)) return nullptr;
+	const tref out = tau::build_wff_and(
+		tau::build_wff_always(tau::build_wff_and(steady)), rest);
+	LOG_DEBUG << "With the conditions beside a quantifier around a temporal operator "
+		<< LOG_VAL(value) << " at every step: " << LOG_FM(out);
+	return out;
+}
+
 // Work for the interpreter's trial of a program (interpreter::play).
 inline constexpr size_t undecided_question_work = size_t{ 1 } << 17;
 
@@ -1356,7 +1414,8 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 		output, &binders);
 	// Refused for a part that no decision procedure decides, the formula is answered
 	// where the answer does not hang on that part: F when it has no program with the
-	// part true, T when it has one with the part false (with_undecided_parts_as).
+	// part true, T when it has one with the part false (with_undecided_parts_as), or one
+	// after which no such part is left (with_steady_conditions).
 	// When none of these settles it, the formula is asked with the steps written out
 	// that its clocks leave (temporal_binders::clocked), else the refusal stands. A step
 	// after the first is asked of a run, which plays a formula and not one that
@@ -1367,14 +1426,9 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 	{
 		const size_t parts = undecided_parts(binders);
 		subtree_set<node> upper, lower;
-		auto asked = [&](bool value, size_t moves)
+		auto decided = [&](tref bound, size_t moves)
 			-> std::optional<result<bool>>
 		{
-			// Only the direct route tries first moves.
-			if ((moves && !ltl_fixpoint_route_param)
-				|| !time_budget_exhausted().empty()) return std::nullopt;
-			const tref bound = with_undecided_parts_as<node>(binders.fm, parts,
-				value, moves, value ? &upper : &lower);
 			if (!bound) return std::nullopt;
 			const auto& t = tree<node>::get(bound);
 			if (t.equals_T() || t.equals_F())
@@ -1403,6 +1457,15 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 			return decide_ltl_aba_realizable_by_cases<node>(bound,
 				start_time, false);
 		};
+		auto asked = [&](bool value, size_t moves)
+			-> std::optional<result<bool>>
+		{
+			// Only the direct route tries first moves.
+			if ((moves && !ltl_fixpoint_route_param)
+				|| !time_budget_exhausted().empty()) return std::nullopt;
+			return decided(with_undecided_parts_as<node>(binders.fm, parts,
+				value, moves, value ? &upper : &lower), moves);
+		};
 		auto lost = [&](size_t moves) {
 			// a strategy found with the parts true is none of fm
 			strategy_export_scope apart;
@@ -1415,15 +1478,20 @@ result<bool> is_ltl_aba_realizable(tref fm, int_t start_time, bool output) {
 				"a quantifier around a temporal operator");
 			return true;
 		};
-		auto won = [&](size_t moves) {
-			auto stronger = asked(false, moves);
+		auto won = [&](std::optional<result<bool>> stronger) {
 			if (!stronger || !stronger->has_value() || !stronger->value())
 				return false;
 			verdict = std::move(*stronger);
 			return true;
 		};
+		auto won_steadily = [&](bool value) {
+			return time_budget_exhausted().empty() && won(decided(
+				with_steady_conditions<node>(binders.fm, value), 0));
+		};
 		// the shorter questions first
-		if (!(lost(0) || won(0) || lost(1) || won(1) || lost(2))
+		if (!(won_steadily(false) || won_steadily(true) || lost(0)
+				|| won(asked(false, 0)) || lost(1) || won(asked(false, 1))
+				|| lost(2))
 			&& time_budget_exhausted().empty())
 			if (const tref written = binders.clocked())
 				if (auto exact = decide_ltl_aba_realizable_by_cases<node>(

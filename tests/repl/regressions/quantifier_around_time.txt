@@ -235,3 +235,19 @@ program_that_goes_round_256_values_meets_every_goal
 	slow
 	right T
 	> realizable G (all x:bv[8] F (o1[t]:bv[8] = x))
+
+# With o1 never 0 both sides are one formula, whatever the input does.
+a_condition_beside_the_value_can_stay_false
+	right T
+	> realizable (all x:sbf F (i1[t]:sbf = x || o1[t]:bv[1] = 0)) <-> (all x:sbf F (i1[t]:sbf = x))
+
+# The same where the condition reads the step before. At step 0 there is none.
+a_condition_on_the_step_before_can_stay_false
+	right T
+	> realizable (all x:sbf F (i1[t]:sbf = x || o1[t-1]:bv[1] = 0)) <-> (all x:sbf F (i1[t]:sbf = x))
+
+# With o1 always 0 the left side holds, and an input that stands still breaks the right one.
+a_condition_beside_the_value_that_has_to_hold
+	right ends
+	right no (^|\n)T(\n|$)
+	> realizable ((all x:sbf F (i1[t]:sbf = x || o1[t]:bv[1] = 0)) <-> (all x:sbf F (i1[t]:sbf = x))) && G (o1[t]:bv[1] = 0)

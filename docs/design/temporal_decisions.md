@@ -581,6 +581,12 @@ the user than in the tests.
     still reads the first input after substitution, it makes no further
     copies. It keeps that first copy if it is T or F or if the outermost
     choice on a single trace exposes another quantifier as a first move.
+  - *Conditions beside the value.* What stands beside x and reads no variable can be one
+    truth at every step. `(all x F (i1[t] = x || o1[t] = 0)) <-> (all x F (i1[t] = x))`
+    compares a formula with itself where `o1[t] = 0` never holds. If no quantifier around
+    a temporal operator is left then, a win under these invariants gives T
+    (`with_steady_conditions`). It is asked first, both for a verdict and for the values
+    of a move, as it has no undecided part. A loss says nothing.
   - *Clocks that end the operators.* `all z F ([t < 2] && o1[t] = z)` is
     `all z (o1[0] = z || o1[1] = z)`, a quantifier over fixed steps. Where all of these
     questions leave a formula open, its steps are written out up to the last of its
