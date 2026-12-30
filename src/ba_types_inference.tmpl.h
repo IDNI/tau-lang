@@ -2148,7 +2148,8 @@ tref with_settings_of_constants(tref n) {
 	return rewriter::replace<node>(n, kept);
 }
 
-// One type per predicate parameter, one for the result of a function. Only
+// One type per predicate parameter, one for the result of a function, and one per
+// parameter where the result has a width of its own (term_typing_state::said). Only
 // definitions can take a type from a call: one of this text from its calls
 // here, one that stands outside from those before. Two calls that give it two
 // types are an error that names both. True when one took a type, nothing after
@@ -2209,6 +2210,10 @@ std::optional<bool> types_from_calls(tref typed, std::map<rr_sig, size_t>& funct
 			+ " the type " + off_type_name<node>(type) + (earlier
 				? "; " + name + " takes another type once it is written anew" : ""));
 	};
+	for (const auto& t : std::exchange(st.said, {}))
+		if (const auto called = find_called(st.owners, t.definition);
+			called != st.owners.end())
+				give(*called, t.place, t.type, t.call->get());
 	std::map<rr_sig, std::set<size_t>> undefined;
 	for (tref x : tau::get(typed).select_all(is<node>({ tau::bf_ref, tau::wff_ref }))) {
 		const tref call = tau::get(x).first();
@@ -3756,7 +3761,14 @@ struct inference_walk {
 				ty.function_body = true;
 			}
 			tref typed = solve(ty, x, required);
-			return typed ? typed : x;
+			if (typed || error) return typed ? typed : x;
+			// The result can be known before the parameters, as over a cast.
+			const size_t result = ty.waits() ? 0 : ty.top_type();
+			if (relation && complete_type<node>(result))
+				if (const auto sig = get_rr_sig<node>(tau::get(relation).first());
+					state.computed.contains(sig))
+						functions.insert_or_assign(sig, result);
+			return x;
 		}
 		if (positions && !state.wrapping && needs_term_types<node>(x, true))
 			error = width_error{ "under overflow off a capture cannot be a term "
@@ -3811,6 +3823,20 @@ struct inference_walk {
 		return false;
 	}
 
+	// Passes to @p give each parameter of the head @p head that a call gave a type.
+	void types_of_calls(tref head, const auto& give) {
+		const auto sig = get_rr_sig<node>(head);
+		const auto it = state.owners.find(sig);
+		const auto within = it == state.owners.end() ? std::nullopt : it->second;
+		const auto args = (tt(head) | tau::ref_args || tau::ref_arg).values();
+		for (const auto& taken : state.calls(within)) {
+			if (!taken.place || !taken.belongs_to(sig, within)) continue;
+			const auto& a = tau::get(args[taken.place - 1]);
+			if (a.has_child() && a[0].child_is(tau::variable))
+				give(canonize<node>(a[0].first()), taken.type);
+		}
+	}
+
 	void open_binder(tref n) {
 		const auto& t = tau::get(n);
 		const bool definition = t.is(tau::rec_relation);
@@ -3838,32 +3864,36 @@ struct inference_walk {
 			// comparison. Only the result is constrained by a head type.
 			// A stored definition keeps its signature in either mode.
 			if (state.computed.contains(sig)) {
-				// A parameter can be annotated in the body. Only a
-				// parameter left open inherits the common parameter type
-				// or, when none gives one, the type of the result position.
+				// What the head and the body write holds first, then what the
+				// calls give. A parameter that is open still has the one type of
+				// the function: that of the other parameters or, when none
+				// gives one, the type of the result.
 				auto& params = names[tau::variable];
-				auto missing = std::ranges::count_if(params, [](const auto& p) { return !p.second; });
-				if (missing) {
+				auto open_yet = [&params] {
+					return std::ranges::any_of(params, [](const auto& p) { return !p.second; });
+				};
+				auto take = [&params](tref name, size_t own) {
+					auto it = params.find(name);
+					if (it != params.end() && !it->second) it->second = own;
+				};
+				auto take_one_type = [&] {
+					// Parameters of two types leave another one open.
+					const auto shared = unify<node>(names, untyped_type_id<node>());
+					const size_t* common = std::get_if<size_t>(&shared);
+					if (!common) return;
+					for (auto& [_, p] : params) if (!p) p = *common ? *common : type;
+				};
+				if (open_yet()) {
 					const trefs body_names = t[1].get_free_vars();
-					for (tref v : body_names) {
-						const size_t own = get_effective_ba_type<node>(v);
-						if (!complete_type<node>(own)) continue;
-						auto it = params.find(canonize<node>(v));
-						if (it == params.end() || it->second) continue;
-						it->second = own;
-						if (!--missing) break;
-					}
+					for (tref v : body_names)
+						if (const size_t own = get_effective_ba_type<node>(v);
+							complete_type<node>(own)) take(canonize<node>(v), own);
 				}
-				if (missing) {
-					auto args = unify<node>(names, untyped_type_id<node>());
-					if (take_error(error, args)) return;
-					size_t common = std::get<size_t>(args);
-					if (!common) common = type;
-					// The outer operation can already carry a written
-					// type (a cast target) before its bf wrapper does.
-					if (!common && t[1].is(tau::bf) && t[1].has_child())
-						common = get_effective_ba_type<node>(t[1].first());
-					for (auto& [_, p] : params) if (!p) p = common;
+				if (state.round == state.first && open_yet()) take_one_type();
+				if (open_yet()) types_of_calls(unwrap_to_ref<node>(binder), take);
+				if (open_yet()) {
+					if (state.round < state.counts) state.pending = state.counts;
+					else take_one_type();
 				}
 				const tref head = canonize<node>(unwrap_to_ref<node>(binder));
 				names[tau::ref].emplace(head, type);
@@ -3881,16 +3911,8 @@ struct inference_walk {
 			const auto sig = get_rr_sig<node>(head);
 			open_parameters = !options.use_defaults && !names.empty()
 				&& options.open->contains(sig);
-			const auto it = state.owners.find(sig);
-			const auto within = it == state.owners.end() ? std::nullopt : it->second;
-			const auto args = (tt(head) | tau::ref_args || tau::ref_arg).values();
-			for (const auto& taken : state.calls(within)) {
-				if (!taken.place || !taken.belongs_to(sig, within)) continue;
-				const auto& a = tau::get(args[taken.place - 1]);
-				if (a.has_child() && a[0].child_is(tau::variable))
-					take_error(error, resolver.assign(
-						canonize<node>(a[0].first()), taken.type));
-			}
+			types_of_calls(head, [&](tref name, size_t own) {
+				take_error(error, resolver.assign(name, own)); });
 		}
 		LOG_DEBUG << "Predicate definition, scope opened for its "
 			"head variables: " << LOG_FM(t[0].get());

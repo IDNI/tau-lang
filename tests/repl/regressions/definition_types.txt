@@ -298,6 +298,45 @@ maximum_in_a_function_types_its_bare_number
 	> f(x:bv[8]) := max({200}, x)
 	> sat f({100}:bv[8]) = {200}:bv[8]
 
+# README, The type of a definition. No argument has a type, so the eight bits of the result
+# go to x and y. The lesser of 3 and 5 is 3.
+minimum_without_types_takes_them_from_the_result_of_its_call
+	right T
+	> overflow off
+	> sat f(x, y) := min(x, y). f({3}, {5}) = {3}:bv[8]
+
+# Each argument gives its parameter eight bits. The lesser of two numbers has no order.
+minimum_without_types_takes_them_from_its_arguments
+	right T
+	> overflow off
+	> valid f(x, y) := min(x, y). all a:bv[8] all b:bv[8] f(a, b) = f(b, a)
+
+# The argument gives x eight bits, so the sum has nine: 200 + 200 = 400.
+sum_without_types_takes_them_from_its_argument
+	right T
+	> overflow off
+	> sat f(x) := x + x. f({200}:bv[8]) = {400}:bv[9]
+
+# Eight bits from the first call and four from the second are two types of one parameter.
+sum_without_types_is_refused_when_its_calls_give_two
+	right refused
+	right text gives f the type
+	> overflow off
+	> sat f(x) := x + x. f({3}:bv[8]) = {6}:bv[9] && f({3}:bv[4]) = {6}:bv[5]
+
+# The cast alone gives the body eight bits, and x has them, too. 15 and 3 have the bits of 3.
+cast_below_a_boolean_operator_gives_the_function_its_type
+	right T
+	> overflow off
+	> f(x) := {15} & (bv[8]) x
+	> sat f({3}:bv[8]) = {3}:bv[8]
+
+# The call says that x has four bits, before the type of the result could give it eight.
+argument_of_a_cast_keeps_its_own_width
+	right T
+	> overflow off
+	> sat f(x) := (bv[8]) x. f({3}:bv[4]) = {3}:bv[8]
+
 # README, Typed widths. The number has the type of the operand beside it, here of a cast to
 # four bits, whatever the parameter has. The larger of 3 and 9 is 9.
 maximum_types_a_bare_number_beside_a_narrowed_parameter

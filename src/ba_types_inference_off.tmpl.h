@@ -325,6 +325,9 @@ struct term_typing_state {
 	/// only set_heads changes the heads.
 	std::map<rr_sig, std::optional<size_t>> owners;
 	std::vector<type_from_call> from_calls;
+	/// What the calls of this round say of the places that a computed function leaves
+	/// open, also calls in a term that waits for a type itself (types_from_calls).
+	std::vector<type_from_call> said;
 
 	void set_heads(std::set<rr_sig> here) {
 		if (heads == here) return;
@@ -1089,7 +1092,8 @@ struct term_typer {
 					fail("unexpected argument " + off_str<node>(a));
 					return std::nullopt;
 				}
-				if (!f.ps) {
+				const bool computed = st.computed.contains(f.it.sig);
+				if (!f.ps && !computed) {
 					// The callee and mode decide whether guess_apart applies.
 					if (!i) f.apart_args = !wrapping && !has_ba_type<node>(ref)
 						&& !second_order::is_application<node>(ref)
@@ -1100,13 +1104,13 @@ struct term_typer {
 				}
 				// A parameter can supply a literal even at a fixed point.
 				// A free name there takes only the type of the call.
-				const size_t param = i < f.ps->size() ? (*f.ps)[i] : 0;
+				const size_t param = f.ps && i < f.ps->size() ? (*f.ps)[i] : 0;
 				// A head as written can name a parameter without naming
 				// the result. For a Boolean function they still share a
 				// type. Only a width rule or a known signature separates them.
 				const size_t result = segs[find(s)].type;
 				const bool known = complete_type<node>(result);
-				const bool own = st.computed.contains(f.it.sig)
+				const bool own = computed
 					|| (known && param && param != result && !f.it.sig.offset_arity
 						&& st.params.contains(f.it.sig));
 				if (!own && !known && parameter_types_argument<node>(param, a))
@@ -1116,6 +1120,10 @@ struct term_typer {
 					const size_t as = new_seg();
 					param_of[as] = { f.it.sig, a };
 					set_type(as, own ? param : segs[find(s)].type, a);
+					if (computed && !param) {
+						open_places.push_back({ f.it.sig, i + 1, as, ref });
+						open_places.push_back({ f.it.sig, 0, s, ref });
+					}
 					return std::pair{ at.first(), as };
 				}
 				return std::pair{ at.first(), s };
@@ -1413,6 +1421,19 @@ struct term_typer {
 	/// A call argument's segment and the parameter it must match.
 	struct param_req { rr_sig sig; tref arg; };
 	std::map<size_t, param_req> param_of;
+
+	/// A place that a computed function leaves open, a parameter counted from 1 or at 0
+	/// the result, and its segment in the call @ref ref.
+	struct open_place { rr_sig sig; size_t place, seg; tref ref; };
+	std::vector<open_place> open_places;
+
+	/// Keeps the types of the open places for the definition.
+	void say_types() {
+		if (read_only || waits()) return;
+		for (const auto& [sig, place, seg, ref] : open_places)
+			if (const size_t type = segs[find(seg)].type; complete_type<node>(type))
+				st.said.push_back({ sig, place, type, tau::geth(ref), 0 });
+	}
 
 	/// The target participates in the enclosing expression. Only a cast
 	/// written without a width can take its width from the source.
@@ -2496,6 +2517,7 @@ struct term_typer {
 		}
 		// Even an incomplete term can settle a name used in another atom.
 		write_back();
+		if (!err) say_types();
 		if (err || !complete || waits()) return false;
 		hold_numbers();
 		if (!err && !wrapping) check_arith_types();

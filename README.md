@@ -6326,6 +6326,13 @@ the definition calls. After `h(x) := x'` and `g(x) := h(x)`, `valid all a:sbf g(
 gives `sbf` to `g` and to `h`. A command that uses a definition and gives it no type gives
 it the default type `tau`, which it keeps, too.
 
+Under `overflow off` a function whose body has a width of its own, as a sum, `min` or a cast
+has, takes the type of each parameter from the argument there: in
+`sat f(x) := x + x. f({200}:bv[8]) = {400}:bv[9]` the call gives `x` eight bits, and the
+sum has nine. A parameter that no call types has the type of the other parameters or, where
+they have none, of the result: in `sat f(x, y) := min(x, y). f({3}, {5}) = {3}:bv[8]` that
+gives `x` and `y` eight bits.
+
 `defs` shows the type that a definition has taken. A definition that is written anew starts
 without one, and a command that is refused gives none. A rule of a recurrence that is
 written anew beside another one, as `w[n]` beside `w[0]`, takes the type that `w` has. The
