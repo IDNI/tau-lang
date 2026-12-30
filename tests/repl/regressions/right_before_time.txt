@@ -1,0 +1,343 @@
+# Predictions from reading 5c6235967 (line numbers below) and de8954ac14
+# (GitHub). The expected answers come from README.md at 5c6235967.
+# The hashes by the code identify the paths read, not a bisection.
+
+# Likely losses since GitHub
+#
+# README 5989-92. "A line can name its stream and step instead, as
+# the run prints them". The typed form is `i2[0] : bv[3] := {3}`.
+# Here the type is followed by =, and the proposed rule ends at #.
+# The comment gives no instruction (see the comments in 6590-94).
+# The first equality is an identity. By 7757-58 the update sets
+# o1[1] to 1. GitHub should do this. It passes the line intact
+# (src/repl_evaluator.tmpl.h:4368-86). Here read_named_input_line
+# finds := anywhere after the colon (src/io_context.tmpl.h:124-31,
+# 0ee9072e5). src/repl_evaluator.tmpl.h:3974-78 hands just the
+# comment's F to the run. Expect two zeros and no parse error.
+an_assignment_in_a_comment_does_not_cancel_a_console_update
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> i1[0]:tau = i1[0] && o1[0]:bv[1] = 1 # next input i1[1] := F
+	> F
+
+# README 2771. "A constant applies the definitions it holds first".
+# p() is false, so the inner set is empty. The outer specification
+# accepts every program (2680,2683), and the answer bit must be 1.
+# No comment and no update stream here. The := belongs to p, not
+# to the typed read. GitHub should give 1. Expect a parse error or
+# 0 here after the same scan starts the value at F. instead of i1
+# (src/io_context.tmpl.h:124-31, src/repl_evaluator.tmpl.h:3974-78,
+# GitHub :4368-86). The second F is available for a retry.
+a_definition_inside_a_console_value_is_not_a_named_input_line
+	right o1 1
+	> i1:tau := in console
+	> run 1 step G (o1[t]:bv[1] = 1 <-> i1[t] = 1)
+	> i1[0]:tau = i1[0] && { p() := F. p() }:tau = 0
+	> F
+
+# README 7911. "A value outside an update starts at step 0." README
+# 2688-89. "The value gives one set for each past, including past inputs.
+# Both operands of a comparison use the same past." Only o4[0] goes to
+# u. The other two samples hold exactly the same set, whether o2 changes
+# in the outer trace or not. The implication is valid.
+# GitHub should say T. It negates for a counterexample (src/api.tmpl.h:
+# 3778-98), with the two equal constants intact. Here the carrier search
+# joins names regardless of date (src/interpreter.tmpl.h:3198-3234,
+# 3279-88, bba773eb3). Before negation src/api.tmpl.h:3996-4001 calls
+# src/ltl_aba_data_game.tmpl.h:8818-29,8861-69,8973-76 (19db1d4f9).
+# It can substitute o2[1] and o2[2] separately, making F and T, so F.
+only_the_first_sample_is_an_update_the_next_two_hold_the_same_value
+	right T
+	> valid (u[0] = o4[0]:tau && o2[1]:bv[1] = 0 && o2[2] = 1 && o4[1] = { o2[-1]:bv[1] = 1 }:tau && o4[2] = { o2[-1]:bv[1] = 1 }:tau) -> o4[1] = o4[2]
+
+# README 2689-91. "`x != 0` asks for one past and one program in the set
+# there." o4[1] goes to u. o5[1] goes to o4[1]. At 0, o5 is just a
+# value. Take the past in which o2[-1] = 1. o2[0] = 0 does not change it.
+# Expect T on GitHub (ordinary zero test of a constant with a free past,
+# src/boolean_algebras/tau/tau_ba.tmpl.h:2422-26). Expect F here. The
+# closure through two equalities marks even o5[0] (src/interpreter.tmpl.h:
+# 3223-29,3279-88). src/ltl_aba_data_game.tmpl.h:8828-29,8861-69,8918-24
+# puts the outer zero in the value. No playback needed to tell them apart.
+two_copies_at_step_one_do_not_freeze_a_value_at_step_zero
+	unplayed
+	right T
+	> sat o2[0]:bv[1] = 0 && o5[0]:tau = { o2[-1]:bv[1] = 1 }:tau && o5[0] != 0 && u[1] = o4[1]:tau && o4[1] = o5[1]
+
+# README 1358-60. "A fixed negative index such as `i1[-1]` still names a
+# value of the past chosen by the program." README 2689-90. "`x = y` and
+# `x <= y` must hold for every past." The trace has steps 0 and 1.
+# Only o4[1] goes to u. The set at 0 cannot equal 0, since the past
+# o2[-1] = 1 admits every program. Expect F on GitHub, as for the zero
+# test above. Expect T here, because the pass before the game substitutes
+# o2[0] even on a finite trace (src/api.tmpl.h:3996-4001,
+# src/ltl_aba_data_game.tmpl.h:8828-29,8861-69,8918-24).
+an_ordinary_value_keeps_its_past_beside_the_last_finite_update
+	flags --ltl-semantics finite
+	right F
+	> realizable G [t < 2] && F [t = 1] && o2[0]:bv[1] = 0 && o4[0]:tau = { o2[-1]:bv[1] = 1 }:tau && o4[0] = 0 && u[1] = o4[1]
+
+# README 997-98. "O φ" means "φ held at some step up to now". At
+# step 2 the witness has to be step 1. But o4[1] did not go to u and
+# has a program for the past o2[-1] = 1 (README 2688-92,7911).
+# Expect F on GitHub. Here expect T. Marking across dates, followed
+# by substitution under the time guard, makes the step 1 set empty
+# (src/interpreter.tmpl.h:3223-29,3279-88 and
+# src/ltl_aba_data_game.tmpl.h:8817-29,8861-69,8973-76).
+once_cannot_find_an_empty_sample_after_the_only_write
+	unplayed
+	right F
+	> realizable u[0] = o4[0]:tau && G ([t > 0] -> (o2[t]:bv[1] = 0 && o4[t] = { o2[-1]:bv[1] = 1 }:tau)) && F ([t = 2] && O ([t = 1] && o4[t] = 0))
+
+# README 7620,7849. "A value passed to `u` is compared at the step
+# that writes it." README 7757-65. "its `o1[0]` is `o1[s+1]`".
+# There are two writes of one stored text. The one at 1 freezes 1
+# for step 2. The one at 2 freezes 0 for step 3. Neither freezes
+# o2[0]. GitHub should shift [-1] on each application separately
+# (src/interpreter.tmpl.h:8905-18). Expect four zeros here. The run
+# tabulates the mixed equality at the storage date before playing
+# (src/interpreter.tmpl.h:2019-23, src/ltl_aba_data_game.tmpl.h:
+# 8747-50,8828-29,8861-69,8981-90,9005-10, 19db1d4f9).
+two_writes_of_one_stored_rule_freeze_different_samples
+	right o1 0 0 1 0
+	> run 4 steps G (o1[t]:bv[1] = 0) && o2[0]:bv[1] = 0 && o2[1] = 1 && o2[2] = 0 && o4[0]:tau = { o1[0]:bv[1] = o2[-1]:bv[1] }:tau && u[1] = o4[0] && u[2] = o4[0]
+
+# README 7911-14. "A value outside an update starts at step 0."
+# G O (o2 = 1) there asks for o2[0] = 1. It excludes the program
+# that always writes 0. Only i1[2] goes to u. The middle input is
+# therefore different from 1, even after the run has played o2[0] = 1.
+# Expect 1 on o1[1] on GitHub. The test against 1 uses normalization
+# alone (src/boolean_algebras/tau/tau_ba.tmpl.h:1575-93,1698-99).
+# Expect 0 here. src/interpreter.tmpl.h:3327-33,4056-69 (ee8d57687)
+# marks i1[1] too. Lines 4111-12,3481-83,5497-5507,5538-42 can give
+# O the earlier 1 and turn the set into the universal set.
+the_middle_console_value_does_not_inherit_once_from_the_run
+	right o1 x 1
+	> i1:tau := in console
+	> run 1 step G (o2[t]:bv[1] = 1) && (o1[1]:bv[1] = 1 <-> i1[1] != 1) && u[2] = i1[2]
+	> run 2 steps
+	> G O (o2[t]:bv[1] = 1)
+	> F
+
+# README 5967-69. "A step reads a stream only when its value can matter at that
+# step or at a later one, judged by the values of the steps before it (another
+# input of the same step does not count)". 5979-80. "A line typed or piped in at
+# the console ... is the value of the step that asks for it".
+#
+# At s, the only use of i2[s] is at s+1, gated by i1[s-1]. The two
+# lines belong to steps 1 and 3. Step 2 already knows i1[1] = 0.
+# Expect GitHub to give 1,0,0 from step 2. Its appear_within_lookback
+# substitutes memory even at a later use (src/interpreter.tmpl.h:13217-22).
+# Here src/ltl_aba_data_game.tmpl.h:5271-82,5263-66 (direct_reads,
+# inputs_asked, cac266a39) marks a later use from the slot alone.
+# Expect the second line to go to i2[2] and the run to wait for i2[3].
+later_read_behind_a_known_zero_takes_no_console_line
+	open
+	right o1 x x 1 0 0
+	right no i2\[2\] :
+	input i1 1 0 1 0 1
+	> i1:bv[1] := in file("i1")
+	> run 5 steps G ([t > 1] -> (i1[t-2] = 0 ? o1[t]:bv[1] = 0 : o1[t] = i2[t-1]:bv[1]))
+	> 1
+	> 0
+
+# README 5969. "a file needs rows only up to the last step that reads it".
+# i1[0] admits i2[1]. Every later product through step 4 is zero
+# whatever the missing rows contain. Both rows are 1 so the origin
+# of the file cannot decide this case. GitHub should finish both runs
+# (src/interpreter.tmpl.h:13217-22). Expect the continuation to stop
+# for row 2 here (src/ltl_aba_data_game.tmpl.h:5281,5263 and
+# src/repl_evaluator.tmpl.h:1847-48). The gate is inside one equation.
+continuation_needs_no_more_rows_after_the_mask_is_zero
+	open
+	right o1 x x 1 0 0
+	input i1 1 0 0 0 0
+	input i2 1 1
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> run 2 steps G ([t > 1] -> o1[t]:bv[1] = (i1[t-2] & i2[t-1]))
+	> run 3 steps
+
+# README 5967-69,5979-80 as above and 7757. "An update written at step
+# `s` holds from step `s+1` on". The first F goes to i2[1]. The rule
+# goes to i2[3] since i1[1] already rules out i2[2]. Thus u[4] writes
+# it, and step 5 is the first 1. The last two Fs cover any further
+# prompts. This time an extra read can silently lose the update.
+# Expect GitHub to change o1 at 5 (src/interpreter.tmpl.h:13217-22).
+# Expect 0 here if direct_reads takes the rule at 2 (src/ltl_aba_data_game.tmpl.h:
+# 5263-66,5279-82), where u[3] cannot pass it on.
+delayed_offer_after_a_skipped_input_reaches_the_update_stream
+	open
+	right o1 0 0 0 0 0 1
+	right no i2\[2\] :
+	input i1 1 0 1 0 0 0
+	> i1:bv[1] := in file("i1")
+	> i2:tau := in console
+	> run 6 steps G (o1[t]:bv[1] = 0) && G ([t < 2] -> u[t] = 0) && G ([t > 1] -> (i1[t-2] = 0 ? u[t] = 0 : u[t] = i2[t-1]))
+	> F
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
+
+# README 5996-98. "After a step that reads no input a run without a number
+# of steps asks whether to go on, unless all its inputs come from files and
+# one of the next 100 steps reads a row". The only read is at 0. Step 1
+# writes 1 and asks. The q ends it. No time guard and no further update.
+# Expect GitHub to stop there (src/interpreter.tmpl.h:5717-26 and
+# src/repl_evaluator.tmpl.h:1797). Here next_read says now for any u
+# (src/interpreter.tmpl.h:13419-22, 8c890f39d). The loop then carries on
+# for another hundred steps (src/repl_evaluator.tmpl.h:1813-19,
+# src/interpreter.h:1153-58) before taking the q.
+no_more_file_reads_after_step_zero_even_with_an_update_stream
+	right o1 1 1
+	right no o1\[2\]
+	input i1 1
+	> i1:bv[1] := in file("i1")
+	> run o2[0]:bv[1] = i1[0] && G (o1[t]:bv[1] = 1 && u[t] = 0)
+	> q
+
+# README 7529. "An update is a specification". README 7486 reserves
+# "preview and the update" at the prompt. Here the text after preview
+# starts with := and cannot be an update. This is a declaration and
+# the rule that follows it. README 7757-58. "its `o1[0]` is `o1[s+1]`".
+# Expect GitHub to pass the line intact (src/repl_evaluator.tmpl.h:
+# 4368-86), hence 1 at step 1. Here previewed_update strips the name
+# on whitespace alone (:1540-49,1901-03,3999-4009, 7fd24966e).
+# Expect a failed preview and F in place of the rule.
+preview_as_the_name_in_a_declaration_of_a_typed_update
+	right o1 0 1
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+	> preview := out console. o1[0]:bv[1] = 1.
+	> F
+	> F
+
+# Likely wrong on both versions
+
+# README 9170-71. ltl prints "the verdict `realizable` gives".
+# README 7868,7871. "In the first row the written value is empty at
+# each step." This is that row. o2 is always 0, so u can always be 0.
+# Expect UNREALIZABLE on both. Here ltl takes decide_realizable
+# directly (src/repl_evaluator.tmpl.h:1503-08,2364-66), skipping
+# src/api.tmpl.h:3995-4002. On GitHub too (:1747 in its evaluator)
+# no substitution ties the quoted bit to the output of this step.
+# A free past with a 1 would keep the set nonempty.
+ltl_shows_the_win_when_the_frozen_test_is_always_false
+	open
+	unplayed
+	right text \nREALIZABLE
+	> ltl G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)
+
+# README 9145. "It prints `realizable` for a realizable specification."
+# Again the bit is zero at the writing step (7855-57), here only
+# at the middle of three fixed steps. Its offer is empty, as required.
+# Expect a spurious conflict between the two equations for u on both.
+# The whole and the deletions use decide_realizable directly
+# (src/repl_evaluator.tmpl.h:2397-2400, src/api.tmpl.h:2368-76,
+# 2395-2402), bypassing :3995-4002. GitHub also asks for the core
+# without binding the sample (src/repl_evaluator.tmpl.h:2512).
+the_core_of_three_steps_has_no_conflict_at_the_middle_write
+	open
+	unplayed
+	right text \nrealizable\n
+	> unrealizable_core o2[0]:bv[1] = 1 && o2[1] = 0 && o2[2] = 1 && u[1] = { o2[-1]:bv[1] = 1 }:tau && u[1] = 0
+
+# README 9159-60. "It prints the unrealizable core". Here the
+# environment can play i2 = 0 at step 0, making the required nonempty
+# set empty (the second row of 7868-72). Expect "realizable" from
+# both. explain uses the same unsat_core path as the previous case
+# (src/repl_evaluator.tmpl.h:2407-11 here, :2523 on GitHub).
+explain_reports_the_conflict_the_environment_can_force_on_u
+	open
+	unplayed
+	right text unrealizable core:
+	right no \nrealizable\n
+	> explain G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)
+
+# README 1866-67. "A negative index in a value written into the rule
+# for `u` can require an input even when the strategy itself needs none."
+# By 7855,7868-72 the environment can give 0, making the update empty.
+# The intermediate output copies the set unaltered. Expect F from
+# unrealizable on both. No atom contains both u and the constant, so
+# the input escapes registration (src/interpreter.tmpl.h:6415-23,
+# 6441-45, GitHub :6951-62). Here src/ltl_aba_data_game.tmpl.h:
+# 8806-14,8841-49 leaves the bit free in the value. One past suffices
+# to make it nonempty, whatever the environment actually gives.
+unrealizable_sees_the_input_named_only_by_a_copied_offer
+	open
+	unplayed
+	right T
+	> unrealizable G (u[t] = o4[t]:tau && o4[t] = { i9[-1]:bv[1] = 1 }:tau && u[t] != 0)
+
+# README 7765. "`o1[-k]` is the value at step `s+1-k`". Here
+# 2+1-2 = 1. By 5967-69,5979-80 only i1[1] can matter, so it gets
+# the only line. The update asks for 1 at step 3. Expect both to
+# take the line at step 0. They save the name without the date
+# (src/interpreter.tmpl.h:6432-45,6537-38,6241-47 and on GitHub
+# :6969-75,13261-67) and ask at every step.
+only_the_middle_console_sample_can_reach_the_fixed_update
+	open
+	right o1 0 0 0 1
+	right no i1\[0\] :
+	> i1:bv[1] := in console
+	> run 4 steps G (o1[t]:bv[1] = 0) && u[2] = { o1[0]:bv[1] = i1[-2]:bv[1] }:tau
+	> 1
+
+# GitHub has no preview at a prompt (src/repl_evaluator.tmpl.h:4368-86).
+# README 7498-7500. "the answer is the one for the run after this step,
+# which is taken with no update (`F`) at this prompt." By 7765 the step
+# that wrote the update supplies [-1]. Its file row is 1, so a new rule
+# o3[0] = 1 can be taken. F then plays the actual step without it.
+# Here the copy gets only typed answers, so it still lacks the file row
+# (src/repl_evaluator.tmpl.h:1731-40,1754-59 and src/api.tmpl.string.h:
+# 1007-11). Expect a preview one step early, with no known i1[-1].
+preview_uses_the_file_row_of_the_step_asking_for_an_update
+	open
+	right text The update would be taken
+	right no whose value is not known yet
+	right o2 1
+	input i1 1
+	> i0:tau := in console
+	> i1:bv[1] := in file("i1")
+	> run 1 step G (u[t] = i0[t] && o2[t]:bv[1] = i1[t])
+	> preview o3[0]:bv[1] = i1[-1]:bv[1]
+	> F
+
+# README 5893-5900. "A plain read in the same `always` body also suffices
+# if the body contains no temporal operator and the `always` is outside past
+# operators and definitions." In this constant the star thus means the
+# plain read. The two sides are identical. o__split1 starts with o and
+# has none of the reserved prefixes of README 7960-62.
+# Both versions should refuse in error. They skip every o__ name when
+# measuring the covering lookback (src/tau_tree_extractors.tmpl.h:5666-70,
+# 5678-80 here, :4643-47 on GitHub).
+ordinary_output_with_two_underscores_covers_a_star_in_a_value
+	open
+	right T
+	> valid { G (o__split1[t-1]:bv[1] = 1 && o1[t-1*]:bv[1] = 0) }:tau = { G (o__split1[t-1]:bv[1] = 1 && o1[t-1]:bv[1] = 0) }:tau
+
+# README 3306-10. "Among the values that leave an answer, preferences in
+# `output-prefer` come first." "Every output that the specification names
+# has a value at every step, even when nothing constrains it." The identity
+# leaves every value, including 5, at both steps. o2 keeps a live game.
+# Expect 0 on both. Here keep_written_outputs restores the name only
+# (src/interpreter.tmpl.h:634-68). Only strategy outputs get wishes
+# (2865-71), and other outputs get zero (4143-52, c6b475aca). GitHub
+# looks for free outputs of the reduced step (src/interpreter.tmpl.h:
+# 3835-54) and defaults the rest to zero (5555-57,5597-5604).
+preference_for_a_stream_named_only_in_an_identity
+	open
+	right o1 5 5
+	right o2 1 1
+	flags --output-prefer o1=5
+	> run 2 steps G (o1[t]:bv[4] = o1[t] && o2[t]:bv[1] = 1)
+
+# README 8494. "a value the stream's type does not parse is an error of the
+# run." The same missing name also skips the parse. abc is no bv[4] input.
+# Expect no error here (src/interpreter.tmpl.h:2865-71,4143-52) or on
+# GitHub (src/interpreter.tmpl.h:3847-73).
+bad_preference_for_a_stream_named_only_in_an_identity
+	open
+	right text failed to parse the output-prefer value
+	flags --output-prefer o1=abc
+	> run 1 step G (o1[t]:bv[4] = o1[t] && o2[t]:bv[1] = 1)
