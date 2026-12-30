@@ -12693,11 +12693,15 @@ result<tref> interpreter<node>::update_specification(tref value) {
 			// beside another conjunct the clause is another node of the same text
 			if (!neg.clause || !tau::get(fm).find_top([&](tref n) {
 				return tau::subtree_equals(n, neg.clause); }))
+			{
+				// the complement of the empty set asks for nothing
+				if (tau::get(neg.spec).equals_F()) continue;
 				return r.with_error(code::internal_error,
 					"the clause of a complemented literal of the update "
 					"is not in its compiled specification",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(neg.spec))}});
+			}
 			const size_t n = std::min(neg.predictions.size(), compiled.inputs.size());
 			if (!n) continue;
 			const tref facts = facts_of_single_steps<node>(
