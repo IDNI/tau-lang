@@ -1514,21 +1514,70 @@ struct data_quantifier {
 		return two;
 	}
 
-	// `ex v fm` or `all v fm`, as a disjunction or conjunction over the two
-	// values when v's type is two-element.
+	// `ex v fm` or `all v fm`. A variable of a two-element type is read at an `e` that
+	// an equation beside it gives it, or else at its two values. Only the conjuncts that
+	// read it are written twice, for `all` the disjuncts, so that many variables that
+	// one equation each defines do not multiply.
 	tref quantify(tref v, tref fm, bool exists) {
 		if (!is_two_element(v))
 			return exists ? tau::build_wff_ex(v, fm, false)
 				: tau::build_wff_all(v, fm, false);
-		size_t tid = find_ba_type<node>(v);
-		auto at = [&](tref c) {
-			subtree_map<node, tref> m{ { v, tau::trim(c) } };
-			return rewriter::replace<node>(fm, m);
+		const size_t tid = find_ba_type<node>(v);
+		auto reads = [v](tref f) {
+			return tau::get(f).find_top([v](tref x) {
+				return tau::subtree_equals(x, v); }) != nullptr; };
+		auto at = [v](tref f, tref value) {
+			const subtree_map<node, tref> m{ { v, tau::trim(value) } };
+			return rewriter::replace<node>(f, m); };
+		// the other side of an equation with v alone on one side, for `all` of `v != e`
+		auto given = [&](tref f, bool some) -> tref {
+			const bool negated = tau::get(f).child_is(tau::wff_neg);
+			const auto& t = negated ? tau::get(f)[0][0] : tau::get(f);
+			if (!t.child_is(some != negated ? tau::bf_eq : tau::bf_neq))
+				return nullptr;
+			for (size_t i = 0; i < 2; ++i) if (tau::subtree_equals(
+				t[0][i].first(), v) && !reads(t[0].child(1 - i)))
+					return tau::trim_right_sibling(t[0].child(1 - i));
+			return nullptr;
 		};
-		tref lo = at(build_bf_f_type<node>(tid));
-		tref hi = at(build_bf_t_type<node>(tid));
-		return exists ? tau::build_wff_or(lo, hi)
-			: tau::build_wff_and(lo, hi);
+		std::map<std::pair<tref, bool>, tref> done;
+		auto out = [&](auto& self, tref f, bool some) -> tref {
+			f = tau::trim_right_sibling(f);
+			const auto [it, fresh] = done.try_emplace({ f, some }, f);
+			if (!fresh) return it->second;
+			if (!reads(f)) return f;
+			auto all_of = [some](const trefs& xs) {
+				return some ? tau::build_wff_and(xs) : tau::build_wff_or(xs); };
+			auto any_of = [some](const trefs& xs) {
+				return some ? tau::build_wff_or(xs) : tau::build_wff_and(xs); };
+			const auto& t = tau::get(f);
+			if (t.child_is(tau::wff_neg)) return done[{ f, some }]
+				= tau::build_wff_neg(self(self, t[0].first(), !some));
+			trefs parts, rest;
+			if (t.child_is(some ? tau::wff_or : tau::wff_and)) {
+				get_leaves<node>(f, some ? tau::wff_or : tau::wff_and, parts);
+				for (tref& x : parts) x = self(self, x, some);
+				return done[{ f, some }] = any_of(parts);
+			}
+			get_leaves<node>(f, some ? tau::wff_and : tau::wff_or, parts);
+			std::erase_if(parts, [&](tref x) {
+				return !reads(x) && (rest.push_back(x), true); });
+			tref e = nullptr;
+			const auto by = std::ranges::find_if(parts, [&](tref x) {
+				return (e = given(x, some)) != nullptr; });
+			if (e) {
+				parts.erase(by);
+				for (tref x : parts) rest.push_back(at(x, e));
+			} else if (parts.size() == 1 && !rest.empty())
+				rest.push_back(self(self, parts[0], some));
+			else {
+				const tref own = all_of(parts);
+				rest.push_back(any_of({ at(own, build_bf_f_type<node>(tid)),
+					at(own, build_bf_t_type<node>(tid)) }));
+			}
+			return done[{ f, some }] = all_of(rest);
+		};
+		return out(out, fm, exists);
 	}
 
 	// fm with its quantifiers eliminated by the normalizer; nullptr when
