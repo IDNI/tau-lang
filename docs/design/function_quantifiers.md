@@ -311,6 +311,19 @@ calls. Several sums are taken one after the other, so a function given by its di
 one test for each two of them. The row "offsets" comes after "turned", which also reads
 permutations but only one sum, over a cyclic group.
 
+For a symmetric Boolean operation on two calls, changing a common bit
+from zero to one can simply exchange the two arguments of the operation.
+`complementary_arguments` then writes the two calls at zero and one.
+Only a term at the root of the tree gets this step when application
+nodes are restored. Term normalization can finish without visiting
+formula elimination. A rule parameter can still become a missing stream
+read, whose star matters at the enclosing comparison. After expansion, `resolve_values`
+uses the identity for free coordinates. It leaves quantified coordinates
+intact so that `even_sums` sees the original translates, including when
+`solve` is asked for the table. The last use, in `with_type_from_calls`,
+is a retry for an unresolved free function. There the normalizer has
+already tried elimination and can remove a remaining bound argument.
+
 **Values at points under clauses** (`carried`). A clause `f(s) <= f(t)` in which each place of t
 depends on one place of s leads from one tuple to another by a signed permutation, and some
 places may grow or fall. If one permutation generates all of them, a point leads to another
@@ -642,6 +655,25 @@ shared bound value carries the split from one atom to another. A term
 outside the block can itself be read at the points. Inside a term the
 translation leaves intact, the tree expansion reads each coefficient
 with the argument letters set to zero.
+
+In an atom where every application uses the same table in every part,
+only letters in the constants can distinguish two parts. This includes
+tables with bit coefficients and bound projections of the full split
+width. Induction on the term gives identical arguments and hence
+identical results for two assignments agreeing on those letters. Keep
+one assignment per restriction, filling unused positions with zero.
+This removes repeated conjuncts of a zero test and repeated disjuncts
+of a nonzero test. The cache includes the positions, since two atoms
+can share a subterm and use different letters. An ordinary element, a
+shorter projection with separate coefficients, an outside parameter
+or an opaque term still gets the full split.
+
+A stream table names a row only when the address can select it.
+`stream_at` uses the same corner expansion as a constant table. Each
+fixed bit selects one branch and every occurrence of an equal argument
+selects the same branch. The row name still spells all address bits.
+The fixed factors of one stay until inference checks their written
+types. This applies to both ordinary rows and rows restricted to bits.
 
 **Functions that stand in each other's bounds leave together.** In
 `all x f(x) ^ g(x) = x` both bounds of f hold `g(x)`. Taken one after the other, each

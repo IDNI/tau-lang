@@ -488,6 +488,9 @@ struct translation : Symbols {
 	std::optional<fid> spread(letter_spread& s, fid phi,
 		const vids& asked = {})
 	{
+		if constexpr (functions) s.letters = [this](cid c) {
+			return pack_constant_letters<node>(C.type, C.table[c]);
+		};
 		auto result = s.run(phi, asked);
 		if (result) projections = std::move(s.projections);
 		return result;
@@ -1124,7 +1127,9 @@ result<tref> resolve_values(tref n) {
 			return application_of<node>(b[0].second(), b[0].first())
 				? detail::quantified_value<node>(y) : y;
 		tref a = detail::term_application<node>(y);
-		if (!a) return detail::complementary_arguments<node>(y);
+		// A difference over quantified coordinates is read as two
+		// translates of the same table, including when solving for it.
+		if (!a) return detail::complementary_arguments<node>(y, true);
 		if (applied_variable<node>(a)) return y;
 		const trefs args = call_arguments<node>(a);
 		const auto zs = std::span(args).subspan(1);

@@ -83,7 +83,8 @@
  *
  * After inference a function chosen across time becomes its coefficients at
  * the same quantifier, unless a call still takes it. A constant has one
- * constant per corner. A stream has one element stream per corner.
+ * constant per corner. A stream has one element stream per corner,
+ * named only for the corners reached by its applications.
  */
 
 #ifndef __IDNI__TAU__SECOND_ORDER__SO_LINK_H__

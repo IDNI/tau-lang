@@ -318,39 +318,34 @@ result<tref> operator_domain(tref n, bool premise, const trefs& chosen) {
 			if (!seen.insert(v).second) continue;
 			const auto& var = tau::get(v);
 			const auto& key = var[0].get_string();
-			const size_t at = key.find("(@");
-			if (at == key.npos || !key.ends_with(')')) continue;
 			const auto id = var.get_ba_type();
 			if (auto row = constant_corner::read(key)) {
 				p.note_function(row->name, row->kind, row->bits.size(), id);
 				continue;
 			}
-			const auto colon = key.find(':', at);
-			if (colon == key.npos) continue;
-			const auto op = std::string_view(key).substr(at + 1, colon - at - 1);
-			if (!is_operator_name(op)) continue;
-			const auto name = key.substr(0, at);
-			if (!id || is_untyped<node>(id)) return r.with_error(code::type_error,
+			auto image = pass::read_image(v);
+			if (!image) continue;
+			const auto& name = image->name;
+			if (!image->type || !id || is_untyped<node>(id)) return r.with_error(code::type_error,
 				"the algebra of the operator " + pass::shown(name) + " is unknown");
-			const tref base = tau::get(get_ba_type_tree<node>(id)).first();
-			const tref type = tau::get(node(tau::type, dict(std::string(op.substr(1)))), base, base);
-			p.note_operator(name, type);
+			p.note_operator(name, image->type);
+			if (p.error) return r.with_error(code::type_error, *p.error);
 			auto& k = p.constants.at(name);
 			// Columns of a finite hemi or xhemi are independent.
-			if (k.atoms && k.op != apply_hom) continue;
+			if (k.independent_columns()) continue;
 			tref arg = nullptr;
 			auto& cache = pass::arguments();
 			if (auto it = cache.find(v); it != cache.end()) arg = it->second;
 			else {
-				const auto text = pass::image_key(std::string_view(key).substr(
-					colon + 1, key.size() - colon - 2), true);
+				const auto text = pass::image_key(image->argument, true);
 				if (text.empty()) return r.with_error(code::type_error, "invalid operator image");
-				if (text.starts_with("#b") && pack_modular_width<node>(id) == text.size() - 2)
-					arg = pack_modular_constant<node>(id, text.substr(2));
+				const auto domain = pass::type_id(k.domain);
+				if (text.starts_with("#b") && pack_modular_width<node>(domain) == text.size() - 2)
+					arg = pack_modular_constant<node>(domain, text.substr(2));
 				else {
 					typename tau::get_options opts{ .parse = { .start = tau::bf },
 						.reget_with_hooks = false };
-					TAU_TRY(arg, tau::get("(" + text + ") & 1:" + pass::type_text(base), opts));
+					TAU_TRY(arg, tau::get("(" + text + ") & 1:" + pass::type_text(k.domain), opts));
 				}
 				cache.emplace(v, arg);
 			}

@@ -35,6 +35,7 @@
 #define __IDNI__TAU__SECOND_ORDER__SO_LETTERS_H__
 
 #include "so_ops.h"
+#include <tuple>
 
 namespace idni::tau_lang::second_order {
 
@@ -43,6 +44,8 @@ struct letter_spread {
 	ir& g;
 	bool may_keep = true; ///< use the case where nothing spreads
 	unsigned split = 0;   ///< by how many letters the sentence was split
+	/// Exact support, when the algebra exposes the letters of constants.
+	std::function<std::optional<std::set<std::string>>(cid)> letters;
 
 	/// A part of a parameter is read back at the same point of its letters.
 	struct projection { tid term; std::vector<bool> bits; };
@@ -99,7 +102,8 @@ private:
 	unsigned K = 0;
 	bool failed = false, unread = false;
 	std::map<vid, std::vector<vid>> parts;    // an element or a bf<sbf>
-	std::map<std::pair<tid, unsigned>, std::vector<tid>> tmemo;
+	using positions = std::optional<std::vector<unsigned>>;
+	std::map<std::tuple<tid, unsigned, positions>, std::vector<tid>> tmemo;
 	std::map<std::pair<tid, std::vector<bool>>, tid> projected;
 	std::set<vid> in_terms;       // variables that are elements of B
 
@@ -231,14 +235,43 @@ private:
 		});
 	}
 
-	const std::vector<tid>& term(tid t, unsigned k) {
-		const auto key = std::pair{ t, k };
+	// If every application uses one table in all parts, only constants
+	// can distinguish parts. Pick one representative for each assignment
+	// of their letters. An ordinary element, a parameter or a table with
+	// separate coefficients in different parts still needs the full split.
+	positions support(tid t, unsigned k) const {
+		if (!letters) return {};
+		std::set<std::string> names;
+		bool dense = false;
+		g.visit(t, [&](tid x) {
+			const auto& n = g.t(x);
+			if (n.k == tk::var || n.k == tk::leaf) dense = true;
+			if (n.k == tk::app) {
+				const auto& f = g.vars[n.a];
+				dense = !f.bool_coeffs && (!f.letters || f.arity != k || outside.contains(n.a));
+			}
+			if (n.k == tk::cst) {
+				if (auto l = letters(n.a)) names.insert(l->begin(), l->end());
+				else dense = true;
+			}
+			return !dense;
+		}, dense);
+		if (dense) return {};
+		std::vector<unsigned> active;
+		for (unsigned i = 0; i < k; ++i)
+			if (names.contains("x" + std::to_string(i + 1))) active.push_back(i);
+		if (active.size() == k) return {};
+		return active;
+	}
+
+	const std::vector<tid>& term(tid t, unsigned k, const positions& active) {
+		const auto key = std::tuple{ t, k, active };
 		if (auto it = tmemo.find(key); it != tmemo.end()) return it->second;
 		const tnode& n = g.t(t);
 		std::vector<const std::vector<tid>*> ch;
-		for (tid c : n.ch) ch.push_back(&term(c, k));
+		for (tid c : n.ch) ch.push_back(&term(c, k, active));
 		std::vector<tid> r;
-		point p(k);
+		point p(active ? active->size() : k);
 		auto at = [&](size_t i) { return (*ch[i])[p.index]; };
 		for (; p; ++p) switch (n.k) {
 		case tk::zero: case tk::one: r.push_back(t); break;
@@ -246,7 +279,15 @@ private:
 			r.push_back(outside.contains(n.a) ? project(t, p)
 				: g.var(parts_of(n.a)[p.index]));
 			break;
-		case tk::cst: r.push_back(g.cst(g.C.at_letters(n.a, p.bits))); break;
+		case tk::cst: {
+			if (!active) r.push_back(g.cst(g.C.at_letters(n.a, p.bits)));
+			else {
+				std::vector<bool> bits(k);
+				for (size_t i = 0; i < active->size(); ++i) bits[(*active)[i]] = p.bits[i];
+				r.push_back(g.cst(g.C.at_letters(n.a, bits)));
+			}
+			break;
+		}
 		case tk::leaf:
 			if (std::ranges::any_of(g.leaf_fv[n.a], [&](vid v) {
 				return !outside.contains(v); })) failed = true;
@@ -272,7 +313,7 @@ private:
 			if (n.is_atom()) return g.junction(n.k == fk::eq0 ? fk::conj : fk::disj,
 				[&] { std::vector<fid> m;
 					const unsigned k = widths.empty() ? K : affected.at(x);
-					for (tid t : term(n.a, k)) m.push_back(g.atom(n.k, t));
+					for (tid t : term(n.a, k, support(n.a, k))) m.push_back(g.atom(n.k, t));
 					return m; }());
 			if (n.k == fk::opaque && splits(n.a)) failed = true;
 			if (!n.binds()) return g.over(x, self);

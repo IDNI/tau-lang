@@ -114,6 +114,13 @@ The parser marks a parenthesis touching another as a possible application.
 puts a trailing complement on the result. A space or an explicit `&`
 keeps the product.
 
+At each quotation depth the declaration check includes explicit element
+uses and the head of a linked letter substitution. A linked table stores
+its head as a variable of the result algebra. Counting that variable
+again as a scalar would give the table two types. `constant_uses` reads
+the head once and descends into the actual arguments. An untyped adjacent
+call can still take its kind from a caller or another reached rule.
+
 **A constant operator is removed from the text.** Each `<:r>(t)` becomes a constant `<:r(t)>`,
 and one sentence is added: `ex r (r(t1) = <:r(t1)> && r(t2) = <:r(t2)> && ..)`. It is a
 conjunct of the formula of `sat`, `run` and the like, and the premise of that of `valid`.
@@ -135,6 +142,21 @@ for that contribution. Inference can then read `z = 0` before `z = y`
 without defaulting `z` to `tau`. The usual printer for constants writes
 the image with its element type, as in `<:c(@hemi:#b01)>:bv[2]`. The
 bits in the name identify the argument. The type belongs to the result.
+
+When a finite word domain and an element range differ, the linker can
+form these pairs before substitution. Each block carries the word type
+and each image carries the range type. The number of digits after
+`#b` recovers the domain even after a quotation has been lifted into
+a run. A hemi or xhemi permits arbitrary columns. A hom requires a
+partition of one, including when just a subset of its images remains
+after simplification.
+
+An open formula in `normalize` or `qelim` has no polarity for an extra
+premise. For a finite word domain a hom can instead be given by arbitrary
+parameters. Start with all of one remaining. At each atom except the
+last, intersect its parameter with the remainder and remove that image.
+The last atom receives the remainder. These images are pairwise disjoint
+and cover one. Every legal partition is unchanged by the construction.
 
 Fix a depth and an assignment to all element names at that depth. For each
 operator collect every pair of argument and image, following arguments
@@ -169,6 +191,10 @@ the first input. A finite domain supplies columns. Over an infinite
 domain, a guard on a total argument at the same step can restrict it
 to finitely many fixed terms. Both reductions work inside an operand
 because they keep the images available for the rest of the question.
+Direct applications in runs and quotations wait for the same guard
+analysis as applications supplied by definitions. For example, a guard
+can fix the image of one to zero. A later update must respect that
+image even if the zero map alone would have witnessed the first rule.
 
 An application of a constant reads exactly the arguments supplied to it,
 even while its type is pending. The temporal checks follow those arguments
@@ -318,10 +344,14 @@ to a maximum and an attained minimum to a minimum. An element ranges from
 zero to one. So does a function evaluated at a fixed tuple, since the
 two constant functions attain the endpoints simultaneously at every
 tuple. A complement exchanges the bounds. For a meet or join of two
-expressions the chosen endpoints must agree. For an xhemi only an
+expressions the chosen endpoints must agree. At that common choice a
+single zero factor makes a meet zero and a single top summand makes a
+join top. The dual claims need both operands. For an xhemi only an
 attained zero is enough by itself. Parity on two bits sends both atoms
 to one and their join to zero. The linker keeps the term binder at the
 argument until type inference has checked the original application.
+An address at another step is still read by the comparison. A typed
+constant table carries the same address reads through `element_at`.
 
 **A pass of its own, before the functions.** The alternative was to add operators as rules
 to `so_eliminate`. Every rule there may use `f(t) = f(1) & t | f(0) & t'`, so each would need

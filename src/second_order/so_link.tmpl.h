@@ -150,7 +150,7 @@ struct function_syntax {
 // values of f. A symmetric operation therefore reads the same pair at
 // 0 and 1. Several positions can switch together only on the SAME bit.
 template <NodeType node>
-tref complementary_arguments(tref n) {
+tref complementary_arguments(tref n, bool keep_bound = false) {
 	using tau = tree<node>;
 	using level = path_sweep_level<node, false>;
 	const auto& t = tau::get(n);
@@ -175,11 +175,12 @@ tref complementary_arguments(tref n) {
 		if (u.flipped == v.flipped || !tau::subtree_equals(u.key, v.key)
 			|| (bit && !tau::subtree_equals(bit, u.key))) return n;
 		// Do not erase a read, a partial operation or a definition call.
-		if (!bit && tau::get(u.key).find_top([](tref x) {
+		if (!bit && tau::get(u.key).find_top([keep_bound](tref x) {
 			const auto& arg = tau::get(x);
 			if (!arg.is(tau::bf)) return false;
 			const auto& c = arg[0];
-			if (c.is(tau::variable)) return !c.child_is(tau::var_name);
+			if (c.is(tau::variable)) return !c.child_is(tau::var_name)
+				|| (keep_bound && is_bound_var_name(c[0].get_string()));
 			return !(c.is(tau::bf_t) || c.is(tau::bf_f) || c.is_ba_constant()
 				|| (level::is_connective(c) && !level::is_binder(c)));
 		})) return n;
@@ -196,9 +197,13 @@ tref complementary_arguments(tref n) {
 template <NodeType node>
 tref applications_as(tref n, size_t to) {
 	using tau = tree<node>;
+	// A term normalized on its own need not reach formula elimination.
+	// In a rule an actual argument can still be a missing read, and a
+	// formula can still need the original translates for even_sums.
+	const bool standalone = n && to == tau::application && tau::get(n).is(tau::bf);
 	auto turn = [&](tref x) -> tref {
 		const auto& t = tau::get(x);
-		if (to == tau::application && t.is(tau::bf)) return complementary_arguments<node>(x);
+		if (standalone && t.is(tau::bf)) return complementary_arguments<node>(x);
 		if (t.is(to) || !is_application<node>(x)) return x;
 		const trefs ch = t.get_children();
 		return tau::get_raw(node(to, t.value.data, t.value.term,
@@ -775,25 +780,32 @@ struct linker : function_syntax<node> {
 		}
 		return &e;
 	}
-	static std::string stream_row(const point& p) {
+	static std::string stream_row(const std::vector<bool>& bits) {
 		std::string name = "b";
-		for (bool bit : p.bits) name += bit ? '1' : '0';
+		for (bool bit : bits) name += bit ? '1' : '0';
 		return name;
 	}
+	// A declared wire still lists every row in point order.
+	static std::string stream_row(const point& p) { return stream_row(p.bits); }
 	tref stream_at(tref v, const entry& e, const trefs& z) {
 		const auto& io = tau::get(v)[0];
 		trefs parts = io.get_children();
-		// Keep every argument until inference, even a typed 0 or 1.
-		operator_term<node> table{ .kind = term_table, .m = z.size(), .args = {} };
-		for (point p(z.size()); p; ++p) {
+		tref value = detail::table_at<node>(z, [&](const auto& bits) {
 			poll_limits();
-			parts[0] = tau::build_var_name(io[0].get_string() + "." + stream_row(p));
+			parts[0] = tau::build_var_name(io[0].get_string() + "." + stream_row(bits));
 			tref row = tau::get(tau::bf, tau::get(tau::variable,
 				tau::get(io.value, parts), e.typed));
 			if (e.bits) row = this->bit_row(row);
-			table.args.push_back(row);
+			return at(row, {}, {});
+		});
+		// The fixed address bits give factors of one. Keep each such
+		// factor until inference has checked its written type.
+		for (tref x : z) {
+			if (tau::get(x).equals_0()) x = tau::get(tau::bf, tau::get(tau::bf_neg, x));
+			else if (!tau::get(x).equals_1()) continue;
+			value = operator_term<node>::op(tau::bf_and, x, value);
 		}
-		return table.at(*this, z);
+		return value;
 	}
 
 	/// How many arguments `name(...)` is called with where @p name is not
