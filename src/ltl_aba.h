@@ -628,6 +628,21 @@ template <NodeType node>
 result<bool> decide_realizability(tref fm, int_t start_time, bool output);
 
 /**
+ * @brief What the LTL pipeline is asked about @p fm, which the direct route reads as
+ * typed: its normal form where only that is free of quantifiers over data, else @p fm.
+ *
+ * The pipeline makes one proposition of each comparison and has none for a quantifier,
+ * as over the places of a table. With `ltl-fixpoint-route off` a command normalizes a
+ * formula before it asks. A formula with a value of type tau stays, since a run marks
+ * the values it hands on to its updates before it normalizes.
+ * @tparam node Tree node type.
+ * @param fm Formula to decide or to run.
+ * @return The formula to ask about.
+ */
+template <NodeType node>
+tref formula_for_pipeline(tref fm);
+
+/**
  * @brief Remove the past operators over future operands of @p fm that a
  * language-preserving identity covers.
  *

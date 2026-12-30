@@ -2249,7 +2249,8 @@ result<fixpoint_verdict> by_game_or_pipeline(tref fm,
 			ltl_fixpoint_route_param = false;
 			// Asked here because a tool that hangs never says that it is there.
 			if (!ltlsynt_available()) throw no_bounded_answer{};
-			const auto v = is_ltl_aba_realizable<node>(fm, 0, false);
+			const auto v = is_ltl_aba_realizable<node>(
+				formula_for_pipeline<node>(fm), 0, false);
 			if (!v.has_value()) throw no_bounded_answer{};
 			return v.value();
 		});

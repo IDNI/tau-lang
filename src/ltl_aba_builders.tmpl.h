@@ -548,6 +548,19 @@ struct ltl_decided_formula {
 	}
 };
 
+/** @internal @copydoc formula_for_pipeline @endinternal */
+template <NodeType node>
+tref formula_for_pipeline(tref fm) {
+	using tau = tree<node>;
+	auto quantified = [](tref n) {
+		return tau::get(n).find_top(is_logical_or_functional_quant<node>) != nullptr; };
+	if (!quantified(fm) || tau::get(fm).find_top([](tref n) {
+		return is<node, tau::ba_constant>(n)
+			&& is_tau_type<node>(tau::get(n).get_ba_type()); })) return fm;
+	const auto normal = normalizer_keeping_parts<node>(fm);
+	return normal.has_value() && !quantified(normal.value()) ? normal.value() : fm;
+}
+
 /** @internal @copydoc decide_realizability @endinternal */
 template <NodeType node>
 result<bool> decide_realizability(tref fm, int_t start_time, bool output) {
@@ -1949,7 +1962,8 @@ ltl_to_safety_formula_full(tref fm,
 			if (ltlsynt_available()) {
 				const scoped_value off{ ltl_fixpoint_route_param, false };
 				bool lost = false;
-				auto other = ltl_to_safety_formula_full<node>(fm, data_strategy,
+				auto other = ltl_to_safety_formula_full<node>(
+					formula_for_pipeline<node>(fm), data_strategy,
 					synthesize, &lost, needs_machine);
 				if (other.has_value() && (lost || (*data_strategy && (!needs_machine
 					|| (*data_strategy)->view || other.value().second))))
