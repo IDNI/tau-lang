@@ -476,7 +476,6 @@ distant_condition_stays_a_rule_beside_an_unbounded_complement
 # Remembering whether i2 was ever one changes neither alternative,
 # and the recurring goal can be met by keeping o4 at one.
 a_separate_memory_bit_beside_a_goal_keeps_both_sides_open
-	open
 	needs ltlsynt
 	input i2 0 0 1 0
 	right o2 x x 1 1
@@ -494,7 +493,6 @@ a_separate_memory_bit_beside_a_goal_keeps_both_sides_open
 # local step 64. Constant zero on o4 works with either side. As in
 # the_other_side_brings_its_rules, forcing o2 selects the o3 rule too.
 a_finite_complement_on_another_output_keeps_both_sides_open
-	open
 	needs ltlsynt
 	flags --time-limit 12 --memory-limit 512
 	right o2 x x 1 1

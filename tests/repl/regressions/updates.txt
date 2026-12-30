@@ -4820,6 +4820,7 @@ preview_after_a_meet_that_is_refused_for_its_time
 	> F
 	> F
 	> F
+	> F
 
 # The rule of o1 is lost only where the new one asks something else.
 preview_says_where_a_rule_is_lost
