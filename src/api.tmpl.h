@@ -4325,7 +4325,10 @@ result<interpreter<node>> interpreter_from_spec(tau_spec<node>& caller_spec,
 			// The outputs as written: the hooks fold a constraint true for
 			// every value, and its stream with it. Those of the main formula
 			// alone: a definition need not be called (streams_as_written).
-			return interpreter_of<node>(written, options, started || !spec.main());
+			auto run = interpreter_of<node>(written, options, started || !spec.main());
+			if (run.has_value()) spec.input_declarations(
+				run.value().input_type_defs, run.value().input_type_names);
+			return run;
 		});
 	});
 }

@@ -289,6 +289,22 @@ result<tref> tau_spec<node>::build() {
 }
 
 template <NodeType node>
+void tau_spec<node>::input_declarations(htrefs& types, tau_dynamic_context& names) const {
+	// A file still has its tree before flattening. For a specification
+	// assembled from parts, use the same order as flatten_added.
+	if (as_written()) {
+		types = types_for_values<node>(as_written(), &type_defs_);
+		if (types.empty()) types = type_defs_;
+	} else types = declared_type_defs().defs;
+	if (types.empty()) return;
+	// A run command parsed its type names in the session. A file
+	// parsed them in this specification's own dynamic context.
+	if (value_type_names) names.values = value_type_names->values;
+	for (const auto& [key, values] : names_.values)
+		names.values[key].insert(values.begin(), values.end());
+}
+
+template <NodeType node>
 typename tau_spec<node>::declared_types
 	tau_spec<node>::declared_type_defs() const
 {

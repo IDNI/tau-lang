@@ -305,6 +305,11 @@ struct term_typing_state {
 	definition_parameter_types params;
 	/// The heads of the definitions in the text that is typed.
 	std::set<rr_sig> heads;
+	/// Direct functions whose result is computed independently of their
+	/// parameters. This is a property of the definition, even in a round
+	/// in which its result type is still unknown.
+	std::set<rr_sig> computed;
+	void mark_results(const trefs& relations, const std::map<rr_sig, size_t>& functions);
 	/// All definitions a call can reach, by where they keep their types.
 	/// A local rule has no enclosing text. Text 0 is the session. Every one of
 	/// the heads stands here, without a text unless an enclosing one has it too;
@@ -478,6 +483,53 @@ tref off_marked_as(tref fm, tref answer) {
 /// always return an operand.
 inline bool can_wrap(arithmetic_op op) {
 	return op != arithmetic_op::c_none && op != arithmetic_op::c_max;
+}
+
+// A caller may precede the function, or pass its result on through
+// several aliases. Propagate the width rule back to those callers before
+// opening any binders. Never propagate a guessed width.
+template <NodeType node>
+void term_typing_state<node>::mark_results(const trefs& relations,
+	const std::map<rr_sig, size_t>& functions)
+{
+	using tau = tree<node>;
+	auto distinct = [&](const rr_sig& sig) {
+		const auto it = params.find(sig);
+		const size_t result = declared_function_type(functions, sig);
+		return !sig.offset_arity && complete_type<node>(result) && it != params.end()
+			&& std::ranges::any_of(it->second,
+				[result](size_t p) { return p && p != result; });
+	};
+	std::map<rr_sig, std::vector<rr_sig>> callers;
+	std::vector<rr_sig> todo;
+	for (tref relation : relations) {
+		const auto& t = tau::get(relation);
+		const auto sig = get_rr_sig<node>(t.first());
+		if (sig.offset_arity || !is_functional_relation<node>(relation, functions))
+			continue;
+		if (computed.contains(sig) || (t[0].is(tau::bf) && distinct(sig))
+			|| t[1].find_top([&](tref x) {
+				const auto& op = tau::get(x);
+				if (op.get_ba_type() ? !op.value.ext : wrapping) return false;
+				return can_wrap(arithmetic_of<tau>(op.get_type()));
+			})) {
+			todo.push_back(sig);
+			continue;
+		}
+		for (const auto& called : calls_in<node>(t.second())) {
+			if (distinct(called)) { todo.push_back(sig); break; }
+			if (heads.contains(called)) callers[called].push_back(sig);
+		}
+	}
+	computed.clear();
+	while (!todo.empty()) {
+		poll_limits();
+		const auto sig = todo.back();
+		todo.pop_back();
+		if (!computed.insert(sig).second) continue;
+		if (auto it = callers.find(sig); it != callers.end())
+			todo.insert(todo.end(), it->second.begin(), it->second.end());
+	}
 }
 
 /// Whether the operator, cast or constant @p x is printed as the width rule of
@@ -923,19 +975,21 @@ struct term_typer {
 				// A parameter can supply a literal even at a fixed point.
 				// A free name there takes only the type of the call.
 				const size_t param = i < f.ps->size() ? (*f.ps)[i] : 0;
-				const bool direct = param && !f.it.sig.offset_arity
-					&& st.params.contains(f.it.sig);
-				if (!direct && !segs[find(s)].type && parameter_types_argument<node>(param, a))
-					set_type(s, param, a);
+				// A head as written can name a parameter without naming
+				// the result. For a Boolean function they still share a
+				// type. Only a width rule or a known signature separates them.
 				const size_t result = segs[find(s)].type;
-				// The parameter of a direct call types its argument even
-				// before the body has given the result its width.
-				const bool own = direct && param != result;
+				const bool known = complete_type<node>(result);
+				const bool own = st.computed.contains(f.it.sig)
+					|| (known && param && param != result && !f.it.sig.offset_arity
+						&& st.params.contains(f.it.sig));
+				if (!own && !known && parameter_types_argument<node>(param, a))
+					set_type(s, param, a);
 				if (own || (!wrapping && resolved(s))) {
 					// Keep the parameter position for a width diagnostic.
 					const size_t as = new_seg();
 					param_of[as] = { f.it.sig, a };
-					set_type(as, own ? param : result, a);
+					set_type(as, own ? param : segs[find(s)].type, a);
 					return std::pair{ at.first(), as };
 				}
 				return std::pair{ at.first(), s };
@@ -1748,12 +1802,6 @@ struct term_typer {
 			if (const size_t t = segs[x].type; t && pack_keeps_type<node>(t))
 				return one_type_step(c);
 		if (c.k == c_shr) return false;
-		// In a function the declared result also types a bare operand.
-		// A cast or an operator supplies its own width.
-		if (function_body && resolved(r))
-			for (size_t x : { a, b })
-				if (!segs[x].type && !produced(x))
-					set_type(x, segs[r].type, itm(c.item).bf);
 		// What the result says of an open operand (README, Signed results):
 		// an unsigned one has unsigned operands, and a signed sum, product,
 		// quotient or remainder a signed one, which beside an unsigned one

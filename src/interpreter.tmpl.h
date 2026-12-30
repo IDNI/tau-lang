@@ -178,6 +178,7 @@ static tref input_text_as_written(const std::string& line, size_t type)
 			return nullptr;
 		// `{ v }:tau` is the value v
 		auto braced = split_braced_constant(line);
+		tau_constant_body_scope constant_body;
 		tau_spec<node> written;
 		written.keep_as_written();
 		if (!written.parse(braced ? braced->first : line)) return nullptr;
@@ -313,6 +314,12 @@ result<tref> interpreter<node>::read_value(tref var, const std::string& line,
 		return r.with_assert_check_error(code::missing_type_information,
 			"failed to find the type for the stream",
 			{{label::name, failed_read_stream}});
+	// Both the joint stream typing and the reading of a value use the
+	// declarations of the program that is asking for it.
+	const scoped_value types{ value_type_defs<node>,
+		input_type_defs.empty() ? value_type_defs<node> : &input_type_defs };
+	const scoped_value names{ value_type_names,
+		input_type_defs.empty() ? value_type_names : &input_type_names };
 	// A tau input carries its own constants. Save its text for the order
 	// of names if it is later applied as an update.
 	const tref written = stream ? input_text_as_written<node>(line, type) : nullptr;

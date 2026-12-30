@@ -426,6 +426,37 @@ TEST_SUITE("TauSpecAddAndEof") {
 
 TEST_SUITE("TauSpecRedefinition") {
 #ifdef TAU_PACK_HAS_BA_BV
+#ifdef TAU_PACK_HAS_BA_TAU
+	TEST_CASE("a Boolean function in a value shares the type of its parameter") {
+		// In eight bits 1 is the top element, whose complement is zero.
+		tref fm = get_spec_multiline<node_t>({ "f(x:bv[8]) := x'.",
+			"{ f(1) = 0 }:tau != 0." });
+		REQUIRE( fm != nullptr );
+		tref rel = tt(fm) | tau::definitions | tau::rec_relation | tt::ref;
+		REQUIRE( rel != nullptr );
+		CHECK( tau::get(rel)[0].get_ba_type() == bv_type_id<node_t>(8) );
+	}
+#endif
+
+	TEST_CASE("an alias before a sum takes the result width of the sum") {
+		// The alias returns the sum unchanged, including its carry.
+		tref fm = get_spec_multiline<node_t>({ "overflow off.",
+			"h(x:bv[8]) := f(x).", "f(a:bv[8]) := a + a.",
+			"h({200}:bv[8]) = {400}:bv[9]." });
+		REQUIRE( fm != nullptr );
+		const trefs rels = tt(fm) | tau::definitions || tau::rec_relation
+			|| tt::refs;
+		REQUIRE( rels.size() == 2 );
+		for (tref rel : rels) {
+			const auto& rule = tau::get(rel);
+			CHECK( rule[0].get_ba_type() == bv_type_id<node_t>(9) );
+			CHECK( rule[1].get_ba_type() == bv_type_id<node_t>(9) );
+			const auto params = off_head_params<node_t>(rule.first());
+			REQUIRE( params.size() == 1 );
+			CHECK( params[0] == bv_type_id<node_t>(8) );
+		}
+	}
+
 	TEST_CASE("a product in a function keeps four-bit arguments and an eight-bit result") {
 		// README, Typed widths. W(a * a) = W(a) + W(a).
 		tref fm = get_spec_multiline<node_t>({ "overflow off.",

@@ -6,6 +6,37 @@
 # ../check_regressions.cmake says how a question is written and asked. A result that is the
 # same as the one before it has the same number.
 
+# ---- the type of the call of a function inside a value ----
+
+# Complement changes all eight ones to zeros. The head gives f its
+# parameter type, and Boolean complement preserves it.
+complement_inside_a_value_has_the_type_of_its_argument
+	right T
+	> sat f(x:bv[8]) := x'. { f({255}:bv[8]) = 0 }:tau != 0
+
+# The eight-bit complement of the number one is 254. The right side
+# gets its width from the call.
+enclosing_function_types_a_number_beside_its_call_in_a_value
+	right T
+	> sat f(x:bv[8]) := x'. { f({1}:bv[8]) = {254} }:tau != 0
+
+# Bare one is the Boolean top of the parameter type, all eight bits set.
+enclosing_function_types_bare_one_and_the_result_in_a_value
+	right T
+	> sat f(x:bv[8]) := x'. { f(1) = 0 }:tau != 0
+
+# The eight-bit number 254 witnesses the existential quantifier.
+quantifier_in_a_value_takes_the_type_of_an_enclosing_function
+	right T
+	> sat f(x:bv[8]) := x'. { ex y y = f({1}:bv[8]) }:tau != 0
+
+# Overflow changes no bit of a complement. The numeric value one has
+# seven zero bits, so its complement cannot be zero.
+exact_mode_preserves_complement_in_a_nested_value
+	right F
+	> overflow off
+	> sat f(x:bv[8]) := x'. { { f({1}:bv[8]) = 0 }:tau != 0 }:tau != 0
+
 # ---- the width of a function under overflow off ----
 
 # README, Typed widths, for positive widths: `a + b` has `max(W(a), W(b)) + 1`.
@@ -62,6 +93,118 @@ indexed_function_cannot_grow_at_every_step
 	> overflow off
 	> f[0](x:bv[4]) := x
 	> f[n](x:bv[4]) := f[n-1](x) + x
+
+# An alias returns the sum itself, 400 in nine bits, in either order.
+alias_before_its_callee_keeps_the_carry
+	right T
+	> overflow off
+	> sat h(x:bv[8]) := f(x). f(a:bv[8]) := a + a. h({200}:bv[8]) = {400}:bv[9]
+
+# The square has sixteen bits. Adding an eight-bit number needs seventeen.
+sum_before_the_definition_of_its_factor_uses_the_product_width
+	right T
+	> overflow off
+	> sat h(x:bv[8]) := f(x) + x. f(a:bv[8]) := a * a. h({15}:bv[8]) = {240}:bv[17]
+
+# The equality gives z the nine bits of the sum, including its carry.
+predicate_before_its_callee_can_bind_the_result
+	right T
+	> overflow off
+	> sat p(y:bv[8], z) := f(y) = z. f(a:bv[8]) := a + a. p({200}:bv[8], {400}:bv[9])
+
+# The constant output two supplies both eight-bit summands at every step.
+stream_typed_after_the_function_sets_an_operand_width
+	right T
+	> overflow off
+	> sat f(a:bv[8]) := a + o1[t]. always (o1[t]:bv[8] = {2}:bv[8] && f(o1[t]) = {4}:bv[9])
+
+# Sixteen minus eight leaves eight bits for the other factor. 255 * 3 = 765.
+product_in_a_function_determines_the_width_of_a_number
+	right T
+	> overflow off
+	> f(a:bv[8]):bv[16] := a * {3}
+	> sat f({255}:bv[8]) = {765}:bv[16]
+
+# The signed eight-bit mask -1 is all ones. It leaves -5 unchanged.
+opposite_in_a_function_has_the_width_of_its_position
+	right T
+	> overflow off
+	> f(x:int[8]) := x & -5
+	> sat f({-1}:int[8]) = {-5}:int[8]
+
+# README, Typed widths. A bare zero contributes zero bits and no carry.
+bare_zero_in_a_function_adds_no_bit
+	right T
+	> overflow off
+	> f(a:bv[8]):bv[8] := a + 0
+	> sat f({255}:bv[8]) = {255}:bv[8]
+
+# Widths 2 through 8 all fit the number three beside an eight-bit
+# summand in a nine-bit sum. The result cannot choose one of them.
+ambiguous_addend_in_a_function_still_needs_a_width
+	right refused
+	right text is not determined
+	> overflow off
+	> f(a:bv[8]):bv[9] := a + {3}
+
+# A value sees the same computed result as a call in the main formula.
+# Doubling 200 needs the high bit of the nine-bit sum.
+computed_result_inside_a_value_keeps_its_width
+	right T
+	> overflow off
+	> sat f(a:bv[8]) := a + a. { f({200}:bv[8]) = {400}:bv[9] }:tau != 0
+
+# There is no intervening call to f. The inner value alone needs its
+# result type to type the unannotated number 400.
+computed_result_reaches_a_value_inside_another_value
+	right T
+	> overflow off
+	> sat f(a:bv[8]) := a + a. { { f({200}:bv[8]) = {400} }:tau != 0 }:tau != 0
+
+# The stored h adds an eight-bit word to a nine-bit sum. A sixteen-bit
+# square cannot replace that sum without changing the type of h.
+stored_caller_names_the_result_type_that_changed
+	right refused
+	right text definition of h was typed with result bv\[9\] for f, which now returns bv\[16\]
+	right text Define h again
+	right no no definition
+	> overflow off
+	> f(a:bv[8]) := a + a
+	> h(x:bv[8]) := f(x) + x
+	> f(a:bv[8]) := a * a
+	> sat h({15}:bv[8]) = {45}:bv[10]
+
+# Rewriting h gives it the type of the new sum. 15 * 15 + 15 = 240.
+caller_defined_again_uses_the_new_result_width
+	right T
+	right text Define h again
+	> overflow off
+	> f(a:bv[8]) := a + a
+	> h(x:bv[8]) := f(x) + x
+	> f(a:bv[8]) := a * a
+	> sat h({15}:bv[8]) = {45}:bv[10]
+	> h(x:bv[8]) := f(x) + x
+	> sat h({15}:bv[8]) = {240}:bv[17]
+
+# The program copies a value of type tau. A is local to this run and
+# the stream in the copied value therefore has type sbf.
+stream_input_sees_the_alias_of_the_run_command
+	needs ltlsynt
+	right ends
+	right text o1\[0\](:tau)? +:= [^\n]*o2\[t\]:sbf = 0
+	> run 1 step type A = sbf. G (o1[t]:tau = i1[t]:tau)
+	> G o2[t]:A = 0
+
+# The two fields may both be one, so this set is nonempty. The run
+# checks that fact on the first input after a pause.
+resumed_run_keeps_its_tuple_declaration_for_stream_values
+	needs ltlsynt
+	right ends
+	right o1 0 1
+	> run 1 step type P = {a:sbf, b:sbf}. G (o1[t]:bv[1] = 1 <-> i1[t]:tau != 0)
+	> 0
+	> run 1 step
+	> { G o2[t]:P = 1 }:tau
 
 # ---- a function takes the type of its call ----
 

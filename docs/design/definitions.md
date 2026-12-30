@@ -189,6 +189,25 @@ at eight bits and the result at nine. The wrapper of the head carries the
 result. Each argument of a call is checked at the type of its parameter,
 including on a later pass after substitution. A written result type must
 match the computed one. A predicate has one type per parameter.
+
+An open result can share a type with the parameters or wait for a width
+calculation. Before opening the binders, `term_typing_state::mark_results`
+starts with the operations that compute widths and with signatures whose
+positions already differ. It follows calls back to their callers, including
+aliases. In these definitions the argument positions stay separate while
+the result is open. The ordinary inference rounds let a later definition or
+a later use of a stream settle it. A result annotation constrains the
+result alone. For an eight-bit factor and a sixteen-bit product the other
+factor needs eight bits. For an eight-bit summand and a nine-bit sum,
+several widths can fit the other summand and a missing width can still
+require an annotation.
+
+When a stored definition calls a function, `validate_rr_types_in` checks
+the result type on the call as well as the arguments. Replacing a nine-bit
+sum by a sixteen-bit product leaves the stored caller expecting nine bits.
+The diagnostic names the caller, both widths and the function that changed.
+Defining the caller again lets the ordinary width rule type its body anew.
+
 The rules of a recurrence share their types. A type given by
 any rule takes precedence over calls and defaults. `validate_rr_types_in` refuses
 a call that disagrees with it.
@@ -240,6 +259,11 @@ The constants of type tau in a text call its definitions as the text does.
 The reader takes the visible heads from `rules_in_force` before assigning
 defaults to arguments. For `foo(x:sbf) := x = 0` the zero in `{ foo(0) }:tau`
 therefore has type `sbf`. The bodies are expanded in the usual enclosing scope.
+For `f(x:bv[8]) := x'` the head as written has only a parameter type.
+The argument and the result of `f` in a value share that type. A function
+whose body computes a width passes its solved result into the value through
+the same visible head, even across a level with no calls of its own.
+
 A definition that a text calls in its constants only, and that leaves a
 type open or calls one that does, is held
 like one of the session, for as long as these constants are read (`definitions::text_scope`):
@@ -253,8 +277,10 @@ and the value reader use the same inherited declarations. A value's own
 declarations are local to it and its children. The cache of readings also
 has this scope, since the same words can call different definitions in two
 values. A rereading of a stored definition or history entry uses the type
-declarations saved with it. At a stream prompt the declarations come from
-the current command. The reader checks reserved stream names in a value
+declarations saved with it. The interpreter keeps the declarations of the
+`run` command or specification file with the run, including through a pause.
+`read_value` makes them visible to both stream typing and the reading of
+the input. The reader checks reserved stream names in a value
 as written, before simplification.
 
 The streams of a command are typed before any of its constants is read

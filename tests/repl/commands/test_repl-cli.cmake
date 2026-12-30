@@ -135,6 +135,19 @@ add_raw_repl_test(cli-spec_file
 	"printf 'G(o[t] = i[t]).\\n' > cli_spec_fixture.tau && ${TAU_RUN} cli_spec_fixture.tau -q < /dev/null; r=$?; rm -f cli_spec_fixture.tau; exit $r"
 	"No more inputs provided" NO_FAIL_REGEX REQUIRES hostfs)
 
+# The eight-bit complement of 255 is zero. This value contains every
+# program, so the file can run and must write two.
+add_raw_repl_test(cli-spec_file_function_called_in_a_value
+	"printf \"f(x:bv[8]) := x'.\\n{ f({255}:bv[8]) = 0 }:tau != 0 && G (o1[t]:bv[2] = {2}:bv[2]).\\n\" > cli_value_call.tau && ${TAU_RUN} cli_value_call.tau -q < /dev/null; r=$?; rm -f cli_value_call.tau; exit $r"
+	"o1\\[0\\] *:= 2" FAIL_REGEX "Error|Incompatible type" REQUIRES hostfs bv)
+
+# The file gives A its meaning. The copied program set keeps its
+# concrete stream type after the specification reader has gone away.
+add_raw_repl_test(cli-spec_file_alias_in_a_tau_input
+	"printf 'type A = sbf.\\nG (o1[t]:tau = i1[t]:tau).\\n' > cli_value_type.tau && printf 'G o2[t]:A = 0\\nq\\n' | ${TAU_RUN} cli_value_type.tau -q; r=$?; rm -f cli_value_type.tau; exit $r"
+	"o1\\[0\\](:tau)? +:= [^\n]*o2\\[t\\]:sbf = 0"
+	FAIL_REGEX "Error|failed to parse|unknown type" REQUIRES hostfs ltlsynt)
+
 # A failed write ends the run even with more input buffered. With -q the
 # normal end-of-input message belongs to a successful run only.
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND NOT EMSCRIPTEN)

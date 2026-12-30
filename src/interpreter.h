@@ -522,6 +522,10 @@ struct run_fixed {
 	htrefs live_probe_atoms;
 	/// Updates and tau inputs resolve calls against the build's definitions.
 	rewriter::rules registered_definitions;
+	/// Type declarations survive the flattening of the program and are
+	/// shared by every step of this run, including a resumed one.
+	htrefs input_type_defs;
+	tau_dynamic_context input_type_names;
 	/// The type id of the Boolean carrier the spec was built with
 	/// (bool_carrier_type); every entry of the run reopens its scope, so the
 	/// hidden 0/1 streams keep one type from the build to the last step.
@@ -808,6 +812,8 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_fixed<node>::sweeps_near_memory_limit;
 	using run_fixed<node>::live_probe_atoms;
 	using run_fixed<node>::registered_definitions;
+	using run_fixed<node>::input_type_defs;
+	using run_fixed<node>::input_type_names;
 	using run_fixed<node>::origin_;
 	using run_fixed<node>::written_spec_;
 	using run_revision<node>::committed_approval_hash;

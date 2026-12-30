@@ -6301,6 +6301,8 @@ text leaves open the definition takes from its calls. This holds across `overflo
 Inside such a value, a parameter types a bare `0` or `1` as it does outside.
 The value can also use aliases and tuple types declared in the session.
 This holds at every depth and for values supplied to a stream of type `tau`.
+If a replacement changes a function's result type, define each stored caller
+that used the old result type again before using that caller.
 After `foo(x, y) := x`, `solve x:sbf = foo(1, 0)` gives `foo` the type `sbf`. A variable that
 the body binds and compares with a parameter takes its type with it: after
 `p(x) := ex y y = x'`, `valid all a:sbf p(a)` gives `sbf` to `x` and to `y`. Two calls at

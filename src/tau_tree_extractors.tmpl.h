@@ -302,6 +302,7 @@ struct rr_family_types {
 	std::vector<size_t> types;
 	trefs pinned_by;
 	tref head = nullptr, body = nullptr;
+	size_t result = 0;
 
 	tref add(tref h, tref b, bool check_cases) {
 		auto args = collect_immediate_ref_arg_types<node>(h);
@@ -374,7 +375,9 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 	std::map<rr_sig, rr_family_types<node>> families;
 	for (const auto& [head, body] : rules)
 		if (tref h = unwrap_to_ref<node>(head->get())) {
-			auto& family = families[get_rr_sig<node>(h)];
+			const auto sig = get_rr_sig<node>(h);
+			auto& family = families[sig];
+			if (!sig.offset_arity) family.result = tau::get(head).get_ba_type();
 			if (tref other = family.add(h, body ? body->get() : nullptr, check_cases))
 				return case_type_error<node>(h, other);
 		}
@@ -401,7 +404,18 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 				parameters.emplace(canonize<node>(v), get_effective_ba_type<node>(v));
 		const bool leaves_open = std::ranges::any_of(parameters,
 			[&](const auto& p) { return open(p.second); });
-		for (tref call : tau::get(root).select_all(is<node, tau::ref>)) {
+		tref stale = nullptr;
+		for (tref call : tau::get(root).select_all(is<node>({ tau::ref, tau::bf_ref }))) {
+			// A stored call can have the right arguments and still
+			// expect the old result. Only the wrapper bears that type.
+			const auto& t = tau::get(call);
+			if (t.is(tau::bf_ref)) {
+				if (!caller || stale || !complete_type<node>(t.get_ba_type())) continue;
+				const auto it = families.find(get_rr_sig<node>(t.first()));
+				if (it != families.end() && complete_type<node>(it->second.result)
+					&& t.get_ba_type() != it->second.result) stale = call;
+				continue;
+			}
 			const auto it = find_called(families,
 				get_rr_sig<node>(call));
 			if (it == families.end()) continue; // uninterpreted
@@ -445,6 +459,15 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 				+ "; the call disagrees with the argument types of its definition and can never match; write " + wanted,
 				{{label::value, truncate_for_message(TAU_TO_STR(call))},
 				 {label::expected, truncate_for_message(TAU_TO_STR(fs.head))}});
+			return false;
+		}
+		if (stale) {
+			const auto sig = get_rr_sig<node>(tau::get(stale).first());
+			const std::string name = dict(get_rr_sig<node>(caller->first->get()).name);
+			r.error(code::type_error, "the definition of " + name
+				+ " was typed with result " + type_name(tau::get(stale).get_ba_type())
+				+ " for " + dict(sig.name) + ", which now returns "
+				+ type_name(families.at(sig).result) + ". Define " + name + " again");
 			return false;
 		}
 		return true;

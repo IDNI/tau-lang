@@ -881,6 +881,8 @@ struct scope_updates {
 	bool variables = false, constants = false, calls = false, operators = false;
 };
 
+template <NodeType node> struct term_typing_state;
+
 // The type of a function is the type of the term it returns. A search
 // through the head first would find a parameter before the result.
 // Aliases can change kind between rounds, so rebuild both wrappers.
@@ -907,8 +909,15 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 				+ truncate_for_message(TAU_TO_STR(head)) + "` carries a "
 				"type, so its body must be a term; remove the head type "
 				"to define a predicate" };
+	const auto sig = get_rr_sig<node>(head);
 	size_t type = rel[1].get_ba_type();
-	if (!type) type = find_ba_type<node>(std::get<tref>(updated));
+	if (!type) {
+		const auto& state = *static_cast<const term_typing_state<node>*>(options.term_state);
+		// A pending width belongs to the result position alone. Only
+		// a shared type can be read from a parameter or a subterm.
+		type = state.computed.contains(sig) ? get_effective_ba_type<node>(rel.first())
+			: find_ba_type<node>(std::get<tref>(updated));
+	}
 	// The type written at a call without arguments, `b():sbf := c()`, is on
 	// no node of the relation yet: it stands in the annotation of the head,
 	// or in that of the body.
@@ -921,7 +930,6 @@ std::variant<tref, inference_error, parse_error> update_functional_rr(
 					type = written;
 					break;
 				}
-	const auto sig = get_rr_sig<node>(head);
 	if (is_untyped<node>(type)) type = declared_function_type(function_symbols, sig);
 	else function_symbols.insert_or_assign(sig, type);
 	auto wrap = [type](tref side) {
@@ -951,8 +959,6 @@ std::variant<tref, inference_error, parse_error> update_predicate_rr(
 // where a position has none (off_head_params reads them from a head).
 using definition_parameter_types =
 	std::map<rr_sig, std::vector<size_t>>;
-
-template <NodeType node> struct term_typing_state;
 
 // Records in @p known the parameter types @p types of the definition with
 // signature @p sig. A position @p types gives a type replaces the one
@@ -1116,11 +1122,14 @@ std::variant<tref, inference_error, parse_error> update(
 					type = it->second;
 			trefs operands = (tt(ref) | tau::ref_args || tau::ref_arg || tau::bf).values();
 			const std::vector<size_t>* expected = nullptr;
-			if (type && options.term_state && !operands.empty()) {
-				const auto& params = static_cast<term_typing_state<node>*>(
-					options.term_state)->params;
-				if (auto p = params.find(get_rr_sig<node>(ref));
-					p != params.end()) expected = &p->second;
+			if (options.term_state && !operands.empty()) {
+				const auto& state = *static_cast<const term_typing_state<node>*>(
+					options.term_state);
+				const auto sig = get_rr_sig<node>(ref);
+				// Leave the call open for the round that solves the body.
+				if (!type && state.computed.contains(sig)) return true;
+				if (auto p = state.params.find(sig); p != state.params.end())
+					expected = &p->second;
 			}
 			if (tref fb = tt(ref) | tau::fp_fallback | tau::bf | tt::ref)
 				operands.push_back(fb);
@@ -2447,10 +2456,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 
 	// Earlier heads supply parameter types and, for functions, a result.
 	std::map<rr_sig, size_t> functions, given;
+	// While reading a value, a head from the enclosing text can still
+	// be the one as written. Its result may already be known here.
+	static thread_local const std::map<rr_sig, size_t>* enclosing = nullptr;
 	definition_parameter_types params;
 	// Only a tree with a call or a definition needs them, and the map
 	// costs the size of the registry.
-	if (n && tau::get(n).find_top(is<node, tau::ref>)) {
+	const bool references = n && tau::get(n).find_top(is<node, tau::ref>);
+	if (references) {
 		// A replacement can get its type solely from its body.
 		// Other heads of the same signature still constrain it.
 		nearer_heads<node> own;
@@ -2476,9 +2489,16 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 			const auto sig = get_rr_sig<node>(head);
 			given.emplace(sig, origin(sig).value_or(0));
 			merge_definition_parameters(params, sig, off_head_params<node>(head));
-			if (size_t type = tau::get(head).get_ba_type()) functions[sig] = type;
+			size_t type = get_effective_ba_type<node>(head);
+			if (!type && enclosing && tau_constant_body_depth)
+				type = declared_function_type(*enclosing, sig);
+			if (type) functions[sig] = type;
 		}
 	}
+	// A value can consist solely of another value. Keep the same
+	// definitions visible across such a level.
+	const scoped_value visible{ enclosing,
+		references || !tau_constant_body_depth ? &functions : enclosing };
 	subtree_map<node, size_t> global;
 	if (!n || !off_has_directive_parts<node>(n))
 		return infer_ba_types_region<node>(n, global_scope ? *global_scope : global,
@@ -3554,10 +3574,6 @@ struct inference_walk {
 			if (is_functional_relation<node>(rel, functions)) {
 				auto& type = functions[h];
 				if (!type) type = get_effective_ba_type<node>(t.first());
-				// A stored head can have a result wider than its parameters.
-				// Their positions must be known even when a call comes first.
-				if (!h.offset_arity && (type || !state.wrapping))
-					remember_parameters(rel);
 			}
 			if (tref body = unwrap_to_ref<node>(t[1].get())) {
 				const auto b = get_rr_sig<node>(body);
@@ -3584,9 +3600,18 @@ struct inference_walk {
 					untyped_type_id<node>()).second) todo.push_back(s);
 		}
 		state.set_heads(std::move(heads));
-		// In wrapping mode a later predicate can already type a literal.
-		if (state.wrapping) for (tref rel : rels)
-			if (!is_functional_relation<node>(rel, functions)) remember_parameters(rel);
+		// Record positions once the aliases too have their kind. A
+		// later function can take a type different from its result.
+		for (tref rel : rels) {
+			if (!is_functional_relation<node>(rel, functions)) {
+				if (state.wrapping) remember_parameters(rel);
+				continue;
+			}
+			const auto sig = get_rr_sig<node>(tau::get(rel).first());
+			if (!sig.offset_arity && (!state.wrapping || declared_function_type(functions, sig)))
+				remember_parameters(rel);
+		}
+		state.mark_results(rels, functions);
 	}
 
 	bool operand_scope(tref x, size_t nt) const {
@@ -3798,20 +3823,7 @@ struct inference_walk {
 			// A term with a width rule is solved by type_unit, as in a
 			// comparison. Only the result is constrained by a head type.
 			// A stored definition keeps its signature in either mode.
-			auto separate_result = [&](const rr_sig& called) {
-				const auto it = state.params.find(called);
-				const size_t result = declared_function_type(functions, called);
-				return result && it != state.params.end() && std::ranges::any_of(
-					it->second, [result](size_t p) { return p && p != result; });
-			};
-			auto computes_width = [&](tref x) {
-				const auto& op = tau::get(x);
-				if (op.is(tau::ref)) return separate_result(get_rr_sig<node>(x));
-				if (op.get_ba_type() ? !op.value.ext : state.wrapping) return false;
-				return can_wrap(arithmetic_of<tau>(op.get_type()));
-			};
-			if (!sig.offset_arity && ((t[0].is(tau::bf) && separate_result(sig))
-				|| t[1].find_top(computes_width))) {
+			if (state.computed.contains(sig)) {
 				// An open parameter can still inherit a common parameter
 				// type, or the head type when no parameter gives one.
 				auto& params = names[tau::variable];

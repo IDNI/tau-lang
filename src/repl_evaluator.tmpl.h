@@ -1352,7 +1352,12 @@ void repl_evaluator<BAs...>::run_cmd(const tt& n) {
 			TAU_LOG_DEBUG << "Spec to run: " << TAU_LOG_FM(value);
 			// The tau_spec path resolves the io_vars of LTL and safety
 			// formulas.
-			return r.with_value(add_session_defs(spec, value));
+			if (!add_session_defs(spec, value)) return r.with_value(false);
+			// The command's own declarations have already been flattened
+			// out of value. They shadow the session for this run alone.
+			if (current_->written) for (tref td : tau::get(current_->written)
+				.select_all(is<node, tau::type_def>)) spec.add(td);
+			return r.with_value(true);
 		});
 		// a limit reached during the preparation is its answer
 		if (!prepared.has_value()) { fail(prepared); return refused(); }

@@ -157,6 +157,8 @@ struct tau_spec {
 	/// part was given by add() (it has no tree as written). Read by the
 	/// early-time analysis.
 	tref as_written() const { return as_written_ ? as_written_->get() : nullptr; }
+	/// Keep the types of this specification for the values of a run.
+	void input_declarations(htrefs& types, tau_dynamic_context& names) const;
 
 private:
 	/// @brief get() without the restore of the session on an error.
