@@ -25,6 +25,47 @@ a_counter_of_sixty_thousand_steps
 	> c[n](x:bv[16]) := c[n-1](x + {1})
 	> valid all x:bv[16] (c[60000](x) <-> x = {5536})
 
+a_counter_of_sixty_thousand_steps_ends_at_one_number
+	right F
+	flags --time-limit 5
+	> c[0](x:bv[16]) := x = 0
+	> c[n](x:bv[16]) := c[n-1](x + {1})
+	> valid all x:bv[16] (c[60000](x) <-> x = {5535})
+
+# The calls speak of no time, so what the text says of time is read without their steps.
+a_long_counter_beside_what_holds_at_every_step
+	right T
+	flags --time-limit 5
+	> c[0](x:bv[16]) := x = 0
+	> c[n](x:bv[16]) := c[n-1](x + {1})
+	> sat c[60000]({5536}) && G (o1[t]:bv[16] = 0)
+
+a_long_counter_of_what_a_stream_holds
+	right T
+	flags --time-limit 5
+	> c[0](x:bv[16]) := x = 0
+	> c[n](x:bv[16]) := c[n-1](x + {1})
+	> sat G c[60000](o1[t]:bv[16])
+
+# k drops o1[t], and nothing of the text is left without its step.
+a_read_that_a_function_drops_beside_a_call_without_time
+	right T
+	> k(x:sbf):sbf := 0
+	> p(y:sbf) := y = 0
+	> sat p(0) && k(o1[t]:sbf) = 0 && G (o2[t]:sbf = 0)
+
+a_read_that_no_function_drops_beside_a_call_without_time
+	right refused
+	> k(x:sbf):sbf := x
+	> p(y:sbf) := y = 0
+	> sat p(0) && k(o1[t]:sbf) = 0 && G (o2[t]:sbf = 0)
+
+a_call_that_reads_a_stream_two_definitions_below
+	right refused
+	> q(x:sbf) := o1[t]:sbf = x
+	> p(y:sbf) := q(y)
+	> sat p(0) && G (o2[t]:sbf = 0)
+
 # 3 to the power 10000 is 833 in 16 bits.
 a_product_of_ten_thousand_factors
 	right T
