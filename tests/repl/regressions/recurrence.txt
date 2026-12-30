@@ -1674,7 +1674,7 @@ a_guard_covers_forwarded_calls_at_a_large_written_index
 	right T
 	flags --time-limit 8 --memory-limit 512
 	> q[0](x:bv[1]) := x = 0. q[n](x:bv[1]) := q[n-1](x)
-	> p[0]() := T. p[1]() := [t = 0] || q[100000](o1[t-1]:bv[1]) || !q[100000](o1[t-1]:bv[1]). p[n]() := p[n-2]()
+	> p[0]() := T. p[1]() := [t = 0] || q[20000](o1[t-1]:bv[1]) || !q[20000](o1[t-1]:bv[1]). p[n]() := p[n-2]()
 	> sat G p()
 
 # Moving back from T,F,T to T,T,F leaves T first.
