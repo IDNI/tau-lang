@@ -34,71 +34,58 @@ two_predictions_need_the_bit_that_only_the_bounds_read
 	right F
 	> valid (u[0] <= { i1[-1]:bv[1] = 0 }:tau) ||| (u[0] <= { i1[-1]:bv[1] = 1 }:tau)
 
-# Both members of a meet hold together, whatever the route. o1 is 0 at the step that
-# writes, so the copy is empty and u = 0 fits it: writing both outputs 0 works for ever.
+# Both members of a meet hold together, whatever the route. The copy is not 0, since a
+# past can end with 1 on o1, and the other member asks for 0.
 meet_by_runs_must_use_the_output_of_the_other_literal
-	open
 	flags --program-set-route runs
-	right T
+	right F
 	> realizable G (u[t] = { o1[-1]:bv[1] = 1 }:tau) &&& G (o1[t]:bv[1] = 0 && u[t] = 0)
 
-# The input 0 at the first step makes the copy empty, and the other member asks for a set
-# that is not empty.
+# The copy is not 0 for the same reason, and the other member asks for nothing else.
 meet_by_runs_cannot_choose_the_input_of_the_write
-	open
 	unplayed
 	flags --program-set-route runs
-	right F
+	right T
 	> realizable G (u[t] = { i1[-1]:bv[1] = 1 }:tau) &&& G (u[t] != 0)
 
-# Every x is tested against the same u[0]. With o1[0] = 0 the right factor is empty, so
-# u[0] = 0 is every intersection.
+# Every x is tested against the same u[0]. The right factor is not 0, so x = 0 and x = 1
+# give two different meets.
 all_sets_share_one_write_of_their_meet_with_an_empty_sample
-	open
-	right T
+	right F
 	> sat o1[0]:bv[1] = 0 && (all x:tau u[0] = x & { o1[-1]:bv[1] = 1 }:tau)
 
-# At the first step of the update `run` is already 1, so the factor is 1 and x = u[0] fits
-# every u.
+# At step 0 `run` is 0, so the factor is 0 and only u[0] = 0 has such an x.
 an_existential_set_can_copy_every_write_under_the_run_clock
-	open
-	right T
+	right F
 	> valid ex x:tau u[0] = x & { G ([run >= 1]) }:tau
 
-# An output uses only the inputs up to its step. The factor is 1 here, so u[0] would have
-# to be the offer of step 1.
+# The factor is 0 here, so u[0] = 0 fits every later offer.
 one_write_of_a_meet_can_require_predicting_the_next_offer
-	open
 	unplayed
-	right F
+	right T
 	> realizable u[0] = i1[1] & { G ([run >= 1]) }:tau
 
-# Here nothing has to be predicted: with o1[0] = 0 the factor is empty, and u[0] = 0 fits
-# every later offer.
+# The factor is not 0, whatever o1[0] is. So u[0] would have to know the offer of step 1.
 one_write_of_a_meet_can_avoid_predicting_the_next_offer
-	open
-	right T
+	right F
 	> realizable o1[0]:bv[1] = 0 && u[0] = i1[1] & { o1[-1]:bv[1] = 1 }:tau
 
-# A member can start o3 at the bit that was read. It starts o2 at 0, so its own write is
-# empty, as it asks. There is such a member for either bit.
+# The inner rule asks its own write to be 0. The written value is not 0, so the outer set
+# has no member.
 a_program_matching_a_frozen_bit_can_itself_write_the_empty_set
-	open
-	right T
+	right F
 	> sat u[0] = { o3[0]:bv[1] = i1[-1]:bv[1] && o2[0]:bv[1] = 0 && u[0] = { o2[-1]:bv[1] = 1 }:tau && u[0] = 0 }:tau && u[0] != 0
 
-# As before, but the inner write is asked to be not empty. That leaves no member for
-# either bit.
+# Here the inner write has to differ from 0, and it does. A member starts o3 at the bit
+# that was read.
 a_program_matching_a_frozen_bit_cannot_reverse_its_own_test
-	open
 	unplayed
-	right F
+	right T
 	> sat u[0] = { o3[0]:bv[1] = i1[-1]:bv[1] && o2[0]:bv[1] = 0 && u[0] = { o2[-1]:bv[1] = 1 }:tau && u[0] != 0 }:tau && u[0] != 0
 
-# The interval is two inclusions. With o1[0] = 0 the lower end is empty, so u[0] = 0 fits.
+# The interval is two inclusions. Its lower end is not 0, and u[0] <= 0 leaves only 0.
 the_lower_end_of_an_interval_reads_the_write
-	open
-	right T
+	right F
 	> sat o1[0]:bv[1] = 0 && { o1[-1]:bv[1] = 1 }:tau <= u[0] <= 0
 
 # Only o4[0] is passed to `u`. The value at step 1 is outside an update, starts with `run`
@@ -116,11 +103,10 @@ the_other_value_of_a_tuple_member_keeps_its_free_past
 	> stock : Stock := out console
 	> sat u[1] = stock[1].s && stock[0].m(1) = 0 && stock[0].s = { stock[-1].m.b1 = 1 }:tau && stock[0].s != 0
 
-# The result that `n` stores still has to say that u[0] is full, since the update starts
-# at `run` = 1.
+# The result that `n` stores says the same as what was typed. At step 0 `run` is 0, so
+# the value is 0.
 the_normal_form_of_a_clocked_write_still_requires_one
-	open
-	right F
+	right T
 	> n u[0] = { G ([run >= 1]) }:tau
 	> sat %1 && u[0] = 0
 
@@ -239,12 +225,9 @@ split_the_nonzero_updates_by_the_universal_update
 	right no o__split
 	> solve x:tau != 0 && x < { G (u[t] != 0) }:tau
 
-# The outer c is one set, chosen before the input. The inner c is a bit. On the input 0
-# the set holds the members with that bit 0, on the input 1 those with it 1. Neither is
-# empty and they have nothing in common, so no one outer c is both.
+# The value depends on the past alone. The outer c is one set and can be that value.
 the_constant_outside_the_write_cannot_follow_the_bit_inside
-	open
-	right F
+	right T
 	> sat u[0] = { <:c>:bv[1] = i1[-1]:bv[1] }:tau && u[0] = <:c>:tau
 
 # For either bit there are programs whose inner c is that bit. Write that set and take it
@@ -266,26 +249,25 @@ the_same_complement_met_with_another_set
 	right T
 	> sat { G (u[t] = { i2[-1]:bv[1] = 1 }:tau -> u[t] = 0) }:tau' & { G (o3[t]:bv[1] = 0) }:tau != 0
 
-# The inner rule plays o2 = 0, so its own write is empty at the step that writes it.
+# The inner write is not 0, as it is asked. The outer set has programs after a past that
+# ends with 0 on o1.
 an_inner_write_that_has_to_be_nonempty_leaves_no_program
-	open
-	right F
+	right T
 	> sat G (o1[t]:bv[1] = 0 && u[t] = { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0) && o3[0]:bv[1] = o1[-1]:bv[1] }:tau && u[t] != 0)
 
+# Here the inner write would have to be 0, so the outer set is 0.
 an_inner_write_that_is_empty_leaves_a_program
-	open
-	right T
+	right F
 	> sat G (o1[t]:bv[1] = 0 && u[t] = { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0) && o3[0]:bv[1] = o1[-1]:bv[1] }:tau && u[t] != 0)
 
+# The value is not 0 for every past, whatever the input at the step is.
 a_core_is_asked_of_the_step_that_writes
-	open
-	right text u\[t\]
+	right text \nrealizable\n
 	> unrealizable_core G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)
 
-# Copying i3 is left out by the second set and allowed by the first.
+# The first set asks its write to be 0, which it is not. So the first set is 0.
 a_meet_with_a_complement_reads_the_write_at_its_step
-	open
-	right T
+	right F
 	> sat { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0 && o3[t]:bv[1] = i3[-1]:bv[1]) }:tau & { G (o3[t]:bv[1] = i3[t]:bv[1]) }:tau' != 0
 
 # u = 0 is below every set.

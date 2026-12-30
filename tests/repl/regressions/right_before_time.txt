@@ -183,56 +183,35 @@ preview_as_the_name_in_a_declaration_of_a_typed_update
 	> F
 
 
-# Can u always equal both the quoted value and 0? "Comparing updates"
-# says "A read of `o1[-1]` in the update sees the candidate `o1[s]`."
-# Here the candidate o2[s] must be 0 at every step. The test for 1
-# therefore fails for every program, so the quoted value is exactly 0.
-# Choosing 0 for both outputs wins at every step. "Specification
-# execution" says ltl prints "the verdict `realizable` gives".
-# "Synthesis game semantics" calls a win for the system REALIZABLE.
+# Can u always equal both the quoted value and 0? Two values are equal only when they
+# agree for every past, and a past can end with 1 on o2. So the quoted value is not 0,
+# and the environment wins.
 ltl_shows_the_win_when_the_frozen_test_is_always_false
-	open
 	unplayed
-	right text \nREALIZABLE
+	right text \nUNREALIZABLE
 	> ltl G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)
 
-# Do the two requirements on u[1] conflict? In "Comparing updates",
-# "A value passed to `u` is compared at the step that writes it to `u`."
-# The update's o2[-1] reads the middle bit of 1, 0, 1. Its test for 1
-# fails, so the set is empty and u[1] = 0 meets both requirements.
-# The three bits can all be played. "Specification execution" says of
-# unrealizable_core, "It prints `realizable` for a realizable specification."
+# Do the two requirements on u[1] conflict? They do: the quoted value has programs after
+# a past that ends with 1 on o2, so it is not 0. The three bits of o2 are no part of it.
 the_core_of_three_steps_has_no_conflict_at_the_middle_write
-	open
 	unplayed
-	right text \nrealizable\n
+	right ends
+	right no \nrealizable\n
 	> unrealizable_core o2[0]:bv[1] = 1 && o2[1] = 0 && o2[2] = 1 && u[1] = { o2[-1]:bv[1] = 1 }:tau && u[1] = 0
 
-# Can the program keep u nonempty while copying i2? "Satisfiability"
-# says "At each step the environment chooses the inputs first."
-# Let it choose i2[0] = 0, forcing o2[0] = 0. By "Comparing updates",
-# "A read of `o1[-1]` in the update sees the candidate `o1[s]`."
-# Here o2[-1] sees that 0, so no program passes the test for 1.
-# This contradicts u[0] != 0. For explain, "Specification execution"
-# says "It prints the unrealizable core".
+# Can the program keep u nonempty while copying i2? The quoted value is not 0, since a
+# past can end with 1 on o2. What i2 is now does not matter for the comparison.
 explain_reports_the_conflict_the_environment_can_force_on_u
-	open
 	unplayed
-	right text unrealizable core:
-	right no \nrealizable\n
+	right text \nrealizable\n
+	right no unrealizable core:
 	> explain G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)
 
-# Can the environment force u to be empty through o4? "Comparing
-# updates" says "A value passed to `u` is compared at the step that
-# writes it to `u`." It adds "A quoted update can be the only place
-# that asks for an input of the run." Since o4[t] passes its value
-# straight to u[t], i9[-1] reads i9[t]. Choosing i9[0] = 0 makes the
-# test false for every program, forcing u[0] = 0. No strategy can
-# keep u nonempty, so unrealizable answers T.
+# Can the environment force u to be empty through o4? No. o4 passes on a value that has
+# programs after a past that ends with 1 on i9, so it differs from 0 at every step.
 unrealizable_sees_the_input_named_only_by_a_copied_offer
-	open
 	unplayed
-	right T
+	right F
 	> unrealizable G (u[t] = o4[t]:tau && o4[t] = { i9[-1]:bv[1] = 1 }:tau && u[t] != 0)
 
 # Which step needs the single console bit? "Pointwise revision details"

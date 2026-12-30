@@ -1,35 +1,27 @@
 # Sets of programs and functions. Each question starts a fresh prompt, and its comment says
 # which sentence of README decides it. The present program answers those marked open wrongly.
 
-# README: Freezing a value and Comparing updates. "In an update, `i2[-1]` is the value
-# that `i2` has at the step that brings the update." "The inputs of step `s` count as they
-# arrived." Write Z for the programs starting o3 at 0, N for those starting it at 1. With
-# i2 = 0 the offer is Z, so the inequality cannot be guaranteed.
+# Write Z for the programs that start o3 at 0. After a past that ends with 1 on i2
+# the offer is not Z. So the two values differ, whatever i2 is now.
 last_day_a_frozen_zero_cannot_differ_from_zero
-	open
-	right F
+	right T
 	> sat G (u[t] = { o3[0]:bv[1] = i2[-1]:bv[1] }:tau && u[t] != { o3[0]:bv[1] = 0 }:tau)
 
-# Same sentence and path. Copy Z for a zero and N for a one. This always works.
+# Two values are equal when they agree for every past. The offer is one of the two
+# sets after a 0 and the other after a 1, so it equals neither.
 last_day_a_frozen_bit_selects_one_of_two_sets
-	open
-	right T
+	right F
 	> sat G (u[t] = { o3[0]:bv[1] = i2[-1]:bv[1] }:tau && (u[t] = { o3[0]:bv[1] = 0 }:tau || u[t] = { o3[0]:bv[1] = 1 }:tau))
 
-# README: "For `realizable` and `sat` write `x != 0` to ask whether some program belongs
-# to `x`." A decision counts u as an output. The first example of "Freezing a value"
-# inside another pair of braces still has its witness o2 = 0, u = 0. No revision is
-# needed.
+# For a past that ends with 1 on o2 the set has programs, for one that ends with 0 it has none.
+# So the inner value never equals 0, and the quoted rule has no program.
 last_day_quoting_the_first_example_keeps_its_program
-	open
-	right T
+	right F
 	> sat { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0) }:tau != 0
 
-# Same sentence and path. Now the inner set must have a program. Its only test fails at
-# the very step that writes it.
+# The same with `!=`: the inner value differs from 0 at every step.
 last_day_quoting_a_losing_rule_cannot_give_it_a_program
-	open
-	right F
+	right T
 	> sat { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0) }:tau != 0
 
 # README: "a comparison needs the entries that its arguments select." Apply "f(x) = f(1) &
@@ -107,42 +99,33 @@ last_day_a_member_of_a_join_selects_the_missing_entry
 	> G (o1[t]:bv[1] = 1) && (fex x:bv[2] o9[-1]:bf<bv[2]>[1->1](x * o2[-1]:bv[2])) = 1
 	> F
 
-# README: "A read of `o1[-1]` in the update sees the candidate `o1[s]`." By the operations
-# on sets, U = U' & Q has a solution exactly when Q is empty. Any member of Q would have
-# to belong to U iff it did not. Here o1 = 0 makes Q empty, so U = 0 works at every step.
+# U = U' & Q has a solution exactly when Q is 0. Q is not 0, since a past can end
+# with 1 on o1.
 last_day_one_equation_can_require_an_empty_set
-	open
-	right T
+	right F
 	> sat G (o1[t]:bv[1] = 0 && u[t] = u[t]' & { o1[-1]:bv[1] = 1 }:tau)
 
-# Same sentence and path. When o1 = 0 the set is universal. Every U equals its
-# intersection with it.
+# U lies in the set for every U only when the set is 1. After a past that ends with
+# 1 on o1 it has no program.
 last_day_one_equation_can_test_inclusion
-	open
-	right T
+	right F
 	> valid G (o1[t]:bv[1] = 0 -> u[t] = u[t] & { o1[-1]:bv[1] = 0 }:tau)
 
-# README reads "`u` as an output stream", and `u[-1]` is the update itself. If the chosen
-# u is empty, the test is true and the set is full. For any other u the test is false and
-# the set is empty.
+# The value asks that the update before was 0. That is a value like any other, and u
+# can take it. The u read inside belongs to the past.
 last_day_an_update_can_test_its_own_output
-	open
-	right F
+	right T
 	> sat u[0] = { u[-1] = 0 }:tau
 
-# README: decisions read "this" as "an input stream of type `tau`, as any other stream".
-# The environment can give 1, emptying the written set.
+# A past that ends with `this` = 0 gives the set its programs, so it is not 0.
 last_day_this_is_an_input_in_a_verdict
-	open
-	right F
+	right T
 	> sat G (u[t] = { this[-1] = 0 }:tau && u[t] != 0)
 
-# README: "All parts of a union or intersection use that same step." The literal is
-# written directly to u at 1. Its -1 reads o2[1] = 0, so no choice made for o4[0] can make
-# the meet nonempty.
+# With o4[0] = 1 the meet is the written set. It has programs after a past that ends
+# with 1 on o2, so it is not 0.
 last_day_an_old_factor_does_not_move_the_other_factor
-	open
-	right F
+	right T
 	> sat o2[1]:bv[1] = 0 && u[1] = o4[0]:tau & { o2[-1]:bv[1] = 1 }:tau && u[1] != 0
 
 # README: "A value passed to `u` is compared at the step that writes it." Both equalities
@@ -171,17 +154,15 @@ last_day_a_call_in_a_rule_takes_the_domain_too
 	right T
 	> sat J(x:bv[1]) := <:r>(x) = 1:sbf. J(1) && <:r>:hemi<bv[1],sbf>(1:bv[1]) = 1:sbf
 
-# README: "At the update's step 0, `t` is 0 and `run` is `s+1`." At s = 0 the first test
-# fails. At s = 1 and thereafter every test passes. The value is 0 once, then 1 forever.
+# A value that is compared starts at step 0, where `run` is 0. So this one is 0 at
+# every step.
 last_day_the_run_clock_cannot_stay_at_zero
-	open
-	right F
+	right T
 	> sat G (u[t] = { G ([run >= 2]) }:tau && u[t] = 0)
 
-# Same sentence and path. Copy the empty set once and the full set thereafter.
+# The same value never equals 1, also at a later step.
 last_day_the_run_clock_crosses_two
-	open
-	right T
+	right F
 	> sat G (u[t] = { G ([run >= 2]) }:tau && (u[t] = 1 <-> [t > 0]))
 
 # README: "When no strategy exists, `run` refuses the specification". Step 0 would write

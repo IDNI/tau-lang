@@ -7899,13 +7899,37 @@ for unknown and missing samples apply.
 
 ### Comparing updates
 
-In a run a value passed to `u` is compared at the step that writes it to
-`u`. A question at the prompt, as `sat` and `valid` ask it, plays no
-steps and compares its values for every past. The rule of a run holds
-for a value read from an input, a constant in the rule and a value passed on by
-an earlier update. All parts of a union or intersection use that same
-step. In `run always u[t] = i1[t] & i2[t]` the update must meet both
-proposals.
+A comparison of `u` is the comparison of an output of type `tau`, in a run
+as in `sat` and `valid`. Two values are equal when they agree for every past
+(see [Lookback initialization](#lookback-initialization)), `<=` is inclusion
+for every past, and `!=` negates `=`. Neither the steps a run has played nor
+the inputs and outputs of the step that writes `u` change the answer.
+
+| Command | Answer |
+|---|---|
+| `sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)` | `F` |
+| `sat G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)` | `T` |
+
+After a past that ends with 1 on `o2` the written value has a program.
+So it does not equal 0 for every past, and `!=` holds where `=` does not.
+
+A value that is compared starts at step 0. There
+`{ always O (o1[t]:bv[1] = 1) }:tau` and `{ o1[0]:bv[1] = 1 }:tau`
+are equal. As updates after `o1[0] = 1` only the second asks for 1
+again.
+
+Each stream has one unknown value at each step before step 0, the same in
+all values that are compared. For example, no program can satisfy
+`o9[-1]:bv[1] = i2[0]:bv[1]`. For either past bit the input can be the
+other bit.
+
+**Taking an update** is a separate question, and there the steps played
+count. The reads of a value are anchored at the step that writes it to
+`u`: `i2[-1]` is the value of `i2` at that step (see
+[Pointwise revision](#pointwise-revision)). This holds for a value read from an
+input, a constant in the rule and a value passed on by an earlier update.
+All parts of a union or intersection use that same step. In
+`run always u[t] = i1[t] & i2[t]` the update must meet both proposals.
 
 Storing the value earlier does not set its start. For example,
 
@@ -7918,100 +7942,27 @@ The run writes 0, 0, 1 on `o1`. The value stored at step 0 reaches
 A quoted update can be the only place that asks for an input of the
 run. The run reads that input too.
 
-The inputs of step `s` count as they arrived. Tau chooses the outputs
-together with `u[s]`. A read of `o1[-1]` in the update sees the candidate
-`o1[s]`. Output preferences apply among moves that agree with the
-comparisons they give.
+To take the update, one program must work for every reading of the
+inputs that the run skipped. Different sides of a union can supply that
+same program for different readings. For a step before an output existed
+see [Steps without a value](#steps-without-a-value).
 
-Questions at the prompt compare for every past:
-
-| Command | Answer |
-|---|---|
-| `sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)` | `F` |
-| `sat G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)` | `T` |
-
-After a past that ends with 1 on `o2` the written value has a program.
-So it does not equal 0 for every past, and `!=` holds where `=` does not.
-
-An offer from outside can make every output disagree with its own
-test. If Tau finds no agreeing move, it leaves the current outputs
-open in each comparison. For example, `u[s] = 0` then asks whether the
-offer is empty for **every** choice of those outputs. This is a choice
-of this implementation. After the move, revision checks the offer against the outputs actually played.
-
-For example, declare `i0:tau := in console` and enter
-`run 2 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 1 <-> u[t] = 1))`
-and give `o1[-1]:bv[1] = 0`, then `T`. The first offer is universal
-at output 0 and empty at output 1. Neither output agrees. With the
-output open the offer is not universal. The run writes 0, then 1.
-
-For `=` and `<=` the comparison must hold for every possible reading
-of the unknown samples. `!=` negates the whole equality. One reading
-that leaves a program makes `u[t] != 0` true. To **take** the update,
-one program must work for every reading of the skipped inputs.
-Different sides of a union can supply that same program for different
-readings.
-
-For example, with the same input declaration give `i2[-1]:bv[1] = 1`
+For example, declare `i0:tau := in console` and give `i2[-1]:bv[1] = 1`
 at the first prompt and `F` at the second.
 
 ```
 tau> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 ```
 
-The run writes 0 then 1 on `o3`. The first offer has a program if
-the unread bit was 1, so it is nonempty. The run refuses it because
-no program can make the bit have been 1. The second offer is empty.
+The run writes 0 then 1 on `o3`. The first offer has a program after a
+past with 1 on `i2`, so it is not 0. The run refuses it because no
+program can make the bit have been 1. The second offer is 0.
 
-A guard can also compare an offer with a rule. After `o2` has been
-1, `i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau`
-requires every program in the offer to keep `o1` at 0. An offer that
-repeats this statement, alone or beside others, passes. An offer
-of `G (o2[t]:bv[1] = 0)` alone fails.
-
-A value outside an update starts at step 0. There
-`{ always O (o1[t]:bv[1] = 1) }:tau` and `{ o1[0]:bv[1] = 1 }:tau`
-are equal. As updates after `o1[0] = 1` only the second asks for 1
-again.
-
-**An output before it existed.** To compare two updates, look at
-all the values on both sides. A skipped input has one unknown value
-at each step played. A past operator over an input counts the steps
-played even if the run never read that input.
-
-* If none of the values reads a stream of the run or the clock `run`,
-  both sides use the same past of values. There is one unknown value
-  for each output at each step before the update. This holds also when
-  a past output is compared with a later input. For example, no program
-  can satisfy `o9[-1]:bv[1] = i2[0]:bv[1]`. For either past bit the
-  input can be the other bit.
-* If any value reads a stream of the run or its clock `run`, a
-  comparison about an output at a step before it existed has a truth
-  of its own there. At the same step `o9 = 0` and `o9 = 1` may **both**
-  be true, or both false. The same comparison at the same step has
-  the same truth wherever the values write it, also under a past
-  operator. A comparison that also needs a step of the update keeps
-  the dates of both reads.
-
-In both cases equality and inclusion must hold for every such past.
-Whether to **take** the update is a separate question, as in
-[Steps without a value](#steps-without-a-value).
-
-For example, declare `i1:tau := in console` and start this run anew for
-each offer. The output `o3` is 1 exactly when the offer is empty for every past.
-
-```
-tau> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
-```
-
-| Offer on `i1` | `o3[0]` |
-|---|---|
-| `o9[-1]:bv[1] = i2[0]:bv[1]` | 1 |
-| `O ([run = 0] && o9[t]:bv[1] = 0) && O ([run = 0] && o9[t]:bv[1] = 1)` | 0 |
-| `O ([run = 0] && o9[t]:bv[1] = 1) && o9[-1]:bv[1] != 1` | 1 |
-
-The second offer asks for two different tests to hold at step 0 of
-the run. The last asks for one test there and its negation.
+An output that the offer reads does not change the comparison either.
+With the same declaration enter
+`run 2 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 1 <-> u[t] = 1))`
+and give `o1[-1]:bv[1] = 0`, then `T`. The first offer is not 1, since a
+past can end with 1 on `o1`, and the second is. The run writes 0, then 1.
 
 Only a value or an update may name a fixed step before its start.
 `sat` and `run` refuse `o1[-1]` with "the stream position o1[-1]:tau

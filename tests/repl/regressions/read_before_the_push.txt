@@ -701,8 +701,8 @@ a_dated_equality_and_its_negation_cover_every_program
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 1) <-> o3[t]:bv[1] = 1))
 	> O ([run = 0] && o8[t]:bv[1] = o9[t]:bv[1]) || !(o8[-1]:bv[1] = o9[-1]:bv[1])
 
-# README, Uninterpreted constants. The clock holds throughout every
-# update. The program with c = 1 belongs and one with c = 0 does not.
+# A value that is compared starts at step 0, where the clock `run` is 0. So the
+# written clock empties the set, and it equals 0.
 a_call_can_leave_a_constant_beside_the_written_clock
-	right T
+	right F
 	> sat G (u[t] = { J(x:bv[1]) := x = <:c>:bv[1]. J(1:bv[1]) && G ([run >= 1]) }:tau && u[t] != 0 && u[t] != 1)

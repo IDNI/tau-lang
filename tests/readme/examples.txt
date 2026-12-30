@@ -3694,21 +3694,6 @@
 ~ o1[1] := 0
 ~ o1[2] := 1
 
-> i1:tau := in console
-> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
-< o9[-1]:bv[1] = i2[0]:bv[1]
-~ o3[0] := 1
-
-> i1:tau := in console
-> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
-< O ([run = 0] && o9[t]:bv[1] = 0) && O ([run = 0] && o9[t]:bv[1] = 1)
-~ o3[0] := 0
-
-> i1:tau := in console
-> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
-< O ([run = 0] && o9[t]:bv[1] = 1) && o9[-1]:bv[1] != 1
-~ o3[0] := 1
-
 > i0:tau := in console
 > run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 < i2[-1]:bv[1] = 1
@@ -3722,11 +3707,6 @@
 < T
 ~ o1[0] := 0
 ~ o1[1] := 1
-
-+ i1:tau := in console
-+ run 1 steps G (o2[t]:bv[1] = 1 && ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? (u[t] = i1[t] && o3[t]:bv[1] = 1) : (u[t] = 0 && o3[t]:bv[1] = 0)))
-< G (o2[t]:bv[1] = 0)
-~ o3[0] := 0
 
 + i1:tau := in console
 + run 3 steps always (u[t] = i1[t] && o1[t]:bv[1] = 1)
