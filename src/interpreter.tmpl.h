@@ -1854,6 +1854,8 @@ static tref fixed_copy_event(tref fm) {
 // Defined below, beside the other helpers of the update stream.
 template <NodeType node>
 static tref with_updates_marked(tref fm, tref beside);
+template <NodeType node>
+static std::set<std::string> update_carrying_streams(tref fm, bool* compares = nullptr);
 
 // The direct fixpoint route plays the original formula, whose normal form
 // can need more events than the route can represent. A constant that is compared
@@ -1865,7 +1867,13 @@ result<tref> run_program<node>::normalize(tref applied, bool from_its_start) {
 		if (tree<node>::get(applied).is(tree<node>::bf)
 			|| fixpoint_route_plays<node>(applied))
 				return result<tref>{}.with_value(applied);
-		applied = with_updates_marked<node>(applied, nullptr);
+		// The normal form compares a marked constant for every past, the game at
+		// the step it plays.
+		const tref marked = with_updates_marked<node>(applied, nullptr);
+		bool compares = false;
+		if (marked != applied) update_carrying_streams<node>(marked, &compares);
+		if (compares) return result<tref>{}.with_value(marked);
+		applied = marked;
 	}
 	const run_update_scope run_update_reading;
 	return normalizer_keeping_parts<node>(applied);
@@ -1927,10 +1935,6 @@ static bool answered_by_a_rule(result<interpreter<node>>& r, tref spec, report& 
 		"program to play");
 	return true;
 }
-
-// Defined below, beside the other helpers of the update stream.
-template <NodeType node>
-static std::set<std::string> update_carrying_streams(tref fm, bool* compares = nullptr);
 
 template <NodeType node>
 result<interpreter<node>> interpreter<node>::play(tref spec,
