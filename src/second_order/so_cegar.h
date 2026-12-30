@@ -211,14 +211,15 @@ using assignment = std::vector<std::pair<uint32_t, bool>>;
 /// One incremental CaDiCaL instance over AIG cones (Tseitin encoding).
 struct sat {
 	sat(aig& a, budget& b) : A(a), B(b), tk(b) { s.connect_terminator(&tk); }
-	~sat() { s.disconnect_terminator(); }
 	sat(const sat&) = delete;
 	sat& operator=(const sat&) = delete;
 
 	aig& A;
 	budget& B;
-	CaDiCaL::Solver s;
+	// Outlives the solver. A limit can end the search in the middle, and after that the
+	// solver takes no call but the one that deletes it.
 	ticker tk;
+	CaDiCaL::Solver s;
 	std::unordered_map<uint32_t, int> var; // AIG node -> solver variable
 	int nv = 0;
 	bool dead = false;                     // the false root was asserted
