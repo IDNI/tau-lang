@@ -5912,11 +5912,15 @@ tref interpreter<node>::update_literal_at_step(tref fm,
 				: !past && !get_io_var_shift<node>(v)) continue;
 			before = true;
 			const auto& name = get_var_name<node>(v);
-			if (inputs.contains(canonize<node>(v)) || is_reserved_stream_name(name)
+			// An input that no step read has one value there, for all sets.
+			// A past operator looks at the steps played alone, so with it
+			// such an input counts as read.
+			const bool input = tau::get(v).is_input_variable();
+			if ((past && input) || inputs.contains(canonize<node>(v))
+				|| is_reserved_stream_name(name)
 				|| outputs.contains(canonize<node>(v)) || stream_since_.contains(name)
 				|| history_.has_stream(name)) { supplied = true; break; }
-			// An input that no step read has one value there, for all sets.
-			if (!tau::get(v).is_input_variable()) only_inputs = false;
+			if (!input) only_inputs = false;
 		}
 		if (!past && !before) return fm;
 		// Such a set is compared after every past, unless another one
