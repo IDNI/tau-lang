@@ -1241,3 +1241,127 @@ an_update_that_forbids_what_a_table_with_missing_entries_shares
 	> F
 	> F
 	> F
+
+# README, Steps without a value. Of the eight entries of o9 only 000
+# was played. A witness at 000 cannot resolve one written comparison
+# with seven missing reads. Calling it J cannot change that. The unary
+# function on o6 can be the constant zero under either reading.
+a_table_comparison_called_under_once_still_needs_every_entry
+	right text no update was performed
+	right o1 0 0 0 0
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
+	> J() := ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) != 0. G (o1[t]:bv[1] = 1) && O ([run = 0] && J()) && (ex f:bf<bv[1]>[1->1] G (o6[t]:bv[1] = f(0)))
+	> F
+	> F
+	> F
+
+# The same comparison in place, with a choice of a function before it.
+# f(0) can be one. No choice gives a value to the seven missing reads.
+choosing_a_function_before_once_does_not_play_missing_entries
+	right text no update was performed
+	right o1 0 0 0 0
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
+	> ex f:bf<bv[1]>[1->1] (G (o1[t]:bv[1] = 1 && f(0) = 1) && O ([run = 0] && (ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) != 0)))
+	> F
+	> F
+	> F
+
+# With all entries played, 000 witnesses the comparison and the new
+# rule writes one. The test in the quotation has no missing read.
+a_table_comparison_in_a_quotation_has_all_its_entries
+	right text Updated specification
+	right o1 0 1 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1] = 1)
+	> { G (o1[t]:bv[1] = 1) }:tau & { O ([run = 0] && (ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) != 0)) }:tau
+	> F
+	> F
+
+# Calling J in the future as well can be met by writing two full
+# tables. Its past occurrence still needs seven entries never played.
+# Neither of the two uses can lend its step to the other.
+one_table_definition_read_both_in_the_past_and_in_the_future
+	right text no update was performed
+	right o1 0 0 0
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
+	> J() := ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) != 0. G (o1[t]:bv[1] = 1) && O ([run = 0] && J()) && F (J()) && (ex f:bf<bv[1]>[1->1] G (o6[t]:bv[1] = f(0)))
+	> F
+	> F
+
+# A constant table can be chosen all ones. It cannot supply any
+# missing output. In particular no program belongs for both truths
+# of the one written comparison.
+a_constant_table_does_not_complete_a_partly_played_one
+	right text no update was performed
+	right o1 0 0 0
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
+	> { G (o1[t]:bv[1] = 1) }:tau & { O ([run = 0] && (ex a:bv[1] ex b:bv[1] ex c:bv[1] (<:k>:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) != 0)) }:tau
+	> F
+	> F
+
+# Comparing updates. The output o3 tests emptiness, before any decision
+# on installing the offer. Run step 0 witnesses both clock tests. Take
+# zero for the old o9, the first o7 and x. The offer is nonempty.
+a_clock_inside_a_step_quantifier_is_read_at_the_witness
+	right o3 0
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> O ([run < 1] && (ex x:bv[1] ([run = 0] && o9[t]:bv[1] = x && o7[0]:bv[1] = x)))
+
+# The date does not depend on x, so it can also stand outside.
+the_witness_clock_outside_the_step_quantifier
+	right o3 0
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> O ([run = 0] && (ex x:bv[1] (o9[t]:bv[1] = x && o7[0]:bv[1] = x)))
+
+# README, Comparing updates. A comparison naming
+# x reads its dated sample. With o9 at run step 0 equal to 0 the two
+# predicates on x agree at both 0 and 1. One constant truth for the
+# first predicate would give the wrong answer for one of the two x.
+a_bound_comparison_can_agree_with_the_zero_test_for_every_argument
+	right o3 0
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> O ([run = 0] && (all x:bv[1] (o9[t]:bv[1] = x <-> x = 0)))
+
+# There is just one possible witness. Moving the existential over that
+# witness changes nothing. Both sides are true for a past zero, false
+# for a past one. Either value of a single independent truth would
+# instead let x make the equivalence true.
+a_bound_comparison_keeps_its_date_when_the_binder_moves_over_once
+	right o3 1
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = i3[t]) <-> o3[t]:bv[1] = 1))
+	> O ([run = 0] && (ex x:bv[1] (o9[t]:bv[1] = x <-> x = 0)))
+	> ex x:bv[1] (O ([run = 0] && o9[t]:bv[1] = x) <-> x = 0)
+
+# Two reads of one step nobody played. Run step 2 is update step 1, so
+# t-3 and -2 name exactly the same step.
+a_moving_read_and_a_fixed_read_agree_inside_the_same_stretch
+	right o3 1
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> G ([run < 3] -> o9[t-3]:bv[1] = 1) && o9[-2]:bv[1] != 1
+
+# The same two reads in two quotations. At update step 1 the first asks
+# for 1 at -2 and the second for another value.
+a_stretch_shares_a_fixed_comparison_across_quotations
+	right o3 1
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> { G ([t < 2] -> o9[t-3]:bv[1] = 1) }:tau & { G ([run = 1] -> o9[-2]:bv[1] != 1) }:tau
+
+# At run step 2 only, the two distinct comparisons can both be true
+# under README, Comparing updates. No stream value could do that.
+two_different_open_comparisons_in_a_stretch_have_their_own_truths
+	open
+	right o3 0
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
+	> { G ([run = 2] -> o9[t-3]:bv[1] = 0) }:tau & { G ([run = 2] -> o9[t-3]:bv[1] = 1) }:tau

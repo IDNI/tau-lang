@@ -1192,3 +1192,67 @@ an_update_that_agrees_with_the_chosen_map_is_taken
 	needs ltlsynt
 	right o2 1 0
 	> run 2 steps G (<:r>:hemi<sbf,sbf>({p}:sbf) = 1) && G (o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau)
+
+# README, Functions and predicates. No rule takes s[1] or any later
+# call. Complete all missing rows by 0 or by 1. Every hom sends those
+# to 0 and 1 respectively, so even the answer depends on the gap.
+an_operator_image_keeps_the_missing_rule_of_its_argument
+	flags --time-limit 5 --memory-limit 256
+	right refused
+	right no time limit reached|memory limit reached
+	> s[0]() := 0:sbf
+	> g[0]() := 0:sbf
+	> g[n]() := <:h>:hom<sbf,sbf>(s[n]())
+	> sat g() = 1
+
+# The same gap behind a helper and two images. The two completions
+# differ for the same reason. Neither hom can remove the dependence.
+a_second_image_cannot_hide_a_missing_row_behind_a_helper
+	flags --time-limit 5 --memory-limit 256
+	right refused
+	right no time limit reached|memory limit reached
+	> J(x:sbf) := <:h>:hom<sbf,sbf>(<:r>:hom<sbf,sbf>(x))
+	> s[0]() := 0:sbf
+	> g[0]() := 0:sbf
+	> g[n]() := J(s[n]())
+	> sat g() = 1
+
+# All rows are covered. The two homs preserve both 0 and 1, so the
+# sequence is 0,1,0,1,... and its default term fallback is 0.
+two_images_of_a_covered_two_cycle_have_only_two_arguments
+	right T
+	> J(x:sbf) := <:h>:hom<sbf,sbf>(<:r>:hom<sbf,sbf>(x))
+	> s[0]() := 0:sbf
+	> s[n]() := s[n-1]()'
+	> g[0]() := 0:sbf
+	> g[n]() := J(s[n]())
+	> valid g() = 0
+
+# Every successor is p | x by absorption, also inside P and as an
+# argument of k. Thus k(0) = p and the outer k gives p | q.
+several_calls_and_a_predicate_keep_their_own_arguments
+	right T
+	> P(y:sbf) := y = {p}:sbf
+	> k[0](x:sbf) := {p}:sbf
+	> k[n](x:sbf) := {p}:sbf | x | ({p}:sbf & <:h>:hemi<sbf,sbf>(k[n-1](x)))
+	> valid P(k(0:sbf)) && k(1:sbf) = 1 && k(k({q}:sbf)) = {p | q}:sbf
+
+# A second search asks for k's actual value. Each successor is p | x
+# and r has that value from the first successor on.
+a_search_inside_another_search_gets_the_value_of_the_inner_call
+	right T
+	> k[0](x:sbf) := {p}:sbf
+	> k[n](x:sbf) := {p}:sbf | x | ({p}:sbf & <:h>:hemi<sbf,sbf>(k[n-1](x)))
+	> r[0]() := 0:sbf
+	> r[n]() := k({q}:sbf)
+	> valid r() = {p | q}:sbf && k(0:sbf) != 0
+
+# The two calls return p whenever their arguments exist. On the last
+# step the plain read in the second call has no successor. The first
+# call has no power to supply one.
+another_call_of_the_same_value_cannot_supply_a_last_read
+	right F
+	> set ltl-semantics finite
+	> k[0](x:sbf) := {p}:sbf
+	> k[n](x:sbf) := {p}:sbf | x | ({p}:sbf & <:h>:hemi<sbf,sbf>(k[n-1](x)))
+	> sat always (k(0:sbf) = {p}:sbf && k(o1[t+1]:sbf & 0) = {p}:sbf)

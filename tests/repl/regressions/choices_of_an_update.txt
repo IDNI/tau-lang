@@ -461,3 +461,38 @@ distant_condition_stays_a_rule_beside_an_unbounded_complement
 	> { G ([t = 64] -> (i1[t] = 0 || o2[t]:bv[1] = 1)) }:tau' & { G (i1[t] != 0 || o2[t]:bv[1] = 0) }:tau'
 	> F
 	> F
+
+# docs/design/revision.md, Equally good sides are kept. The second
+# update rules out the first side. The other requires BOTH outputs.
+# Remembering whether i2 was ever one changes neither alternative,
+# and the recurring goal can be met by keeping o4 at one.
+a_separate_memory_bit_beside_a_goal_keeps_both_sides_open
+	open
+	needs ltlsynt
+	input i2 0 0 1 0
+	right o2 x x 1 1
+	right o3 x x 1 1
+	right o5 x 0 1 1
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 4 steps G (o6[t]:bv[1] = i2[t] && u[t] = i1[t])
+	> ({ G (o2[t]:bv[1] = 0) }:tau | ({ G (o2[t]:bv[1] = 1) }:tau & { G (o3[t]:bv[1] = 1) }:tau)) & { G F (o4[t]:bv[1] = 1) }:tau & { G (O (i2[t]:bv[1] = 1) <-> o5[t]:bv[1] = 1) }:tau
+	> { G (o2[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# The complement needs one path with i1 nonzero and o4 zero at
+# local step 64. Constant zero on o4 works with either side. As in
+# the_other_side_brings_its_rules, forcing o2 selects the o3 rule too.
+a_finite_complement_on_another_output_keeps_both_sides_open
+	open
+	needs ltlsynt
+	flags --time-limit 12 --memory-limit 512
+	right o2 x x 1 1
+	right o3 x x 1 1
+	> i1:tau := in console
+	> run 4 steps G (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> ({ G (o2[t]:bv[1] = 0) }:tau | ({ G (o2[t]:bv[1] = 1) }:tau & { G (o3[t]:bv[1] = 1) }:tau)) & { G ([t = 64] -> (i1[t] = 0 || o4[t]:bv[1] = 1)) }:tau'
+	> { G (o2[t]:bv[1] = 1) }:tau
+	> F
+	> F

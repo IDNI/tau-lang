@@ -900,3 +900,97 @@ offer_of_two_complements_with_goals_that_was_not_carried
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> { G ((O (o2[t]:bv[1] = 1)) && (all x:bv[4] ((F (o3[t]:bv[4] = x)) || (O (o3[t]:bv[4] = x && (O (o2[t]:bv[1] = 1))))))) }:tau' & { G (o4[t]:bv[1] = i2[t]:bv[1]) }:tau'
 	> F
+
+# A program writing one on o1 and zero on o2 breaks the complemented
+# rule on every path with i2[2] = 1. Membership asks for one such
+# path, even when the file supplies only zeros. The program can write
+# its first two outputs before seeing i2[2].
+a_finite_complement_can_fail_before_its_fixed_input_is_known
+	needs ltlsynt
+	input i2 0 0 0 0
+	right text Updated specification
+	right o1 0 1 1 1
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o5[t]:bv[1] = i2[t])
+	> { G (o1[t]:bv[1] = 1) }:tau & { G ([t < 2] -> (i2[2]:bv[1] = 0 || o2[t]:bv[1] = 1)) }:tau'
+	> F
+	> F
+	> F
+
+# Exactly those two tests written at their dates. Distributivity
+# leaves just one occurrence of the common input condition.
+a_finite_complement_written_out_at_both_dates
+	needs ltlsynt
+	input i2 0 0 0 0
+	right text Updated specification
+	right o1 0 1 1 1
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o5[t]:bv[1] = i2[t])
+	> { G (o1[t]:bv[1] = 1) }:tau & { i2[2]:bv[1] = 0 || (o2[0]:bv[1] = 1 && o2[1]:bv[1] = 1) }:tau'
+	> F
+	> F
+	> F
+
+# Run step 2 is update step 1. Its predecessor is the first new output.
+# Zero there and a one on the later input give a counterexample path.
+a_run_deadline_and_lookback_can_precede_the_last_fixed_input
+	needs ltlsynt
+	input i2 0 0 0 0
+	right text Updated specification
+	right o1 0 1 1 1
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o5[t]:bv[1] = i2[t])
+	> { G (o1[t]:bv[1] = 1) }:tau & { G ([run = 2] -> (i2[2]:bv[1] = 0 || o2[t-1]:bv[1] = 1)) }:tau'
+	> F
+	> F
+	> F
+
+# Run step 3 is local step 2. At that step the fixed input is known,
+# and the output two steps back is the same first new output.
+the_last_fixed_input_at_the_run_deadline_is_already_known
+	needs ltlsynt
+	input i2 0 0 0 0
+	right text Updated specification
+	right o1 0 1 1 1
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o5[t]:bv[1] = i2[t])
+	> { G (o1[t]:bv[1] = 1) }:tau & { G ([run = 3] -> (i2[2]:bv[1] = 0 || o2[t-2]:bv[1] = 1)) }:tau'
+	> F
+	> F
+	> F
+
+# A single active date. At local step 100000000 the lookback is
+# exactly the first new output. Constant zero on o2 and a witness
+# path with i1 nonzero there suffice. No earlier date asks for o2.
+a_single_guarded_lookback_does_not_visit_every_earlier_date
+	slow
+	needs ltlsynt
+	flags --time-limit 8 --memory-limit 384
+	right text Updated specification
+	right o1 0 1 1
+	right no time limit reached|memory limit reached
+	> i1:tau := in console
+	> run 3 steps G (o1[t]:bv[1] = 0 && u[t] = i1[t])
+	> { G (o1[t]:bv[1] = 1) }:tau & { G ([t = 100000000] -> (i1[t] = 0 || o2[t-100000000]:bv[1] = 1)) }:tau'
+	> F
+	> F
+
+# As for this_keeps_the_guard_when_the_other_output_had_only_a_start.
+# The clocked version also binds only the first o3. In the quotation
+# use c = 1, o3 = 0 and o1 = 3 at i1 = 1, zero otherwise. In play
+# c = 0, so o1 stays zero at i1 = 1.
+a_rule_spent_at_zero_is_spent_even_with_a_relative_output
+	needs ltlsynt
+	input i1 0 0 1
+	right o1 0 x 0
+	right o5 x 1 1
+	> i0:tau := in console
+	> i1:bv[1] := in file("i1")
+	> run 3 steps o2[0]:bv[1] = 0 && G ([t = 0] -> o3[t]:bv[2] = 0) && G (o2[t]:bv[1] = <:c>:bv[1] && o1[t]:bv[2] = 0 && u[t] = i0[t]) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { <:c>:bv[1] = 1 && G (i1[t]:bv[1] = 0 || o1[t]:bv[2] = {3}:bv[2]) }:tau != 0))
+	> { G (i1[t]:bv[1] = <:c>:bv[1] -> o1[t]:bv[2] > o3[t]:bv[2]) }:tau
+	> F
+	> F
