@@ -391,6 +391,39 @@ a_guarded_argument_leaves_the_complement_free_for_revision
 	> run 3 steps G (o1[t]:sbf = {p}:sbf && <:r>:hemi<sbf,sbf>(o1[t]) = 0 && o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>({p'}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau)
 	> q
 
+# The guard may stand in a rule of its own: it holds at every step.
+a_guard_in_a_rule_of_its_own_leaves_the_complement_free_for_revision
+	needs ltlsynt
+	right text Updated specification
+	right o2 1 0 0
+	> run 3 steps G (o1[t]:sbf = {p}:sbf) && G (<:r>:hemi<sbf,sbf>(o1[t]) = 0) && G (o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>({p'}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau)
+	> q
+
+# A guard at step 0 says nothing of the later steps. Every argument
+# contains p', so r(p') is 0 and the update cannot have its 1.
+a_guard_at_one_step_does_not_bound_the_argument_at_the_others
+	needs ltlsynt
+	right no Updated specification
+	right o2 1 1 1
+	> run 3 steps o1[0]:sbf = {p}:sbf && G (<:r>:hemi<sbf,sbf>(o1[t]:sbf | {p'}:sbf) = 0) && G (o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>({p'}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau)
+	> q
+
+# Two operators in one comparison have the same guard. At p one of the
+# two images is 0, and nothing is said of p'.
+a_guard_serves_both_operators_of_one_comparison
+	needs ltlsynt
+	right text Updated specification
+	right o2 1 0 0
+	> run 3 steps G (o1[t]:sbf = {p}:sbf && <:r>:hemi<sbf,sbf>(o1[t]) & <:s>:hemi<sbf,sbf>(o1[t]) = 0 && o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>({p'}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau)
+	> q
+
+this_reads_two_guarded_operators_of_one_comparison
+	needs ltlsynt
+	right no this cannot quote
+	right text o3\[0\](:tau)? +:=
+	> run 1 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]) & <:s>:hemi<sbf,sbf>(o1[t]) = 0 && o3[t]:tau = this[t])
+	> q
+
 # A free input has no finite cover. A choice for play cannot serve
 # as the operator of every member of this. Diagnose the missing
 # quotation before starting, including when a known update reads it.

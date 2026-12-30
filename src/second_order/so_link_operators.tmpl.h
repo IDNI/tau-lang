@@ -1739,11 +1739,24 @@ struct rigid_map : operator_syntax<node> {
 	/// When this side matters, the other side must have the given truth
 	/// value. A disjunction covers the argument only if BOTH alternatives do.
 	struct guard { tref test; bool holds; const guard* next; };
+	// The parts of a guard that hold at each later step too.
+	static void lasting(tref x, bool holds, std::deque<guard>& out) {
+		const auto& t = tau::get(x);
+		if (t.is(tau::wff) || t.is(tau::wff_neg))
+			lasting(t.first(), holds != t.is(tau::wff_neg), out);
+		else if (t.is(holds ? tau::wff_and : tau::wff_or)) {
+			lasting(t.first(), holds, out);
+			lasting(t.second(), holds, out);
+		} else if (t.is(holds ? tau::wff_always : tau::wff_sometimes))
+			out.push_back({ x, holds, out.empty() ? nullptr : &out.back() });
+	}
 	// Collect the values of equalities that suffice on every branch.
 	static bool cover(tref x, bool holds, trefs& at, const auto& accepts) {
 		const auto& t = tau::get(x);
 		if (t.is(tau::wff) || t.is(tau::wff_neg))
 			return cover(t.first(), holds != t.is(tau::wff_neg), at, accepts);
+		if (t.is(holds ? tau::wff_always : tau::wff_sometimes))
+			return cover(t.first(), holds, at, accepts);
 		if ((t.is(tau::bf_eq) && holds) || (t.is(tau::bf_neq) && !holds)) {
 			if (t.children_size() != 2) return false;
 			for (size_t i = 0; i != 2; ++i)
@@ -1839,10 +1852,12 @@ struct rigid_map : operator_syntax<node> {
 			}) != nullptr;
 		};
 		if (!tau::get(x).find_top(match)) return nullptr;
-		// Substitution cannot cross a binding or an opaque call.
+		// Substitution cannot cross a binding or an opaque call. Another
+		// constant operator, @:s or @hemi<:s>, reads its argument alone.
 		if (tau::get(x).find_top([&](tref y) {
 			const auto* f = ref_symbol<node>(y, refs::opaque);
-			return is_functional_quantifier<node>(y) || (f && *f != name);
+			return is_functional_quantifier<node>(y) || (f && *f != name
+				&& !(f->starts_with('@') && f->find(':') != f->npos));
 		})) return nullptr;
 		tref out = nullptr;
 		for (tref p : at) {
@@ -1894,8 +1909,14 @@ struct rigid_map : operator_syntax<node> {
 			guard right{ t.first(), t.is(tau::wff_and) || t.is(tau::wff_imply), g };
 			return linker<node>::rebuilt(x, { read(t.first(), &left), read(t.second(), &right) });
 		}
-		// A predicate or a temporal operand can read a different step.
-		if (is_temporal_quantifier<node>(x) || t.is(tau::wff_once)
+		// A predicate or a temporal operand can read a different step. At a
+		// later one the parts under an `always` of their own still hold.
+		std::deque<guard> kept;
+		if (is_future_temporal_quantifier<node>(x)) {
+			for (auto when = g; when; when = when->next)
+				lasting(when->test, when->holds, kept);
+			g = kept.empty() ? nullptr : &kept.back();
+		} else if (is_temporal_quantifier<node>(x) || t.is(tau::wff_once)
 			|| t.is(tau::wff_historically) || ref_symbol<node>(x, refs::opaque)) g = nullptr;
 		return map_children<node>(x, [&](tref c) { return read(c, g); });
 	}
