@@ -5,6 +5,7 @@
 #ifndef __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__
 #define __IDNI__TAU__LTL_ABA_DATA_GAME_TMPL_H__
 
+#include "early_time.h"
 #include "fixpoint_reduction.h"
 #include "heuristics/normalize_arith.h"
 #include "independent_parts.h"
@@ -8536,14 +8537,8 @@ struct step_relations {
 			for (tref q : tau::get(atom).select_top(is_child_quantifier<node>)) {
 				if (changes.contains(q)) continue;
 				corners parts;
-				const tref f = independent_parts_detail::parts_reader<node>::at_step(q, parts);
-				// Keep every read (including its delay), and only
-				// distribute a relation with a private read per row.
-				if (parts.rows.empty() || get_free_vars<node>(q) != get_free_vars<node>(f)
-					|| !std::ranges::all_of(parts.rows, [&](tref part) {
-						return std::ranges::any_of(get_free_vars<node>(part),
-							[&](tref x) { return parts.uses.at(x) == 1; });
-					})) continue;
+				const tref f = independent_step_rows<node>(q, parts, true);
+				if (!f) continue;
 				changes.emplace(q, f);
 				relations.push_back(std::move(parts));
 			}
@@ -8563,11 +8558,15 @@ struct step_relations {
 		// streams of the relation itself need to fit in one row.
 		if (!std::ranges::all_of(w.streams, [&](const auto& s) {
 			return s.width == 1 || s.tid == w.copy_type; })) return;
-		if (relations.empty()) {
-			if (const auto rank = order_by_links(w, atoms); !std::ranges::is_sorted(rank))
-				w.layout(true, rank);
-			return;
-		}
+		const size_t n = w.streams.size();
+		std::vector<code_window::stream_rank> rank(n);
+		if (!relations.empty()) order_by_rows(w, rank);
+		order_by_links(w, atoms, rank);
+		if (!std::ranges::is_sorted(rank)) w.layout(true, rank);
+	}
+
+private:
+	void order_by_rows(const code_window& w, std::vector<code_window::stream_rank>& rank) const {
 		const size_t n = w.streams.size();
 		index_groups component(n), groups(n);
 		std::vector<bool> common(n);
@@ -8587,34 +8586,61 @@ struct step_relations {
 			}
 		}
 		const auto set = component.numbers(), row = groups.numbers();
-		std::vector<code_window::stream_rank> rank(n);
 		for (size_t s = 0; s < n; ++s)
 			rank[s] = { set[s], common[s] ? 0 : row[s] + 1 };
-		if (!std::ranges::is_sorted(rank)) w.layout(true, rank);
 	}
 
-private:
 	// A normal form says a relation entry by entry, `o1.b0000 = o2.b0000 && ...`. Bits that
 	// one comparison reads are linked, and a diagram remembers each bit until the last one
 	// linked to it: with all of o1 before o2 that is 2^16 cases for 16 entries. The bits that
 	// the most comparisons read, such as an address, stand first here, as many of them
 	// as leave the fewest to remember at once, and the others follow their links. All
 	// streams keep their places unless that is at most half of what these remember.
-	static std::vector<code_window::stream_rank> order_by_links(const code_window& w,
-		const game_atoms& atoms)
+	void order_by_links(const code_window& w, const game_atoms& atoms,
+		std::vector<code_window::stream_rank>& rank) const
 	{
 		const size_t n = w.streams.size();
-		std::vector<code_window::stream_rank> rank(n);
 		std::vector<std::set<size_t>> links(n);
 		std::vector<size_t> reads(n);
 		size_t longest = 0;
-		for (const auto& [atom, _] : atoms) {
+		// A game can contain both spellings. A row is one test,
+		// including the guard that selects it. A comparison beside
+		// it can link two tables otherwise ordered separately.
+		auto link = [&](tref test) {
 			std::set<size_t> bits;
-			for (tref v : tau::get(atom).select_top(is_child<node, tau::io_var>))
+			for (tref v : tau::get(test).select_top(is_child<node, tau::io_var>))
 				bits.insert(w.stream_of<node>(v));
 			for (size_t s : bits) ++reads[s], links[s].insert(bits.begin(), bits.end());
 			longest = std::max(longest, bits.size());
+		};
+		for (const auto& [atom, _] : atoms) {
+			for (tref test : tau::get(atom).select_top(is_data_letter<node>)) {
+				if (is_child_quantifier<node>(test)) {
+					const auto it = changes.find(test);
+					if (it != changes.end() && !tau::subtree_equals(it->second, test)) continue;
+				}
+				// A union equal to zero (dually an intersection
+				// equal to one) tests its members independently.
+				const auto& t = tau::get(test);
+				if ((t.child_is(tau::bf_eq) || t.child_is(tau::bf_neq))
+					&& t[0].children_size() == 2) {
+					const auto& op = t[0];
+					const bool one = op[1].child_is(tau::bf_t);
+					if ((one || op[1].child_is(tau::bf_f))
+						&& op[0].child_is(one ? tau::bf_and : tau::bf_or)) {
+						const use_hooks_guard<node> keep(false);
+						for (tref m : independent_parts_detail::members_of<node>(op.first(), one))
+							link(m);
+						continue;
+					}
+				}
+				link(test);
+			}
 		}
+		// With no other links the order by rows already has them all.
+		if (longest < 2) return;
+		for (const auto& r : relations)
+			for (tref row : r.rows) link(row);
 		for (size_t s = 0; s < n; ++s) links[s].erase(s);
 		// the most bits at one place of `order` that are linked to a later one
 		auto remembered = [&](const std::vector<size_t>& order) {
@@ -8632,9 +8658,11 @@ private:
 		};
 		std::vector<size_t> as_they_are(n);
 		std::iota(as_they_are.begin(), as_they_are.end(), size_t{ 0 });
+		if (!relations.empty())
+			std::ranges::stable_sort(as_they_are, {}, [&](size_t s) { return rank[s]; });
 		size_t fewest = remembered(as_they_are) / 2 + 1;
 		// every order remembers all bits of the longest comparison but one
-		if (longest > fewest) return rank;
+		if (longest > fewest) return;
 		for (size_t most : std::set<size_t, std::greater<>>(reads.begin(), reads.end())) {
 			std::vector<size_t> later(n);
 			for (size_t s = 0; s < n; ++s) later[s] = reads[s] <= most;
@@ -8644,7 +8672,6 @@ private:
 			fewest = count;
 			for (size_t i = 0; i < n; ++i) rank[order[i]] = { i, 0 };
 		}
-		return rank;
 	}
 };
 
@@ -8673,6 +8700,72 @@ template <NodeType node> static bool is_clock_of_run(tref n);
 // interpreter.tmpl.h
 template <NodeType node>
 static std::set<std::string> update_carrying_streams(tref fm, bool* compares = nullptr);
+// ltl_aba_compositional.tmpl.h
+template <NodeType node>
+static void conjuncts_under_time(tref fm, const trefs& time, trefs& out);
+
+// Two equations can inspect the same written value only where both
+// constrain the same sample. Prove this absence before opening any
+// quotation. As in step_names_its_sets, require positive copies. A fixed
+// read names one sample even when the equation is under G.
+template <NodeType node>
+static bool disjoint_update_copies(tref fm, const std::set<std::string>& carriers) {
+	using tau = tree<node>;
+	using namespace early_time_detail;
+	auto carries = [&](tref v) {
+		return is_child<node, tau::io_var>(v) && carriers.contains(get_var_name<node>(v));
+	};
+	std::map<std::string, step_set> written;
+	for (tref part : written_conjuncts<node>(fm)) {
+		if (!tau::get(part).find_top(carries)) continue;
+		trefs clauses;
+		const tref op = op_of<node>(part);
+		if (op && tau::get(op).is(tau::wff_always))
+			conjuncts_under_time<node>(tau::get(op).first(), {}, clauses);
+		else clauses.push_back(part);
+		for (tref clause : clauses) {
+			if (!tau::get(clause).find_top(carries)) continue;
+			trefs any;
+			quantifiers_over_time_detail::chain_operands<node>(clause, tau::wff_or, any);
+			tref target = nullptr;
+			for (tref x : any) {
+				const auto& t = tau::get(x);
+				if (!t.find_top(carries)) {
+					if (t.find_top(is<node, tau::variable>) || has_temporal<node>(x)
+						|| t.find_top(is_clock_of_run<node>)) return false;
+					for (tref c : t.select_top(is<node, tau::constraint>)) {
+						const int_t k = constraint_numeral<node>(c);
+						if (k < 0 || k == last_time_point) return false;
+					}
+					continue;
+				}
+				bool equal, flip;
+				const auto sides = code_equality<node>(x, equal, flip, true);
+				if (target || !sides || !equal || flip) return false;
+				for (const auto& side : *sides) if (side.var) {
+					if (target || is_input_stream<node>(side.var)) return false;
+					target = side.var;
+				}
+			}
+			if (!target || is_weak_read<node>(target)) return false;
+			step_set when;
+			if (is_io_initial<node>(target)) {
+				const int_t k = get_io_time_point<node>(target);
+				if (k < 0 || k == last_time_point) return false;
+				when.add(k, k);
+			} else {
+				if (steps_ahead<node>(target)) return false;
+				// The copy can matter only where every other disjunct
+				// can be false. Unknown guards keep all possible dates.
+				when = truth_steps<node>(clause).second;
+			}
+			auto& previous = written[get_var_name<node>(target)];
+			if (!intersect(previous, when).iv.empty()) return false;
+			previous = unite(previous, when);
+		}
+	}
+	return !written.empty();
+}
 
 // Both a program and a verdict need the relation between the written
 // values and the move before separating streams, eliminating outputs
@@ -8686,14 +8779,18 @@ template <NodeType node>
 static tref written_values_at_step(tref fm, tref marked = nullptr) {
 	using tau = tree<node>;
 	using steps = unplayed_steps<node>;
-	if (!marked) marked = fm;
+	const bool program = !marked;
+	if (program) marked = fm;
 	if (!tau::get(marked).find_top(is_carried_constant<node>)) return fm;
 	// A single assignment passes the text to revision. Only a
 	// comparison can ask the game to choose a sample for it.
 	bool compares;
-	update_carrying_streams<node>(marked, &compares);
+	const auto carriers = update_carrying_streams<node>(marked, &compares);
 	if (!compares) return fm;
 	const use_hooks_guard<node> keep(false);
+	// A verdict can still negate the question. Only a program is
+	// committed to these copies in their present polarity.
+	if (program && disjoint_update_copies<node>(marked, carriers)) return fm;
 	std::map<std::string, tref> streams;
 	for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>))
 		streams.emplace(get_var_name<node>(v), v);
@@ -9021,7 +9118,9 @@ result<data_game_verdict> solve_data_game(
 		// A sufficient condition on rigid constants cannot replace
 		// the exact condition asked of the original game.
 		if (w && w->constants && copy_type != SIZE_MAX) return std::nullopt;
-		if (w) relations.order(*w, atoms);
+		// Read each separated relation from its rows, the rest from
+		// the original predicates, even if folding joined their terms.
+		if (w) relations.order(*w, given);
 		return w;
 	};
 	std::optional<code_window> window;

@@ -215,6 +215,11 @@ tref applications_as(tref n, size_t to) {
 	return post_order<node>(n).apply_unique(turn);
 }
 
+// ltl_aba_normalization.tmpl.h, before keep_quantified_values can
+// introduce neighbouring reads and the delay moves them together.
+template <NodeType node>
+tref separate_table_rows(tref n);
+
 } // namespace detail
 
 template <NodeType node>
@@ -224,8 +229,9 @@ tref as_calls(tref n) {
 
 template <NodeType node>
 tref as_applications(tref n) {
-	return functions_over_time_as_elements<node>(constant_functions_as_elements<node>(
-		detail::applications_as<node>(n, tree<node>::application)));
+	const tref linked = constant_functions_as_elements<node>(
+		detail::applications_as<node>(n, tree<node>::application));
+	return detail::separate_table_rows<node>(functions_over_time_as_elements<node>(linked));
 }
 
 template <NodeType node>

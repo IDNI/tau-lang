@@ -474,12 +474,32 @@ per row and the same free reads, delays included. A universal block becomes
 their conjunction, an existential one their disjunction. This changes
 the data on an edge, leaving its destination, player and clock intact.
 
+There is an earlier use of the same split. After typing and opening
+function applications, `separate_table_rows` can expose the comparisons
+of a relation between tables before normalization. For example, each
+corner of `all x (a[t](x) & b[t](x)) = 0` reads a different pair of
+entries. Neither side alone selects one entry. At this point
+`independent_step_rows` requires ordinary reads of the current step,
+since a missing read can give a whole comparison a truth of its own.
+The early split of a comparison requires disjoint rows with at least
+two stream reads each. The game can also split rows with shared guards
+and delayed reads once their start is known.
+
 For one-bit streams the window orders the bits used in several rows of a
 relation before its private bits. Each row keeps the bits it compares
 together, including copies from different steps. For instance, after fixing
 the key, payload and enable, a store compares just the old and new bits of
 each untouched row. The key can depend on both players. The order of bits
 in the diagram is independent of which player moves first.
+
+The same game may read two quantified stores and a separate comparison
+per pair of entries. `step_relations::order_by_links` starts with the
+order of the stores, counts each guarded row as one test and adds the
+links from the other comparisons. For a union tested against zero it
+can count each member separately, dually for an intersection and one.
+The existing test for changing order applies to the combined links.
+The new order must at least halve the peak count of earlier bits with
+a link to a later bit.
 
 **A value kept over time.** On an infinite trace starting at zero, if
 `ex f G ([t >= k] -> o[t] = f)` holds, then every coefficient of f is
@@ -490,6 +510,39 @@ one equation. This applies to individual rows of a table too. It substitutes int
 can still falsify the requirement. An input guard left at k supplies no
 such equation. A different trace can supply a different witness, whereas
 a function constant still has one value across traces.
+
+For finite coefficients there is also a reduction before the delay
+of forward reads. Let D hold on a suffix, possibly empty. Then
+
+```
+ex c G (D -> R(c))  =  G (D -> ex c G R(c))
+all c F (D && R(c)) =  F (D && all c F R(c))
+```
+
+In the first line the witness at the first step of D works throughout
+the suffix. Conversely a single witness works at every step of D.
+The second line is the dual. If the rows have distinct coefficients
+and each names its coefficient by an equation, the first choice
+distributes over the conjunction of rows. The dual distributes over
+a disjunction of disequations. Each inner choice now falls under
+`kept_value`, which compares neighbouring values, including its usual
+boundary treatment. No step before D has to agree with the first one.
+A gap can invalidate this exchange. A coefficient used in several rows
+cannot be chosen separately in them.
+
+The function rule selector can call `separate_table_rows` after opening
+the coefficients in `as_applications`, before `keep_quantified_values`.
+The fixed-step rule above remains available for other scopes and types.
+
+**A table read by an update.** A run can write a quotation at one step
+and zero at every other step. The quotation can read a whole table
+from the played prefix when revision takes it. A positive assignment
+to a single output need only copy the text. In `written_values_at_step`,
+`disjoint_update_copies` uses the clock sets of `early_time` to check
+that each sample has at most one such assignment. A fixed date always
+names the same sample. Two overlapping assignments can force the quoted
+set to equal zero or one and thereby constrain a bit of the played
+table. They keep the ordinary comparison of values at the move.
 
 A function constant has a constant for each corner of its table. The name
 includes the argument bits. An application uses `table_at`, so no other

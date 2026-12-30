@@ -5,10 +5,125 @@
 #ifndef __IDNI__TAU__LTL_ABA_NORMALIZATION_TMPL_H__
 #define __IDNI__TAU__LTL_ABA_NORMALIZATION_TMPL_H__
 
+#include "independent_parts.h"
+
 #undef LOG_CHANNEL_NAME
 #define LOG_CHANNEL_NAME "ltl_aba"
 
 namespace idni::tau_lang {
+
+// Keep every free read, including its delay, and distribute only
+// relations with a private read in each row. Before the start of
+// a statement is known, even a folded selector must not decide
+// whether a read exists. Then require reads of this step alone.
+template <NodeType node>
+static tref independent_step_rows(tref q,
+	independent_parts_detail::corner_parts<node>& parts, bool started)
+{
+	using tau = tree<node>;
+	if (!started) {
+		if (second_order::has_application<node>(q)) return nullptr;
+		for (tref v : tau::get(q).select_top(is_child<node, tau::io_var>))
+			if (is_io_initial<node>(v) || steps_ahead<node>(v)
+				|| is_weak_read<node>(v)) return nullptr;
+	}
+	const tref f = independent_parts_detail::parts_reader<node>::at_step(q, parts);
+	if (parts.rows.empty() || get_free_vars<node>(q) != get_free_vars<node>(f))
+		return nullptr;
+	for (tref row : parts.rows)
+		if (std::ranges::none_of(get_free_vars<node>(row),
+			[&](tref x) { return parts.uses.at(x) == 1; })) return nullptr;
+	return f;
+}
+
+// On a suffix D, ex c G (D -> R(c)) = G (D -> ex c G R(c)).
+// If D ever holds, the choice at its first step covers every later
+// step. Otherwise neither side asks anything. Dually for all and F.
+// Each independent corner can make this choice alone. This exposes
+// the ordinary scalar kept_value rule before a finite binder can
+// multiply the choices of all the other rows.
+template <NodeType node>
+tref second_order::detail::separate_table_rows(tref n) {
+	using tau = tree<node>;
+	using namespace quantifiers_over_time_detail;
+	if (!n || keeps_quantifiers_as_written() || !has_temporal<node>(n)) return n;
+	const use_hooks_guard<node> keep(false);
+	auto separate = [](tref x) -> tref {
+		if (!is_child_quantifier<node>(x)) return x;
+		independent_parts_detail::corner_parts<node> parts;
+		if (!is_quantifier_over_time<node>(x)) {
+			// A relation between tables can select a whole expression
+			// at each address, with no side selecting a single variable.
+			// Expose the disjoint comparisons before normalization
+			// builds either selector. Shared inputs wait for the game.
+			const tref f = independent_step_rows<node>(x, parts, false);
+			if (!f) return x;
+			for (tref row : parts.rows) {
+				const auto& reads = get_free_vars<node>(row);
+				if (reads.size() < 2) return x;
+				for (tref v : reads)
+					if (!is_child<node, tau::io_var>(v) || parts.uses.at(v) != 1) return x;
+			}
+			return f;
+		}
+		if (!enumerable_binder<node>(x)) return x;
+		const bool all = tau::get(x).child_is(tau::wff_all);
+		const auto kind = all ? tau::wff_all : tau::wff_ex;
+		subtree_set<node> vars;
+		tref op = op_of<node>(x);
+		while (op && tau::get(op).is(kind)) {
+			const tref var = tau::trim_right_sibling(tau::get(op).first());
+			if (!tau::get(var).get_ba_type()
+				|| !pack_type_is_finite<node>(tau::get(var).get_ba_type())
+				|| !vars.insert(var).second) return x;
+			op = op_of<node>(tau::get(op).second());
+		}
+		if (!op || !tau::get(op).is(all ? tau::wff_sometimes : tau::wff_always))
+			return x;
+		trefs terms, guards;
+		chain_operands<node>(tau::get(op).first(), all ? tau::wff_and : tau::wff_or, terms);
+		tref relation = nullptr;
+		for (tref term : terms) {
+			const auto& t = tau::get(term);
+			if (t.child_is(all ? tau::wff_ex : tau::wff_all)) {
+				if (relation) return x;
+				relation = term;
+				continue;
+			}
+			// A lower bound in the antecedent, an upper bound
+			// in the disjunction. A data guard can have gaps.
+			const bool neg = t.child_is(tau::wff_neg);
+			const auto bound = time_bound_of<node>(neg ? t[0].first() : term);
+			const bool upper = all == neg;
+			if (!bound || bound->upper != upper) return x;
+			guards.push_back(term);
+		}
+		if (!relation || !independent_step_rows<node>(relation, parts, false)
+			|| parts.rows.size() != vars.size()) return x;
+		trefs out;
+		for (tref row : parts.rows) {
+			tref var = nullptr;
+			for (tref v : get_free_vars<node>(row)) if (vars.contains(v)) {
+				if (var || parts.uses.at(v) != 1) return x;
+				var = v;
+			}
+			if (!var || !value_of<node>(row, var, all, row)) return x;
+			const tref choice = all
+				? tau::build_wff_all(var, tau::build_wff_sometimes(row), false)
+				: tau::build_wff_ex(var, tau::build_wff_always(row), false);
+			if (guards.empty()) {
+				out.push_back(choice);
+				continue;
+			}
+			guards.push_back(choice);
+			out.push_back(all ? tau::build_wff_sometimes(tau::build_wff_and(guards))
+				: tau::build_wff_always(tau::build_wff_or(guards)));
+			guards.pop_back();
+		}
+		return all ? tau::build_wff_or(out) : tau::build_wff_and(out);
+	};
+	return pre_order<node>(n).apply_unique_until_change(separate);
+}
 
 // ── guard → ABA formula ───────────────────────────────────────────────────────
 
