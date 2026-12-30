@@ -1,0 +1,83 @@
+# What a recurrence reads is what its answer reads. A constant has one
+# signature for each name and depth in a command.
+
+# README, Recurrence relations. The rows x and x' alternate. The default
+# value 0 reads nothing. Even on the last step 0 = 1 is false. Guarding
+# the call before choosing the fallback makes a one-step trace a witness.
+found_star_on_unused_loop_argument
+	open
+	right F
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[n](x:sbf):sbf := f[n-1](x)'
+	> sat always f(o1[t+1*]:sbf) = 1
+
+# The same zero fallback equals zero at every step. Requiring the actual
+# argument to exist on the last step loses every nonempty finite trace.
+found_plain_read_on_unused_loop_argument
+	open
+	right T
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[n](x:sbf):sbf := f[n-1](x)'
+	> sat always f(o1[t+1]:sbf) = 0
+
+# At step zero the first two predicates differ on x = 0. They alternate,
+# so the whole relation falls back to F. If the actual argument guards
+# both rows before the search they agree and can hold at step one.
+found_outer_read_hides_a_predicate_loop
+	open
+	right F
+	> set ltl-semantics finite
+	> r[0](x:sbf) := x = 0. r[1](x:sbf) := [t > 0] && x = 0. r[n](x:sbf) := r[n-2](x)
+	> sat sometimes r(o1[t-1]:sbf)
+
+# Only the even rows read x. The rows x and 1 disagree at zero, so
+# the explicit fallback is always used. Its type is sbf even though
+# the internal question about whether a row reads x is a predicate.
+found_term_fallback_copied_to_a_predicate
+	open
+	right T
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[1](x:sbf):sbf := 1. f[n](x:sbf):sbf := f[n-2](x)
+	> sat always (f(o1[t+1]:sbf):sbf fallback 0) = 0
+
+# README, One signature at each depth. Both sides of the intersection
+# ask about c(1). A member cannot give it two different values. Reading
+# the second use as a product instead gives it a separate unknown.
+found_one_corner_across_two_blocks
+	open
+	right F
+	> sat { <:c>:bf<sbf>[1->1](1) = 1 }:tau & { <:c>(1) = 0:sbf }:tau != 0
+
+# A hemi preserves order since it preserves joins. As p <= 1, the
+# image of p cannot be one when the image of one is zero.
+found_one_hemi_across_two_blocks
+	open
+	right F
+	> sat { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 }:tau & { <:r>(1) = 0:sbf }:tau != 0
+
+# The constant one function meets both conditions at zero. A product
+# with zero in the block without an annotation could never do so.
+found_zero_corner_across_two_blocks
+	open
+	right T
+	> sat { <:c>:bf<sbf>[1->1](0) = 1 }:tau & { <:c>(0) = 1:sbf }:tau != 0
+
+# The first block supplies the arity as well as the algebra. Projection
+# on the second argument works for both occurrences.
+found_binary_signature_across_two_blocks
+	open
+	right T
+	> sat { <:c>:bf<sbf>[2->1](0,1) = 1 }:tau & { <:c>(0,1) = 1:sbf }:tau != 0
+
+# Even with separate witnesses, the two signatures must agree. Each
+# block admits a zero function but they give c different arities.
+found_two_arities_in_separate_tests
+	open
+	right refused
+	> sat { <:c>:bf<sbf>[1->1](0) = 0 }:tau != 0 && { <:c>:bf<sbf>[2->1](0,1) = 0 }:tau != 0
+
+# A member of a set is a program together with its constants, so each test
+# may have a witness of its own. No one member belongs to both sets.
+found_one_choice_for_each_nonemptiness_test
+	right T
+	> sat { <:c>:bf<sbf>[1->1](0) = 0 }:tau != 0 && { <:c>:bf<sbf>[1->1](0) = 1 }:tau != 0
