@@ -1289,8 +1289,8 @@ private:
 	// whichever reads fewer flags. The rules can write out many cases of what a
 	// few flags follow. Where none applies to a part of it, that part is followed.
 	// One of the two can be far larger than the other: both are made with few
-	// flags at first, then with twice as many, until there is one. The rules
-	// are left where they take far more work than following the whole.
+	// flags at first, then with twice as many, until there is one. Each is left
+	// where it takes far more work than the other took.
 	template <typename R, typename F>
 	int or_tracked(R by_rule, F whole_formula) {
 		if (stopped()) return false_;
@@ -1355,8 +1355,12 @@ private:
 		const size_t before = work_ - extra_;
 		auto whole = within(whole_formula, most);
 		const size_t after = work_ - extra_;
-		const auto parts = whole ? beside(by_rule,
-			std::min(most, flags_of(*whole)), before) : within(by_rule, most);
+		// The turn of the rules alone doubles with the flags, so that rules that
+		// write out many cases do not keep the whole from its next try.
+		const auto parts = whole
+			? beside(by_rule, std::min(most, flags_of(*whole)), before)
+			: within(by_rule, most, most > no_limit / some_work ? no_limit
+				: most * (some_work / 16));
 		if (!parts && !whole) return no_rule(false_);
 		if (parts) {
 			const size_t flags = flags_of(*parts);
