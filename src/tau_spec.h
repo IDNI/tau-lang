@@ -129,7 +129,11 @@ struct tau_spec {
 	 */
 	void keep_as_written() { unfolded_ = true; }
 	/// Check the parsed main before a rewrite can change its time indices.
-	void check_spec_time(result<bool> (*check)(tref)) { check_time_ = check; }
+	/// @p start: its statements start at step 0, as in a decision or a run.
+	void check_spec_time(result<bool> (*check)(tref), bool start = true) {
+		check_time_ = check;
+		start_at_zero_ = start;
+	}
 	/// The parsed text is decided or run, or asked to be valid: a constant
 	/// applied as an operator is refused otherwise (tree::facts_place).
 	void take_operator_facts(typename tree<node>::facts_place facts) {
@@ -237,6 +241,7 @@ private:
 	bool unfolded_ = false; // no construction hook runs (keep_as_written)
 	bool warn_implicit_always_ = true;
 	result<bool> (*check_time_)(tref) = nullptr;
+	bool start_at_zero_ = true;
 	typename tree<node>::facts_place operator_facts_
 		= tree<node>::facts_place::refused;
 	// span a spec's parts, since a type declared in one part must stay

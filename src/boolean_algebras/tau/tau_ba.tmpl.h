@@ -3367,7 +3367,9 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	tau_spec<node> s;
 	s.no_implicit_always_warning();
 	// A value typed for a stream is checked where it is taken as an update.
-	if (!as_value) s.check_spec_time(check_spec_time<node>);
+	// A constant can read the past of the step it is used at, so its
+	// statements do not start at step 0.
+	if (!as_value) s.check_spec_time(check_spec_time<node>, false);
 	if (tau_stream_typing_in_force && tau_stream_typing_in_force->keep_value_syntax)
 		s.keep_as_written();
 	if (!s.parse(src)) {

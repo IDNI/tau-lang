@@ -486,6 +486,7 @@ typename tree<node>::get_options tau_spec<node>::get_options() const {
 		.warn_implicit_always = warn_implicit_always_,
 		.check_spec_time = check_time_,
 		.like_applications = &like_applications_,
+		.start_at_zero = start_at_zero_,
 		.operator_facts = operator_facts_
 	};
 }
