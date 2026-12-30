@@ -948,21 +948,38 @@ update_whose_own_clock_was_at_0_at_every_step_so_far_is_empty
 	> (H [t = 0]) && G (o2[t]:bv[1] = 1)
 	> F
 
-# From step 0 a program plays o2 = 0 on one input and o2 = 1 on another, and is in neither set. A
-# step played before the update is one for every input: whatever o2 was there, one of the two
-# has its once from then on, and nothing lies outside it.
-two_complements_whose_past_the_run_has_settled
-	right o1 1 1
+# A program plays o2 = 0 on one input and o2 = 1 on another, and is in neither set. The run had no
+# o2, so each of the two comparisons may be false at the step before (README, Steps without a
+# value). Then nothing has its once, and the program lies outside both.
+two_complements_over_a_stream_that_nobody_played
+	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> { G (O (o2[t]:bv[1] = 1)) }:tau' & { G (O (o2[t]:bv[1] = 0)) }:tau'
 	> F
 
-# The same for a union: whatever word the run played, one side has every continuation of it.
-union_that_the_past_of_every_run_fills
-	right o1 1 0
+# The run plays o2, which is one value for every input: one of the two has its once from then on,
+# and nothing lies outside it.
+two_complements_whose_past_the_run_has_settled
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o2[t]:bv[1] = 0)
+	> { G (O (o2[t]:bv[1] = 1)) }:tau' & { G (O (o2[t]:bv[1] = 0)) }:tau'
+	> F
+
+# The same for a union. Without an o2 in the run neither side needs to have its once.
+union_over_a_stream_that_nobody_played
+	right o1 0 0
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 1) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G (O (o2[t]:bv[2] = 0)) }:tau | { G (O (o2[t]:bv[2] != 0)) }:tau
+	> F
+
+# The run played a word, and one side has every continuation of it.
+union_that_the_past_of_the_run_fills
+	right o1 1 0
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 1) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o2[t]:bv[2] = {2})
 	> { G (O (o2[t]:bv[2] = 0)) }:tau | { G (O (o2[t]:bv[2] != 0)) }:tau
 	> F
 
@@ -1622,3 +1639,13 @@ two_sets_share_an_unread_bit_beside_a_past_before_the_run
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> { i2[-1]:bv[1] = 1 && O (o9[t-1]:bv[1] = 1) }:tau & { i2[-1]:bv[1] = 1 || G (o4[t]:bv[1] = i5[t]:bv[1]) }:tau'
+
+# The left side asks for all that the right one asks, and for more. The once over o9, which nobody
+# played, is the same operator in both, also beside an input that nobody read.
+meet_with_an_unread_input_stays_below_a_past_that_nobody_played
+	right o3 1
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] <= i3[t]) <-> o3[t]:bv[1] = 1))
+	> G (O (o9[t]:bv[1] = 1) && (i2[-1]:bv[1] = 1 || o4[t]:bv[1] = 0))
+	> G (O (o9[t]:bv[1] = 1))

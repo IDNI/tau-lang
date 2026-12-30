@@ -5849,7 +5849,12 @@ tref interpreter<node>::update_literal_at_step(tref fm,
 				|| history_.has_stream(name)) { supplied = true; break; }
 		}
 		if (!past && !before) return fm;
-		if (before && !supplied && !tau::get(fm).find_top(is<node, tau::constraint>)) {
+		// A past operator has a truth of its own there, as in every other
+		// set of the comparison, unless that means to play a future inside.
+		if (before && !supplied && !tau::get(fm).find_top([&](tref n) {
+			return tau::get(n).is(tau::constraint) || (is_child_past_quantifier<node>(n)
+				&& !fold_run_history<node>::has_temporal(tau::trim(n))); }))
+		{
 			if (needs_history) *needs_history = true;
 			return nullptr;
 		}
