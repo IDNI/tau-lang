@@ -472,10 +472,10 @@ bool holds_anywhere(tref n, const Hit& hit);
  * without a solver; §6's 2a takes only these as its top-level positives, and
  * so does the consistency check.
  *
- * @param X when given, the term is read PURE RELATIVE TO @p X (§1): an
- *        arithmetic subterm free of @p X, of @p type, built from the LINEAR
- *        operators alone and holding no reference and no cast, is one more
- *        kind of leaf. A subterm holding a variable of @p X is never one.
+ * @param X when given, read the term PURE RELATIVE TO @p X (§1). A LINEAR
+ *        arithmetic subterm of @p type without casts is a coefficient if
+ *        free of @p X. Over a finite type this also admits calls as leaves,
+ *        on their own or inside such a coefficient.
  */
 template <NodeType node>
 bool is_pure_term(tref t, ba_type_id type, const block* X = nullptr);
@@ -504,9 +504,9 @@ bool is_pure_equation(tref literal, const block* X = nullptr);
  * other order atom, no `bf_neq`, no temporal operator. `T` and `F` are pure.
  * The shape `BIT_BLAST` reads whole (§7).
  *
- * @param types when given, receives the types of a pure @p n: its binders'
- *        and its atoms' value types, which are all the types it holds but a
- *        cast's operand's, of the cast's own algebra (§1 LINEAR)
+ * @param types when given, receives the binder and atom value types of
+ *        a pure @p n. A cast's operand and a coefficient's arguments
+ *        do not contribute their own types.
  * @param X when given and @p n is no binder unit, its equations are read
  *        PURE RELATIVE TO @p X (`is_pure_term`); a unit stays strict (§7)
  */

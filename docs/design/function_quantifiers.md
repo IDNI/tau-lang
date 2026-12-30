@@ -627,6 +627,29 @@ bound elements than distinct terms occur and only Boolean operations
 act on those elements, it can split on the elements instead. A call
 without bound elements need not open a larger table than its companions.
 
+**A call can be a coefficient.** In a Boolean term over words,
+`is_pure_term` reads a call as one coefficient when the whole call is
+free of the block being eliminated. The same applies inside a fixed
+sum such as `f(0) + a`. Only a Boolean function can be expanded at
+its corners. With `a = f(0,c)` and `b = f(1,c)`, its equation
+`f(y,c) = 0` says `a & y' | b & y = 0`. Every set bit of `a` must be
+in `y` and every set bit of `b` outside it. Thus
+
+```
+ex y:bv[64] (f(y,c:bv[64]) = 0 && y != 0)
+```
+
+holds exactly when `a & b = 0 && b' != 0`. The largest possible `y`
+is `b'`. This works at every width, and negating the condition gives
+the answer for `all y:bv[64] (f(y,c:bv[64]) != 0 || y = 0)`.
+
+The diagram keeps the calls themselves. For instance, `f(0,c)` and
+`f(0,d)` must agree on every bit where `c` and `d` agree. Projection holds
+for each fixed interpretation of `f`, including when an argument calls
+`f` again. The bit sweep cannot read these leaves, so `query_or_rewrap`
+keeps the problem symbolic. When inequations compete for bits, `qelim`
+counts their possible witnesses with the same coefficients.
+
 **A name with a definition is called, never solved for.** This holds for any number of
 arguments, so that `f(x)` has one meaning in a session. A call with the wrong number
 stays the error it is in every other command, and does not turn into an unknown.
@@ -737,9 +760,8 @@ function nothing is written twice, and they leave one by one.
   Only `solve` marks a function to give it a value even
   when simplification drops the last application.
 - After expansion at the corners the applications can be leaves of a term
-  BDD. A single equation or inequation over a finite algebra goes through
-  `discharge` when its leaves are independent of the block. This keeps the
-  corner values symbolic while eliminating all the argument variables.
+  BDD. Both `discharge` and the count of competing inequations require
+  that no variable of the block be hidden in a leaf.
 - A plain call in a history entry or definition can still get a definition later.
   For `solve`, `read_free_functions` applies the definitions and links the remaining
   calls before anything gets a default type. A call

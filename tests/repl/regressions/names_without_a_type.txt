@@ -214,12 +214,72 @@ qelim_over_the_argument_of_a_bare_name_over_bit_vectors
 	right text %1: f:bf<bv\[4\]>\[1->1\]\((0\) ?f\(1|1\) ?f\(0)\) = 0\n
 	> qelim ex y:bv[4] f(y) = 0
 
-# y = f(1)' is the largest value that fits, whatever the width.
+# A zero must contain f(0) and lie inside f(1)'. The largest one
+# witnesses y != 0 whenever the interval contains a nonzero word.
 qelim_over_the_argument_of_a_bare_name_beside_an_inequation
-	right ends
-	right no ex |[{]
-	right text f\([01]\)
+	right T
+	right no %1: [^\n]*(ex |all |[{])
+	right text %1: [^\n]*f\([01]\)
 	> qelim ex y:bv[64] (f(y) = 0 && y != 0)
+	> n (%1) <-> ((f:bf<bv[64]>[1->1](0) & f(1)) = 0 && f(1)' != 0)
+
+# Written out, the two calls are already independent of y. No
+# assumption about how f acts on any other argument is needed.
+qelim_with_the_two_coefficients_written_out
+	right ends
+	right text %1: [^\n]*\(0(:bv\[4\])?\)
+	right text %1: [^\n]*\(1(:bv\[4\])?\)
+	right no %1: [^\n]*(ex |all |[{])
+	> qelim ex y:bv[4] ((f(0) & y' | f(1) & y) = 0 && y != 0)
+
+# The sum is fixed while y varies. Its complement is the largest
+# possible y. When the sum is 15 there is no bit left.
+normalization_with_a_call_inside_a_fixed_sum
+	right F
+	right text %1: [^\n]*f
+	right no %1: [^\n]*(ex |all )
+	> n ex y:bv[4] ((y & (f:bf<bv[4]>[1->1](0) + {1}:bv[4])) = 0 && y != 0)
+	> f(x:bv[4]):bv[4] := {14}:bv[4]
+	> valid %1
+
+# For fixed c the universal fails exactly when the same interval
+# contains a nonzero word.
+qelim_all_over_one_argument_of_a_typed_name
+	right T
+	right no %1: [^\n]*(ex |all |[{])
+	> qelim all y:bv[8] (f:bf<bv[8]>[2->1](y,c:bv[8]) != 0 || y = 0)
+	> n (%1) <-> ((f:bf<bv[8]>[2->1](0,c:bv[8]) & f(1,c)) != 0 || f(1,c)' = 0)
+
+# Both calls use the same function. Complementing twice gives y,
+# so no nonzero y makes this call zero.
+qelim_with_a_word_in_a_call_of_the_same_function
+	right F
+	right text %1: [^\n]*f
+	right no %1: [^\n]*(ex |all |[{])
+	> qelim ex y:bv[4] (f(f(y)) = 0 && y != 0)
+	> f(x:bv[4]):bv[4] := x'
+	> valid %1
+
+# A bit in y and a different bit outside y witness both inequations
+# when f is complement.
+qelim_two_inequations_with_a_call_on_a_word
+	right T
+	right text %1: [^\n]*\(0\)
+	right text %1: [^\n]*\(1\)
+	right no %1: [^\n]*(ex |all |[{])
+	> qelim ex y:bv[8] (f(y) != 0 && y != 0)
+	> f(x:bv[8]):bv[8] := x'
+	> valid %1
+
+# The two masks must offer different bits. With the constant low
+# bit both masks are nonzero but only one request can be met.
+qelim_competing_inequations_with_one_bit_between_them
+	right F
+	right text %1: [^\n]*-\{ 1 \}
+	right no %1: [^\n]*(ex |all )
+	> qelim ex y:bv[4] ((y & f:bf<bv[4]>[1->1](y)) != 0 && (y' & f(y)) != 0)
+	> f(x:bv[4]):bv[4] := {1}:bv[4]
+	> valid %1
 
 # x + {3} is 0 at {13}, and its values at 0 and 1, {3} and {2}, share a bit: the entry
 # said something of a Boolean function, and this is none.

@@ -69,7 +69,6 @@ bool pure_finite_opaque(tref conjunct, const block& X,
 	if (is_linear_arithmetic<node>(conjunct))
 		return !finite_types<node>(owner).admits(
 			find_ba_type<node>(conjunct));
-	// Arithmetic free of X is a leaf; only arithmetic holding X freezes.
 	auto literal_opaque = [&X](tref l) {
 		return !is_pure_equation<node>(l, &X)
 			|| atomless_opaque<node>(l, X);
@@ -310,6 +309,9 @@ tref query_or_rewrap(const trefs& conjuncts, const block& X, Decide&& decide,
 	const tref q = fuse_constants<node>(
 		term_handle<node>::convert_to_tau_terms(rewrap<node>(phi, X)));
 	if (tau::get(q).equals_T() || tau::get(q).equals_F()) return q;
+	// A call is a coefficient for projection only. Neither closing can
+	// bind its function as a word or read the call in the bit sweep.
+	if (tau::get(q).find_top(is<node, tau::bf_ref>)) return undecided();
 	const trefs Z = get_free_vars<node>(q);
 	if (Z.empty()) {
 		if (const std::optional<bool> r =

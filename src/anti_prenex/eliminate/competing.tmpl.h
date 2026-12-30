@@ -20,6 +20,7 @@
 #include "../../boolean_algebras/ba_pack_traits.h"
 #include "../../global_limits.h"
 #include "../../heuristics/modular_word.h"
+#include "../../normal_forms.h"
 #include "atomless.h"
 #include "turning_points.h"
 
@@ -291,19 +292,6 @@ tref count_run(tref n, bool finish = false) {
 	return dual ? canonically_factored_neg<node>(out) : out;
 }
 
-/// Whether a call of a name without a type holds the element of the quantifier @p q. The
-/// name takes its type from its calls where a quantifier stays (with_types_from_calls),
-/// and its function is then read at 0 and 1, so the values of the element are not tried.
-template <NodeType node>
-bool waits_for_a_type(tref q) {
-	using tau = tree<node>;
-	if (!is_child_quantifier<node>(q)) return false;
-	const trefs x{ tau::trim_right_sibling(binder_var<node>(q)) };
-	return tau::get(binder_body<node>(q)).find_top([&x](tref m) {
-		return tau::get(m).child_is(tau::bf_ref) && fv_meets<node>(m, x);
-	}) != nullptr;
-}
-
 /// Finish only a reader's answer. A signed order is read on its carrier,
 /// exactly as it was for ANTI_PRENEX. Remove inner binders before sampling
 /// an outer one, so that no witness can capture an inner variable.
@@ -362,8 +350,15 @@ tref count_competing(tref phi) {
 				normalize_operators<node>(r)))));
 	};
 	got = changed ? clean(got) : phi;
-	if (!left || tau::get(got).find_top(competing_detail::waits_for_a_type<node>))
-		return got;
+	if (!left) return got;
+	// Leave an argument of an unresolved call bound for with_types_from_calls
+	// before sampling any numbers. An application is Boolean in its arguments.
+	if (tau::get(got).find_top(is<node, tau::bf_ref>)
+		&& tau::get(got).find_top([](tref q) {
+			return is_child_quantifier<node>(q)
+				&& !is_boolean_in<node>(binder_body<node>(q),
+					tau::trim_right_sibling(binder_var<node>(q)));
+		})) return got;
 	[[maybe_unused]] pack_own_width_scopes<node> own_widths;
 	const tref done = competing_detail::finish_numbers<node>(got);
 	return done == got ? got : clean(done);

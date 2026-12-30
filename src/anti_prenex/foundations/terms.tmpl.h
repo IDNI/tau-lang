@@ -1210,36 +1210,35 @@ template <NodeType node>
 bool is_pure_term(tref t, ba_type_id type, const block* X) {
 	using tau = tree<node>;
 	using namespace terms_detail;
-	auto arithmetic = [](tref m) {
+	auto leaf_candidate = [](tref m) {
 		const tau& b = tau::get(m);
-		return b.is(tau::bf) && is_non_boolean_term<node>(b.first());
+		return b.is(tau::bf) && (b.child_is(tau::bf_ref)
+			|| is_non_boolean_term<node>(b.first()));
 	};
 	// One reader for every leaf of the term: it reads each `bf` node once.
 	std::optional<linear_reader<node>> reader;
 	auto relative_leaf = [&](tref m) {
 		if (!X || fv_meets<node>(m, *X)) return false;
-		if (!reader) reader.emplace();
+		if (!reader) {
+			reader.emplace();
+			reader->allow_calls = pack_type_is_finite<node>(type);
+		}
 		const std::optional<ba_type_id> v = reader->plain(m);
 		return v && (*v == 0 || *v == type) && !reader->cast;
 	};
-	// ONE scan per plain term, stopping at the first node that breaks the
-	// shape: a term-level reference, a node carrying a BA type of its own
-	// that is not `type` — a foreign-typed subterm —, or an arithmetic
-	// operator or a width cast (`is_non_boolean_term`) outside a relative
-	// leaf, whose nodes the scan never enters. The untyped id `0` is no
-	// claim of its own and passes.
+	// Check the free variables at the bf wrapper. The operator under
+	// it has no free-variable set of its own.
 	auto plain_pure = [&](tref n) {
 		bool pure = true;
 		auto visit = [&](tref m) {
 			const tau& tm = tau::get(m);
 			const ba_type_id bt = tm.get_ba_type();
-			if (tm.is(tau::bf_ref) || (bt != 0 && bt != type)
-				|| is_non_boolean_term<node>(m))
+			if ((bt != 0 && bt != type) || is_non_boolean_term<node>(m))
 				return pure = false;
-			return !arithmetic(m) || (pure = relative_leaf(m));
+			return !leaf_candidate(m) || (pure = relative_leaf(m));
 		};
-		auto admit = [&arithmetic](tref, tref parent) {
-			return !parent || !arithmetic(parent);
+		auto admit = [&leaf_candidate](tref, tref parent) {
+			return !parent || !leaf_candidate(parent);
 		};
 		auto up = [](tref) {};
 		pre_order<node>(n).search_unique(visit, admit, up);
@@ -1297,7 +1296,6 @@ bool is_pure_formula(tref n, type_set* types, const block* X) {
 		if (!(pure = is_pure_equation<node>(m, relative)
 			|| (unit && is_linear_arithmetic<node>(m))))
 			return false;
-		// A pure atom's nodes are all of its value type (§1).
 		note(find_ba_type<node>(m));
 		return true;
 	};
@@ -1334,6 +1332,8 @@ struct linear_reader {
 	finite_types<node> types;
 	bool linear = false;
 	bool cast = false;
+	/// Only for coefficients already known to be free of the block.
+	bool allow_calls = false;
 	/// The value type of each `bf` node read, `0` for one untyped.
 	subtree_unordered_map<node, ba_type_id> value;
 
@@ -1359,15 +1359,16 @@ std::optional<ba_type_id> linear_reader<node>::plain(tref t) {
 		if (v != 0) return false;
 		return v = u, true;
 	};
-	// The term structure: a `bf` node no other term of the conjunct has
-	// read, and the operator or leaf under it.
+	// Each bf and its operator or leaf. A call ends at bf_ref, before
+	// the application or reference that holds its arguments.
 	auto admit = [this](tref m, tref parent) {
 		if (tau::get(m).is(tau::bf)) return !value.contains(m);
 		return parent && tau::get(parent).is(tau::bf);
 	};
-	auto visit = [&ok](tref m) {
+	auto visit = [&ok, this](tref m) {
 		if (!ok) return false;
 		switch (tau::get(m).get_type()) {
+		case tau::bf_ref: return ok = allow_calls;
 		case tau::bf: case tau::variable: case tau::ba_constant:
 		case tau::bf_t: case tau::bf_f: case tau::bf_neg:
 		case tau::bf_and: case tau::bf_or: case tau::bf_xor:
@@ -1397,8 +1398,8 @@ std::optional<ba_type_id> linear_reader<node>::plain(tref t) {
 			linear = cast = true;
 			break;
 		}
-		case tau::variable: case tau::ba_constant: case tau::bf_t:
-		case tau::bf_f:
+		case tau::variable: case tau::bf_ref: case tau::ba_constant:
+		case tau::bf_t: case tau::bf_f:
 			break;
 		default:
 			for (tref c : op.children())

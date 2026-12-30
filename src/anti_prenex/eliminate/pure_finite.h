@@ -57,13 +57,12 @@ namespace idni::tau_lang::anti_prenexing {
  *
  * A LINEAR conjunct (`is_linear_arithmetic`) is opaque iff its algebra is
  * not @p owner. Otherwise a (¬)EQUATION is opaque when it is not pure
- * relative to @p X (`is_pure_equation` given @p X) — only arithmetic holding
- * a block variable freezes — or when its term hides a block variable in a leaf
- * (`atomless_opaque`). A NEGATIVE TREE is read literal-wise, opaque iff one
- * of its literals is. A BINDER UNIT is opaque iff impure (`is_pure_formula`)
- * or holding a type that is not finite or not owned by @p owner. Anything
- * else — a reference, another order atom, a temporal operator — is
- * opaque.
+ * relative to @p X (`is_pure_equation` given @p X) or when its term hides
+ * a block variable in a leaf (`atomless_opaque`). A NEGATIVE TREE is read
+ * literal-wise, opaque iff one of its literals is. A BINDER UNIT is opaque
+ * iff impure (`is_pure_formula`) or holding a type that is not finite or
+ * not owned by @p owner. Anything else — a reference, another order atom,
+ * a temporal operator — is opaque.
  *
  * @param owner the block's algebra, its position in the pack
  *        (`pack_owner_index`)
@@ -134,7 +133,8 @@ tref fold_small_units(tref phi, const ctx<node>& c);
  * readings) or `solve_two_literals` where the block is one Boolean algebra
  * and its equations are of that form, unless that condition counts atoms,
  * else re-wrapped over the prepared clause as @p fold leaves it
- * (invariant 3).
+ * (invariant 3). A call kept as a coefficient goes straight to the
+ * symbolic methods since the bit sweep cannot read it.
  *
  * @param decide answers a closed query, its binder ids canonical, `true`,
  *        `false`, or nothing, as a `std::optional<bool>(tref)`
