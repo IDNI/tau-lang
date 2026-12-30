@@ -485,3 +485,107 @@ a_better_undecided_trial_keeps_the_saved_position
 	> run 2 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[1] = 0) && ([t = 0] -> o2[t]:bv[1] = 1) && ([t > 0] -> o2[t] = o1[t-1]))
 	> G (o4[t]:sbf = 0 && (all x:sbf F (o4[t]:sbf = x || o1[-1]:bv[1] & i5[t]:bv[1] = 0)))
 	> F
+
+# Exactly one of equality and inequality holds for the shared
+# unread word, at any width. Their symmetric difference is universal.
+two_tests_of_an_unread_word_share_it_through_symmetric_difference
+	input i2 0
+	right o3 1
+	> i2:bv[32] := in file("i2")
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 1))
+	> { i2[-1]:bv[32] = {19}:bv[32] }:tau ^ { i2[-1]:bv[32] != {19}:bv[32] }:tau
+
+# At the first step of the offer both expressions name the
+# same unread bit, so the two tests cannot both fail.
+fixed_and_moving_reads_share_one_bit_across_a_union
+	input i2 0
+	right o3 1
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 1))
+	> { i2[-1]:bv[1] = 1 }:tau | { G ([t = 0] -> i2[t-1]:bv[1] = 0) }:tau
+
+# There is an input making the first set universal. No program
+# can then be in its complement, whatever value the other bit had.
+two_unread_dates_under_a_complement_are_independent
+	right o3 1 1
+	input i2 0 0
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> F
+	> { i2[-1]:bv[1] != i2[-2]:bv[1] }:tau'
+
+# The first conjunct asks for a one where the run played zero.
+# Even an entirely open nested temporal value cannot help it.
+a_played_zero_settles_a_meet_with_an_unresolved_past
+	right o3 0 0 0
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o5[t]:bv[1] = 0 && o6[t]:bv[1] = 1 && o7[t]:bv[1] = 0) && G (o3[t]:bv[1] = 1 <-> u[t] != 0)
+	> F
+	> o1[-2]:bv[1] = 1 && (O ([run = 0] && F (o5[t]:bv[1] = 1 && O (o6[t]:bv[1] = 1 && F (o7[t]:bv[1] = 1)))))
+	> F
+
+# At three the mask is zero on every history, so both sides are
+# identical. No wish names three. Other winning replies are allowed.
+an_offer_can_single_out_a_provable_move_without_a_wish
+	right text o1
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && o5[t]:bv[3] = 0 && (u[t] = 0 -> o1[t]:bv[3] = 0))
+	> G ((all x:sbf F (i4[t]:sbf = x || (o1[-1]:bv[3] + {5}:bv[3]) & (o5[t]:bv[3] + o5[t-1]:bv[3] + {7}:bv[3]) != 0)) <-> (all x:sbf F (i4[t]:sbf = x)))
+
+# The same proof at thirteen modulo sixteen. An unrelated preference
+# changes neither the proof nor the existence of a legal move.
+an_unrelated_wish_cannot_hide_a_zero_factor_of_the_offer
+	right text o1
+	> set output-prefer "o1=6"
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && o5[t]:bv[4] = 0 && (u[t] = 0 -> o1[t]:bv[4] = 0))
+	> G ((all x:sbf F (i4[t]:sbf = x || (o1[-1]:bv[4] + {3}:bv[4]) & (o5[t]:bv[4] + o5[t-1]:bv[4] + {15}:bv[4]) != 0)) <-> (all x:sbf F (i4[t]:sbf = x)))
+
+# A zero guard guarantees an offer at zero. At one both factors
+# would be below 2^64 and their product the prime 2^127 - 1.
+# Even a timeout on that preference must preserve the first move.
+a_solver_timeout_on_a_wish_keeps_the_confirmed_move
+	flags --bv-solve-timeout 1
+	right o1 0
+	> set output-prefer "o1=1"
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[1] = 0))
+	> o1[-1]:bv[1] = 0 || (ex a:bv[128], b:bv[128] (a * b = {170141183460469231731687303715884105727}:bv[128] && (a >> {64}:bv[128]) = 0 && (b >> {64}:bv[128]) = 0))
+
+# With c zero the first disjunct holds unconditionally. For c one
+# it is enough to offer a counterexample at the first step. A single
+# winning constant suffices even where the tester would need foresight.
+a_constant_witness_does_not_need_every_winning_assignment
+	needs ltlsynt
+	right o1 0
+	input i1 0
+	input i2 0
+	input i3 0
+	> set ltl-fixpoint-route off
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 1 steps G (o1[t]:bv[1] = <:c>:bv[1] && (<:c>:bv[1] = 0 || ((i1[t]:bv[1] = 1) S (i2[t]:bv[1] = 1 && F (i3[t]:bv[1] = 1)))))
+
+# Only the input value and a missing stream are mentioned, so no
+# output coordinate is under trial. The unsupported binder has no
+# verdict. It cannot certify nonemptiness, and its report must survive.
+an_undecided_comparison_without_a_move_parameter_keeps_its_diagnostic
+	right refused
+	right text no rule decides|could not be decided
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 1 <-> u[t] = 0))
+	> G (all x:tau F (o4[t]:tau = x)) && O (o9[t]:bv[1] = 1)
+
+# The omitted stream leaves the prefix open. With the chosen zero,
+# both alternatives still require an impossible input invariant.
+# The set question is closed directly with the parameter put in.
+an_open_prefix_keeps_its_output_names_without_compiling_a_game
+	right o1 0
+	right o3 1
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> { o1[-1]:bv[1] = 1 || G (i2[t]:bv[1] = 0) }:tau | { O (o9[t]:bv[1] = 1) && G (i2[t]:bv[1] = 1) }:tau

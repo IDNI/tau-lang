@@ -10308,4 +10308,106 @@ update_that_hangs_on_what_the_rule_did_not_read_is_refused
 	> F
 	> G ((o3[t]:bv[1] = 1) <-> O (i3[t]:bv[1] = 1))
 	> F
+# One program writing one satisfies either branch, which branch
+# depending on the unread word. An impossible branch at a different
+# valuation cannot exclude it. No list of word values is needed.
+a_union_shares_one_unread_word_when_it_is_installed
+	input i2 0 0 0
+	right o1 0 1 1
+	right no no update was performed
+	> i2:bv[32] := in file("i2")
+	> i0:tau := in console
+	> run 3 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+	> { i2[-1]:bv[32] = 0 && G (o1[t]:bv[1] = 1) }:tau | { i2[-1]:bv[32] != 0 && G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# The same bit at the same date would require two different
+# programs. A choice of the branch per value cannot choose the output.
+a_union_cannot_choose_a_different_program_for_each_unread_bit
+	input i2 0 0
+	right o1 0 0
+	right o3 1 1
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> { i2[-1]:bv[1] = 0 && G (o1[t]:bv[1] = 1) }:tau | { i2[-1]:bv[1] = 1 && G (o1[t]:bv[1] = 0) }:tau
+	> F
+
+# The complement cannot undo what the still live sample settles.
+# At run step two the since has its witness. The other factor
+# requires exactly the invariant excluded by that complement.
+an_update_complements_the_rule_at_its_actual_start
+	right o1 0 0 0 0
+	right o3 1 1 1 1
+	> i0:tau := in console
+	> run 4 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> F
+	> { G (o1[t]:bv[1] = 1) && ((o1[t]:bv[1] = 0) S [run = 2]) }:tau' & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# A comparison alone must not be needed to keep the start date.
+the_planner_complements_the_rule_at_its_actual_start
+	right o1 0 0 0 0
+	> i0:tau := in console
+	> run 4 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+	> F
+	> { G (o1[t]:bv[1] = 1) && ((o1[t]:bv[1] = 0) S [run = 2]) }:tau' & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# The running rule for o3 needs the input two steps back. At step 2
+# that bit is still live even with one step of revision history.
+# Its value is 1. Only the first set can supply a program.
+push_union_reads_a_sample_still_needed_by_the_run
+	input i2 1 0 1 0
+	right o1 0 0 1 1
+	right o3 x x 1 0
+	right no no update was performed
+	> set revision-history-steps 1
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 4 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && o2[t]:bv[1] = i2[t]:bv[1] && ([t >= 2] -> o3[t]:bv[1] = i2[t-2]:bv[1]))
+	> F
+	> { i2[-2]:bv[1] = 1 && G (o1[t]:bv[1] = 1) }:tau | { i2[-2]:bv[1] = 0 && G (o1[t]:bv[1] = 0) }:tau
+	> F
+	> F
+
+# One program can set o1 to one and copy a fresh input to o2.
+# For every old word there is then a path with another word on o2.
+# Different old words may need different paths of that very same program.
+one_program_can_break_a_mixed_word_equality_on_different_paths
+	input i2 0 0
+	right o1 0 1
+	> i2:bv[32] := in file("i2")
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+	> { o2[0]:bv[32] = i2[-1]:bv[32] }:tau' & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+
+# The low three bits split words into classes. The second operand
+# fixes the output class to zero on every input path. No program
+# breaks the first test for an unread word in that class.
+a_fixed_reply_cannot_break_the_same_class_on_another_path
+	input i2 0 0
+	right o1 0 0
+	right o3 1 1
+	> i2:bv[32] := in file("i2")
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> { (o2[0]:bv[32] & {7}:bv[32]) = (i2[-1]:bv[32] & {7}:bv[32]) }:tau' & { o2[0]:bv[32] = 0 && G (o1[t]:bv[1] = 1) }:tau
+	> F
+
+# Here the paths of one program must cover the entire word domain.
+# Copying a fresh input does that. There is no pair of paths that
+# suffices for all words, so the two-path proof does not apply.
+one_program_can_cover_every_unread_word_on_separate_paths
+	open
+	input i2 0 0
+	right o1 0 1
+	> i2:bv[32] := in file("i2")
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+	> { o2[0]:bv[32] != i2[-1]:bv[32] }:tau' & { G (o1[t]:bv[1] = 1) }:tau
 	> F

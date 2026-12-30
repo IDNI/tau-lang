@@ -466,11 +466,16 @@ An update written at step s holds from step s+1, which is its own step 0.
   whether two is possible.
 - A guessed answer has no such authority. Where the decision procedure
   leaves a question open, separate the player's comparisons on those
-  outputs and the wishes. Check a proposed move against the actual
+  outputs, the wishes and the zero tests of expressions in the offer
+  that depend only on the proposed outputs. For example, adding five
+  to a three-bit word makes zero at three. That can settle a masked
+  comparison for every future trace. Check a proposed move against the actual
   offer. If its answer differs, the same outputs may win on another
   edge. Ask the player again with the proposal and with the original
   sample, each with its own answers. A later undecided search for a
   better move leaves a confirmed move and its position available.
+  This includes a solver timeout during that search. The command's own
+  limits still apply. A step without any output to try keeps its report.
   The remaining limitation for questions with no symbolic condition
   is described in [the tau algebra](tau_algebra.md).
 - `moves_at` follows the inputs from a copy of the player's position,
@@ -621,8 +626,8 @@ An update written at step s holds from step s+1, which is its own step 0.
   its own history requirements.
 - An input also has one value at each step from step 0 on that did not
   read it, including an input the update brings. The update is asked
-  for every such value, with one output for all of them
-  (`for_every_unread_value`), and refused where no output fits. A statement over one step
+  for every such value, with one program for all of them
+  (`for_every_unread_set`), and refused where no program fits. A statement over one step
   gets a quantifier over the value. The comparison of `u` asks the
   same universal question as revision. Fixed and moving reads are
   put on the update's clock before gathering the skipped inputs.
@@ -638,7 +643,14 @@ An update written at step s holds from step s+1, which is its own step 0.
   the lookback after it, so both are asked together. So it is where a fixed step names the value.
   Two comparisons
   of one read get only the pairs that some value gives them: `O (i2[t] = 1) || O (i2[t] = 0)` holds.
-  In a union this is asked of each side, and a side that fits no output is left out.
+  Compute the whole set at each assignment and intersect the results.
+  For an unread bit, the union of the two tests that it was zero and
+  that it was one contains every program at both assignments. The
+  complement of its zero test is empty at zero, so no program survives
+  that intersection. A union may take a different side at each assignment.
+  The outputs of the program on any given input history must stay the same.
+  The reader keeps these dated inputs even when a past operator also
+  reads an absent output or has a goal that continues past the update.
   Before a refusal names the input, the update is asked once with such a value left to the
   outputs. Without a program there it has none for any value: a guard on the read would
   not help, and the refusal does not name it.
@@ -717,10 +729,19 @@ An update written at step s holds from step s+1, which is its own step 0.
   with a side containing all its possibilities is thus unchanged.
   This is a question about programs. A program outside one side can
   break it on just one input path.
+  Read the source of a past operator at the actual start before taking
+  the complement. A rule that folds to F at a different start can hold
+  here. If the history reader cannot compute a past truth, F and T
+  bound it. Use the upper bound in a positive position and the lower
+  bound in a negative one to bound the whole text from above. In a
+  position with both signs keep a shared truth. F even in the upper
+  reading rules out every completion. A surviving possibility can
+  still require a decision.
 - The run keeps 32 past steps by default (`revision-history-steps`). The
   boundary comes from `oldest_kept_step` at the step the update takes effect.
   A lookback of the running specification can keep a sample available
-  beyond that window. Once it is gone, an update that depends on its
+  beyond that window. The same lookup supplies it to a literal in a set
+  and to the running rule. Once it is gone, an update that depends on its
   value is refused. Past operators of the running specification are
   carried along as values and need no old steps, except those over a
   future operator.

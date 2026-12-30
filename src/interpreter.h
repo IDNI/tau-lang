@@ -1115,8 +1115,8 @@ public:
 
 	/// Resolve negative positions in a union or complement from history.
 	/// A literal that is empty or universal for every missing value still
-	/// gives 0 or 1. An input that its step did not read stays, and the side it stands in is
-	/// asked for each value. Warn and return null for another missing fixed step.
+	/// gives 0 or 1. The whole set shares the inputs its steps did not read.
+	/// Warn and return null for another missing fixed step.
 	result<tref> with_steps_before(tref value, bool covered = false);
 
 	/// Until an input is needed the copy can predict the same steps without
@@ -1591,7 +1591,7 @@ private:
 	/// @brief What the next update finds at the steps before it. While
 	/// choosing a move, @p current supplies the step still to be played.
 	unplayed_steps<node> steps_before_(
-		const std::function<tref(tref)>& current = {}) const;
+		const std::function<tref(tref)>& current = {}, bool free_outputs = false) const;
 
 	/// The missing comparison or discarded value on which the whole
 	/// update hangs. Return its checked reading in @p decided when it

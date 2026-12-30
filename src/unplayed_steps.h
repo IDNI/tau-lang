@@ -38,6 +38,8 @@
 
 namespace idni::tau_lang {
 
+template <NodeType node> struct program_set_expr;
+
 template <NodeType node>
 static bool keeps_value(tref fm, bool value);
 
@@ -81,7 +83,15 @@ struct move_tests {
 	// If a literal needs a discarded sample, ask about membership
 	// once for the expression being read, including all its siblings.
 	// This question also arises when no trial is active.
-	struct set_test { tref term; std::optional<bool> changes = {}; };
+	// Leave unread samples dated until all the operands have been
+	// read. The run supplies the same projection as for installation.
+	struct set_test {
+		tref term;
+		std::optional<bool> changes = {};
+		using set = program_set_expr<node>;
+		result<set> (*for_all)(const set&, int_t, bool) = nullptr;
+		int_t start = 0;
+	};
 	static inline thread_local set_test* expression = nullptr;
 };
 
@@ -139,7 +149,8 @@ struct unplayed_steps {
 	// played makes the difference. Over a future operator it is a formula of the steps to come,
 	// read at the first step of the update, and its own past operators count from there.
 	struct said { found kind = found::own; tref least = nullptr, greatest = nullptr;
-		tref read = nullptr; int_t step = 0; tref discarded = nullptr; };
+		tref read = nullptr; int_t step = 0; tref discarded = nullptr;
+		bool unread_input = false; };
 	// A read that finds nothing: at its step of the update, or, in a past operator, at a step
 	// of the run.
 	struct open_read { tref read = nullptr; int_t step = 0; bool in_past = false;
@@ -553,6 +564,7 @@ private:
 			: tau::build_wff_trigger(a, b);
 		if (s.kind == found::nothing) open.push_back({ s.read, s.step, true });
 		if (s.kind == found::lost) unresolved = true;
+		unread_input |= s.unread_input;
 		// A name free in the operand may be bound around the past
 		// operator. The missing comparison still has one truth for
 		// the entire range of that binder.
@@ -561,7 +573,8 @@ private:
 		const scoped_value here{ from_start, true };
 		const tref least = walk(s.least, way), greatest = walk(s.greatest, way),
 			held = s.kind == found::played ? least : truth(mine,
-				s.kind == found::nothing && varies(s.read), way, least, greatest);
+				s.kind == found::lost || (s.kind == found::nothing && varies(s.read)),
+				way, least, greatest);
 		// Once true with an always-true left side stays true. The
 		// dual trigger stays false. Neither needs a clock or a bit.
 		if (since && tau::get(a).equals_T() && tau::get(held).equals_T()) return tau::_T();

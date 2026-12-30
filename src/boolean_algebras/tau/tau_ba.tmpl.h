@@ -1911,7 +1911,10 @@ template <typename... BAs>
 static result<tau_ba<BAs...>> with_formulas(const tau_ba<BAs...>& x, auto&& change) {
 	using element = tau_ba<BAs...>;
 	auto changed = [&change](const element& e) {
-		return result<element>{}.with_value(element(change(expanded_main(e)))); };
+		const tref main = expanded_main(e);
+		if constexpr (std::is_invocable_v<decltype(change), tref, const htref&>)
+			return result<element>{}.with_value(element(change(main, e.before_folding)));
+		else return result<element>{}.with_value(element(change(main))); };
 	return is_expression(x) ? value_of_term<BAs...>(element_term_tree(x), changed)
 		: changed(x);
 }
@@ -1919,23 +1922,22 @@ static result<tau_ba<BAs...>> with_formulas(const tau_ba<BAs...>& x, auto&& chan
 // Whether the update @p x, or with @p one its complement, has a program after one of the
 // runs of @p updates. Nothing when this fails or is left to a longer run.
 template <typename... BAs>
-static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
+static result<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 	after_any_run<typename tau_ba<BAs...>::node>& updates)
 {
 	using element = tau_ba<BAs...>;
 	using node = typename element::node;
 	using tau = tree<node>;
-	auto spelled = is_expression(x) ? with_calls_expanded(x)
-		: result<element>{}.with_value(x);
-	if (!spelled.has_value()) return {};
-	if (is_expression(spelled.value()))
-		any_literal<BAs...>(element_term_tree(spelled.value()), [&updates](const element& e) {
+	result<bool> r;
+	TAU_TRY(const auto spelled, is_expression(x) ? with_calls_expanded(x)
+		: result<element>{}.with_value(x));
+	if (is_expression(spelled))
+		any_literal<BAs...>(element_term_tree(spelled), [&updates](const element& e) {
 			updates.add(element_main(e));
 			return false;
 		}, /*check_type=*/false);
-	else updates.add(expanded_main(spelled.value()));
-	const auto set = with_formulas<BAs...>(spelled.value(), updates);
-	if (!set.has_value()) return {};
+	else updates.add(expanded_main(spelled));
+	TAU_TRY(const auto set, with_formulas<BAs...>(spelled, updates));
 	auto has_program = [&](const element& y) -> result<bool> {
 		result<bool> r;
 		// after a run with just the samples @p said at 1, or after any
@@ -1989,40 +1991,41 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 	};
 	// The longer run ties every clock test to one counter. Ask the
 	// compulsory operands before building a game with all the others.
-	const element asked = one ? ~set.value() : set.value();
+	const element asked = one ? ~set : set;
 	if (is_expression(asked)) {
-		auto empty = emptiness_by_choices<BAs...>(element_term_tree(asked),
-			nullptr, has_program, updates.of_longer_run());
-		if (!empty.has_value()) return {};
-		if (empty.value()) return !*empty.value();
+		TAU_TRY(auto empty, emptiness_by_choices<BAs...>(element_term_tree(asked),
+			nullptr, has_program, updates.of_longer_run()));
+		if (empty) return r.with_value(!*empty);
 	}
-	const auto some = has_program(asked);
-	if (!some.has_value()) return {};
-	return some.value();
+	TAU_TRY(bool some, has_program(asked));
+	return r.with_value(some);
 }
 
 // Whether @p x is 0 (1 with @p one) as an update, whatever the run played before
 // (after_any_run). No answer when this fails. One that has a program after the shortest
 // run is not 0. Longer runs are asked where that gives none and they can be told apart.
 template <typename... BAs>
-static std::optional<bool> same_after_any_run(const tau_ba<BAs...>& x, bool one) {
+static result<bool> same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 	using node = typename tau_ba<BAs...>::node;
+	result<bool> r;
 	after_any_run<node> shortest(true);
 	auto some = has_program_after(x, one, shortest);
-	if (shortest.tell_length && !some.value_or(false)) {
+	if (shortest.tell_length && !(some.has_value() && some.value())) {
 		// The best run needs one sample for each past operator; any run needs one for
 		// each combination of goals. So where a past operator holds several goals, the
 		// best run is asked first.
 		if (shortest.goals_in_past > 1) {
 			after_any_run<node> best(false, one ? -1 : 1);
-			some = has_program_after(x, one, best);
-			if (some.value_or(false)) return false;
+			auto witness = has_program_after(x, one, best);
+			if (witness.has_value() && witness.value()) return r.with_value(false);
 		}
 		after_any_run<node> any(false);
 		some = has_program_after(x, one, any);
 	}
-	if (!some) return std::nullopt;
-	return !*some;
+	if (!some.has_value() && !some.has_error()) return r.with_error(code::solver_error,
+		"membership after a free history could not be decided");
+	TAU_TRY(const bool has, std::move(some));
+	return r.with_value(!has);
 }
 
 // Whether a decision from step 0 can show that the update @p x is not 0 (with @p one:
@@ -2080,7 +2083,16 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 			const auto* tests = move_tests<node>::active;
 			result<bool> r;
 			bool complete = true, changed = false;
-			auto at_step = [&](tref f) {
+			auto at_step = [&](tref f, const htref& text) {
+				// A past formula can have folded at a different start.
+				// Restore its own text before a complement exchanges
+				// the two questions. Leave definitions to expanded_main.
+				if (text && (tau::get(f).equals_F() || tau::get(f).equals_T())) {
+					const auto forms = top_formulas<node>(text->get());
+					if (forms.size() == 1 && holds_past_operator<node>(forms.front())
+						&& !tau::get(forms.front()).find_top(is<node, tau::ref>))
+						f = forms.front();
+				}
 				const tref here = (*read)(f);
 				if (!here) complete = false;
 				else if (!tau::subtree_equals(here, f)) changed = true;
@@ -2102,11 +2114,32 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 			typename move_tests<node>::set_test set_test{
 				tau_ba_detail::is_expression(*this)
 					? tau_ba_detail::element_term_tree(*this) : nullptr };
-			const scoped_value reading{ move_tests<node>::expression,
-				set_test.term ? &set_test : nullptr };
-			TAU_TRY(const auto after, tau_ba_detail::with_formulas(*this, at_step));
+			const scoped_value reading{ move_tests<node>::expression, &set_test };
+			TAU_TRY(const auto sampled, tau_ba_detail::with_formulas(*this, at_step));
 			if (r.has_error()) return r;
 			if (set_test.changes == true) return r.with_value(!one);
+			std::optional<tau_ba> shared;
+			if (set_test.for_all) {
+				using set = program_set_expr<node>;
+				set whole = set::literal(tau_ba_detail::element_main(sampled));
+				if (tau_ba_detail::is_expression(sampled)) {
+					TAU_TRY(whole, program_set_of_term<node>(
+						tau_ba_detail::element_term_tree(sampled)));
+				}
+				TAU_TRY(auto projected, set_test.for_all(whole, set_test.start, one));
+				auto value = [](const auto& self, const set& e) -> tau_ba {
+					using kind = typename set::kind;
+					if (e.op == kind::literal) return tau_ba(e.spec);
+					const auto a = self(self, e.args[0]);
+					if (e.op == kind::complement) return ~a;
+					const auto b = self(self, e.args[1]);
+					return tau_ba_detail::combine(a, b, e.op == kind::intersection
+						? tau::bf_and : e.op == kind::set_union ? tau::bf_or : tau::bf_xor);
+				};
+				shared.emplace(value(value, projected));
+				changed = true;
+			}
+			const auto& after = shared ? *shared : sampled;
 			if ((complete || changed) && tests && !tests->outputs.empty())
 			{
 				// Exactly the same question as below. Keep the outputs
@@ -2124,16 +2157,26 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 				};
 				const tref prefix = complete ? nullptr : one
 					? tau_ba_detail::complement_term(after) : tau_ba_detail::element_term(after);
-				if (tau_ba_detail::has_input_term(after) &&
-					tau_ba_detail::any_literal<BAs...>(term, [&](const auto& e) {
-						return tests->reads_output(tau_ba_detail::element_main(e)); }))
+				const bool in_term = term && tau_ba_detail::any_literal<BAs...>(
+					term, [&](const auto& e) {
+						return tests->reads_output(tau_ba_detail::element_main(e)); });
+				// With an open prefix only the closed question decides.
+				// Its coordinates can be read straight from the leaves.
+				if (prefix && (in_term || tests->reads_output(main)))
+					return tests->empty(main, closed, prefix);
+				if (in_term && tau_ba_detail::has_input_term(after))
 				{
-					TAU_TRY(auto set, program_set_of_term<node>(term));
+					auto parsed = program_set_of_term<node>(term);
+					if (!parsed.has_value()) return tests->empty(main, closed, one
+						? tau_ba_detail::complement_term(after) : term);
+					auto set = std::move(parsed.value());
 					if (one) set = program_set_expr<node>::complement(std::move(set));
 					const tau_ba_detail::literal_stream_types_scope<node> own_types(set);
 					tau_ba_detail::floating_literals_scope floating;
-					TAU_TRY(auto compiled, compile_program_set_to_decide<node>(set));
-					return tests->empty(compiled.formula, closed, prefix);
+					auto compiled = compile_program_set_to_decide<node>(set);
+					if (!compiled.has_value()) return tests->empty(main, closed, one
+						? tau_ba_detail::complement_term(after) : term);
+					return tests->empty(compiled.value().formula, closed, nullptr);
 				}
 				if (tests->reads_output(main)) {
 					TAU_TRY(tref fm, decided_constant<node>(after.nso_rr));
@@ -2185,12 +2228,11 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 			if (shown) return r.with_value(memo.keep(key, true));
 		}
 		if (tau_ba_detail::step_zero_tells(alone, one)) {
-			auto at_zero = alone.decide(one);
-			if (!at_zero.has_value()) return r.with_value(false);
-			if (!at_zero.value()) return r.with_value(memo.keep(key, false));
+			TAU_TRY(bool at_zero, alone.decide(one));
+			if (!at_zero) return r.with_value(memo.keep(key, false));
 		}
-		const auto same = tau_ba_detail::same_after_any_run(alone, one);
-		return r.with_value(same && memo.keep(key, *same));
+		TAU_TRY(const bool same, tau_ba_detail::same_after_any_run(alone, one));
+		return r.with_value(memo.keep(key, same));
 	}
 	if (tau_ba_detail::expression_calls(*this)) {
 		result<bool> r;

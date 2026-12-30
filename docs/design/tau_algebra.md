@@ -166,6 +166,10 @@ can be used. The direct fixpoint route already does so. With a past
 operator over a future input test, a player forced to predict that
 input can win on a strict subset. Unless this subset covers everyone,
 `ltl_constants_condition` needs the game with hidden testers.
+Choosing one winning assignment at the start of a run, a revision
+or a compiled strategy can use any certified win. This also applies
+when eliminating a choice of values before the start. Only an exact
+loss can rule out every assignment.
 A closed question substitutes the
 proposed values in all the quotations at once. Its answer extends to
 other moves only with a proof that they ask the same question.
@@ -185,19 +189,50 @@ once, however many times a goal visits it. Quantification expresses
 this test even for wide words. A shifted stream or a name bound across
 time can tie rounds together. If the game, its bounds and the matching
 test all fail to describe a region, the player can still try different
-guards and preferences and verify actual proposals. This last search
+guards, zero tests of the offer's parameter expressions and preferences,
+then verify actual proposals. With a free prefix, the literals themselves
+give the parameter names. A game is unnecessary for that lookup. This last search
 can miss a different witness inside a guard when no symbolic proof
 distinguishes it. An undecided trial cannot certify a move.
 
-Each skipped input has one value per step and the program must
-work for every value of that input. Only a question with the values
+For an assignment `v` of values to skipped inputs, let `S(v)` be the
+set obtained after reading the entire expression with those values.
+The offered set is the intersection of all `S(v)`. For equality to one,
+a counterexample consists of a single assignment and a program outside
+its set. For nonemptiness, one program must belong to every set.
+Universal closure distributes over intersection. It also passes through
+a union when the other side is independent of the assignment. In the
+general case, split on a test of the dated inputs throughout the expression.
+Keep only jointly possible answers to the tests. A bit can also be fixed
+by its zero test when it occurs beside a future stream. For a single
+positive specification the ordinary universal value quantifier suffices.
+
+For a complemented test at fixed dates, let `P(v,z)` mean that path
+`z` satisfies the test at assignment `v`. The solver can check whether
+two assignments accepting a common path accept exactly the same paths.
+When they do, one path accepted by no assignment is sufficient. Otherwise
+choose an assignment accepted on one path. To exclude it, the same
+program must have a second path that it rejects. Those two paths suffice
+because the first already excludes every assignment accepting a different
+set of paths. Equality to an unread word has this property regardless of
+width. The two paths can be supplied by the existing complement game.
+
+With wider inputs used only in comparisons with future streams, the
+test above need not hold. A complement can require even more paths,
+and two sides of a union can both depend on the input. When no split
+or Boolean reduction applies, projection can still be undecided.
+A separate program for each assignment would change the answer.
+
+Only a question with the values
 substituted can be reused across steps. Where the history is still
 unspecified, `run_normalizes_to` and `same_after_any_run` can establish
 an answer across histories. These answers have their own tables for
 zero and one, keyed by the set expression or literal and the trace
 semantics. A definition that can change prevents reuse. The reader
 supplies the move and past before this lookup. The conditions on
-outputs live for only one step.
+outputs live for only one step. A failed decision from step zero or
+from an arbitrary history supplies neither a negative answer nor a
+cache entry. A failure left after the available proofs is reported.
 
 Equivalent Boolean bodies under the same temporal operator agree
 with every prefix. A shared decision diagram gives matching
