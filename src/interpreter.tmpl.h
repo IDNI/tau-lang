@@ -11624,15 +11624,19 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	}
 	// A complement predicts the first input before its stream exists.
 	// Use a choice for step zero and the preceding prediction thereafter.
+	// Beside the rules of the set this is one goal: the path is left or a rule broken.
+	// Two goals, one or the other, would double the normal form with every complement.
 	if (!compiled.negatives.empty()) {
 		subtree_map<node, tref> on_update_clock;
 		const tref first = step_clock<node>(tau::ctn_eq, "t", 0);
 		const tref later = step_clock<node>(tau::ctn_gt, "t", 0);
 		for (const auto& neg : compiled.negatives) {
-			if (!neg.guard || !tau::get(fm).find_top([&](tref n) {
-				return n == neg.guard; }))
+			const tref clause = !neg.guard ? nullptr
+				: tau::build_wff_imply(neg.guard, tau::build_wff_neg(neg.spec));
+			if (!clause || !tau::get(fm).find_top([&](tref n) {
+				return n == clause; }))
 				return r.with_error(code::internal_error,
-					"the guard of a complemented literal of the update "
+					"the clause of a complemented literal of the update "
 					"is not in its compiled specification",
 					{{label::value, truncate_for_message(
 						TAU_TO_STR(neg.spec))}});
@@ -11648,7 +11652,9 @@ result<tref> interpreter<node>::update_specification(tref value) {
 				body = tau::build_wff_and(body, tau::build_wff_imply(later,
 					tau::build_bf_eq(now, build_out_var_at_t_minus<node>(z, 1, type))));
 			}
-			on_update_clock.emplace(neg.guard, tau::build_wff_always(body));
+			on_update_clock.emplace(clause, tau::build_wff_neg(
+				flatten_always_conjuncts<node>(tau::build_wff_and(
+					tau::build_wff_always(body), neg.spec))));
 		}
 		fm = rewriter::replace<node>(fm, on_update_clock);
 	}
