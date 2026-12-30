@@ -13,7 +13,9 @@
  * in the order of their ranks, so that an equation's `⋀ᵢ` stays linear
  * (§7): slice `i` holds bit `i` of each. Other variables are not
  * interleaved, since a formula that compares each of them with constants
- * would remember between two slices what it has read of all of them. The
+ * would remember between two slices what it has read of all of them. Only
+ * those of one junction whose atoms pick out bits (`picks_bits`) are joined
+ * as well: such atoms can tie bit `i` of one to bit `i` of another. The
  * groups of joined variables stand one after the other, near those they
  * share a junction with (`close_order`). An order changes the size of a
  * sweep, never its answer.
@@ -212,6 +214,21 @@ std::optional<std::pair<tref, size_t>> bound_of(tref m, bool universal) {
 	return std::pair{ v, bits->size() - p - (upper && power) };
 }
 
+/// Does the term @p t pick bits out of a number: a mask, a shift by a constant, a division
+/// by a power of two? Another product or division carries from one bit to the next.
+template <NodeType node>
+bool picks_bits(tref t) {
+	using tau = tree<node>;
+	const bool divides = is<node>(t, { tau::bf_div, tau::bf_mod });
+	return (divides || is<node>(t, { tau::bf_and, tau::bf_or, tau::bf_shl, tau::bf_shr }))
+		&& std::ranges::any_of(tau::get(t).get_children(), [&](tref c) {
+			if (!tau::get(c)[0].is_ba_constant()) return false;
+			if (!divides) return true;
+			const auto bits = pack_modular_bits<node>(find_ba_type<node>(c), c);
+			return bits && std::ranges::count(*bits, '1') == 1;
+		});
+}
+
 /// Gives the bits of each rank of @p e, the enumeration of @p k, their places as the
 /// file comment says, with room for the whole types, @p full per rank.
 template <NodeType node>
@@ -225,6 +242,7 @@ void place_bits(enumeration<node>& e, tref k, const std::vector<size_t>& full) {
 		return out;
 	};
 	index_groups joined(e.rank.size());
+	std::vector<bool> in_parts(e.rank.size(), false);
 	// A chain of one connective is one junction, its links are none of their own.
 	trefs junctions;
 	subtree_unordered_set<node> links;
@@ -232,6 +250,8 @@ void place_bits(enumeration<node>& e, tref k, const std::vector<size_t>& full) {
 		if (is_atomic_fm<node>(m)) {
 			const auto read = ranks(tau::get(m).select_top(is<node, tau::variable>));
 			for (size_t r : read) joined.join(r, read[0]);
+			if (!read.empty() && tau::get(m).find_top(picks_bits<node>))
+				in_parts[read[0]] = true;
 			return false;
 		}
 		for (size_t nt : { size_t{ tau::wff_and }, size_t{ tau::wff_or } }) {
@@ -245,7 +265,7 @@ void place_bits(enumeration<node>& e, tref k, const std::vector<size_t>& full) {
 	pre_order<node>(k).visit_unique(visit);
 	// The library names no variable 0.
 	e.lay_out(full, joined, junctions | std::views::transform([&](tref m) {
-		return ranks(get_free_vars<node>(m)); }), 1);
+		return ranks(get_free_vars<node>(m)); }), 1, in_parts);
 }
 
 /// The enumeration of the canonical @p k, whose first @p open binders are

@@ -149,6 +149,11 @@ the others, as a carry and `x = y` need it. Other variables stand one after the 
 near those it shares a conjunction or a disjunction with. The elimination of quantifiers
 (`blast.tmpl.h`) and this table take the same order (`bit_places`, `data_bdd.h`).
 
+Variables of one conjunction or disjunction whose comparisons pick out bits stand side by
+side as well. `x & 4 = 4 <-> y & 4 = 4` ties one bit of x to the same bit of y, and with
+such a tie for every bit a table that has all of x before y needs 2^n nodes. A mask, a shift
+by a constant and a division by a power of two pick out bits.
+
 *Why not bit i of all variables side by side?* A question that compares many variables with
 constants then carries from one bit to the next what it has read of all of them. Five
 choices, each made after a value from outside and each with four states, did not fit in a

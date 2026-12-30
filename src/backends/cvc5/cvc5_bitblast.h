@@ -268,19 +268,37 @@ struct variables {
 	// @p model keeps all variables side by side, as they are met.
 	void place(const word_terms& terms, const std::vector<bool>& seen, bool model) {
 		index_groups joined(widths.size());
+		std::vector<bool> in_parts(widths.size(), false);
 		std::vector<std::vector<size_t>> read;
 		if (model) for (size_t v = 1; v < widths.size(); ++v) joined.join(v, 0);
-		else read = junctions(terms, seen, joined);
+		else read = junctions(terms, seen, joined, in_parts);
 		// Counted from the highest bit, each variable has the room of the widest.
 		places.lay_out(highest_first ? std::vector<size_t>(widths.size(), max_w)
-			: widths, joined, read);
+			: widths, joined, read, 0, in_parts);
 	}
 
-	// Joins the variables that one atom reads, and gives what each junction reads. For an
+	// Does @p t pick bits out of a number: a mask, a shift by a constant, a division by a
+	// power of two? Another product or division carries from one bit to the next.
+	static bool picks_bits(const word_terms& terms, word_term t) {
+		const Kind k = terms.kind(t);
+		const bool divides = k == Kind::BITVECTOR_UDIV || k == Kind::BITVECTOR_UREM;
+		if (!divides && k != Kind::BITVECTOR_AND && k != Kind::BITVECTOR_NAND
+			&& k != Kind::BITVECTOR_OR && k != Kind::BITVECTOR_NOR
+			&& k != Kind::BITVECTOR_SHL && k != Kind::BITVECTOR_LSHR) return false;
+		for (size_t j = 0; j < terms.count(t); ++j)
+			if (const word_term c = terms.operand(t, j);
+				terms.kind(c) == Kind::CONST_BITVECTOR && (!divides
+					|| std::ranges::count(terms.digits(c), '1') == 1)) return true;
+		return false;
+	}
+
+	// Joins the variables that one atom reads, and gives what each junction reads. Where
+	// the atom picks out bits, @p in_parts says so of one of them. For an
 	// atom one variable stands, a free one or else the outermost, the first of the bound
 	// ones. So what a binder leaves is what the formula reads from outside of it.
 	std::vector<std::vector<size_t>> junctions(const word_terms& terms,
-		const std::vector<bool>& seen, index_groups& joined) const
+		const std::vector<bool>& seen, index_groups& joined,
+		std::vector<bool>& in_parts) const
 	{
 		// Of each term: it stands below an atom, it continues a junction of its own
 		// kind, how many terms still ask for what it reads, and that.
@@ -322,6 +340,7 @@ struct variables {
 					return std::pair{ terms.kind(met[v]) == Kind::VARIABLE, v }; });
 				for (size_t v : all) joined.join(v, one);
 				all = { one };
+				if (picks_bits(terms, t)) in_parts[one] = true;
 			}
 			if (cvc5_first_input(k)) {
 				const word_term bound = terms.operand(t, 0);

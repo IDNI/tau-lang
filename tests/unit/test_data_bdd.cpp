@@ -680,6 +680,47 @@ TEST_SUITE("data_bdd quantifications and renamings kept in the memo") {
 		CHECK( one.first == std::vector<size_t>{ 0, 1, 2, 3 } );
 	}
 
+	// Numbers 0 and 2 are read by one atom, 2 and 3 have an atom that picks out bits.
+	TEST_CASE("the numbers of one junction that are read in parts are side by side") {
+		const std::vector<size_t> widths{ 4, 4, 4, 4, 4 };
+		const std::vector<bool> in_parts{ false, false, true, true, true };
+		auto places = [&](const std::vector<std::vector<size_t>>& read) {
+			index_groups joined(widths.size());
+			joined.join(2, 0);
+			bit_places at;
+			at.lay_out(widths, joined, read, 0, in_parts);
+			return at;
+		};
+		const bit_places at = places({ { 0, 1, 3 }, { 1, 4 } });
+		CHECK( at.bits == 5 * 4 );
+		CHECK( at.step == std::vector<size_t>{ 3, 1, 3, 3, 1 } );
+		// No junction reads 3 beside 0 or 2, but both are read beside 4.
+		CHECK( places({ { 0, 1 }, { 1, 3 }, { 2, 4 }, { 3, 4 } }).step
+			== std::vector<size_t>{ 4, 1, 4, 4, 4 } );
+	}
+
+	// Bit i of the one number is bit i of the other.
+	TEST_CASE("numbers tied bit by bit keep a small table") {
+		constexpr size_t width = 12;
+		auto nodes = [&](const std::vector<bool>& in_parts) {
+			index_groups joined(2);
+			bit_places at;
+			at.lay_out({ width, width }, joined,
+				std::vector<std::vector<size_t>>{ { 0, 1 } }, 0, in_parts);
+			data_bdd bdd(size_t{1} << 20);
+			auto bit = [&](size_t v, size_t b) {
+				return bdd.var(static_cast<uint32_t>(at.first[v] + b * at.step[v])); };
+			id all = data_bdd::T;
+			for (size_t b = 0; b < width; ++b)
+				all = bdd.conj(all, bdd.disj(bdd.conj(bit(0, b), bit(1, b)),
+					bdd.conj(bdd.neg(bit(0, b)), bdd.neg(bit(1, b)))));
+			bdd.collect([&](auto&& keep) { keep(all); });
+			return bdd.size();
+		};
+		CHECK( nodes({ true, true }) < 4 * width );
+		CHECK( nodes({}) > size_t{1} << width );
+	}
+
 	// `x_1 = 0 -> x_2 = 1`, and so on for each number and the next one. Side by side, the
 	// table carries from one bit to the next which of the numbers can still be 0 or 1.
 	TEST_CASE("numbers compared with constants alone have their bits one after the other") {

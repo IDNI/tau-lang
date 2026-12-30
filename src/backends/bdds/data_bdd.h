@@ -736,9 +736,11 @@ inline std::vector<uint32_t> close_order(uint32_t n,
 
 /// The places of the bits of several numbers in a table. The numbers that one atom reads
 /// stand side by side, bit i of each beside bit i of the others, as a carry and `x = y`
-/// need it. Other numbers do not: a table that compares many numbers with constants
-/// would carry from one bit to the next what it has read of all of them. These groups
-/// stand one after the other, near those they share a junction with (close_order).
+/// need it. So do the numbers of one junction that are read in parts: `x & 4 = 4` and
+/// `y & 4 = 4` can tie one bit of x to that bit of y, and so on for every bit. Other
+/// numbers do not: a table that compares many numbers with constants would carry from one
+/// bit to the next what it has read of all of them. These groups stand one after the
+/// other, near those they share a junction with (close_order).
 struct bit_places {
 	/// For each number the place of its bit 0, and the way from one bit to the next.
 	std::vector<size_t> first, step;
@@ -747,10 +749,26 @@ struct bit_places {
 
 	/// @p widths of the numbers, @p joined those that one atom reads, @p junctions a
 	/// range with the numbers that each junction reads, which is not gone through where
-	/// all are joined. The places are counted from @p from.
+	/// all are joined and none is read in parts. The places are counted from @p from.
+	/// @p in_parts says of each number, or of one of its group, that it is read in parts;
+	/// it is empty where none is.
 	void lay_out(const std::vector<size_t>& widths, index_groups& joined,
-		auto&& junctions, size_t from = 0)
+		auto&& junctions, size_t from = 0, const std::vector<bool>& in_parts = {})
 	{
+		std::vector<bool> parted(widths.size(), false);
+		for (size_t v = 0; v < in_parts.size(); ++v)
+			if (in_parts[v]) parted[joined.root(v)] = true;
+		if (std::ranges::find(parted, true) != parted.end())
+			for (const auto& read : junctions) {
+				// The root that the others are joined to stays one.
+				size_t one = widths.size();
+				for (size_t v : read) {
+					const size_t root = joined.root(v);
+					if (!parted[root]) continue;
+					if (one == widths.size()) one = root;
+					joined.join(root, one);
+				}
+			}
 		std::vector<size_t> all(widths.size());
 		std::iota(all.begin(), all.end(), size_t{ 0 });
 		const std::vector<size_t> group = joined.numbers();
