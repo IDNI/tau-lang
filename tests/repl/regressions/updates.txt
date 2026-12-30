@@ -8365,6 +8365,19 @@ unread_input_fits_both_values
 	> F
 	> F
 
+# i2 had one value at step 0, the same on every path. For each value one side is `G (o1[t] = i7[t])`
+# whatever o9 was, and the other side asks the same or has no program. So the update does not hang on o9.
+an_unread_input_has_one_value_on_both_sides_of_a_union
+	right o1 0 1 1
+	right no no update was performed
+	input i7 0 1 1
+	> i0:tau := in console
+	> i7:bv[1] := in file("i7")
+	> run 3 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
+	> { (i2[-1]:bv[1] = 1 || o9[-1]:bv[1] = 1) && G (o1[t]:bv[1] = i7[t]:bv[1]) }:tau | { (i2[-1]:bv[1] = 0 || o9[-1]:bv[1] = 1) && G (o1[t]:bv[1] = i7[t]:bv[1]) }:tau
+	> F
+	> F
+
 # The first o2 would have to say whether i2 was 1 at step 0.
 unread_input_fits_no_output
 	right text the run did not read it

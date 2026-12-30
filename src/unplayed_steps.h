@@ -157,8 +157,8 @@ struct unplayed_steps {
 		return std::exchange(open, {});
 	}
 
-	// @p fm, which hangs on nothing that nobody played, from its first step on. The outputs
-	// choose there what nobody knows. So without a program it has none for any such values.
+	// @p fm, which hangs on nothing that nobody played, from its first step on. A value that
+	// nobody knows is a constant there. So without a program it has none for any such value.
 	// Once independence has been established, write a representative
 	// for execution. Keep unread inputs on the update clock so that
 	// revision can still ask for one output for every value.
@@ -452,11 +452,10 @@ private:
 		if (!first) return at->second;
 		// The sample predates every input path of a program. Use a
 		// constant in each assignment, including under complement.
-		if (discarded) {
-			at->second = tau::build_bf_uconst("", unused_name() + "[past]", type);
-			other_values.emplace(at->second,
-				tau::build_bf_uconst("", unused_name() + "[past]", type));
-		} else at->second = tau::build_out_var_at_n(unused_name(), 0, type);
+		auto fresh = [&] {
+			return tau::build_bf_uconst("", unused_name() + "[past]", type); };
+		at->second = fresh();
+		if (discarded) other_values.emplace(at->second, fresh());
 		return at->second;
 	}
 
