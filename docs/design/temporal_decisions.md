@@ -47,12 +47,19 @@ values of type `tau`; `api::realizable` goes from route 1 to the pipeline of rou
 A verdict alone whose game has not ended after a first amount of work is also
 asked of route 3, and the first answer counts. Over infinite traces route 3
 runs in a child process while route 1 plays its game again
-(`by_game_or_pipeline`); route 1 plays alone for a program, a run or an
-update, for a bounded question, where no process can be started, under
-`bv-solve-timeout`, for an algebra that asks an oracle, and when play starts
-at a later step or from a given start. Over finite traces route 3 runs in the
-process, with `ltlsynt` beside route 1 (`play_game`). The [direct route](fixpoint_route.md#why-it-is-done-this-way)
+(`by_game_or_pipeline`); route 1 plays alone for an update, for a bounded
+question, where no process can be started, under `bv-solve-timeout`, for an
+algebra that asks an oracle, and when play starts at a later step or from a
+given start. Over finite traces route 3 runs in the process, with `ltlsynt`
+beside route 1 (`play_game`). The [direct route](fixpoint_route.md#why-it-is-done-this-way)
 says why, and what short finite traces are for.
+
+A program, for a run or a table, has to be the same each time it is made. So its
+two ways do not race, they have an order (`ltl_to_safety_formula_full`): route 1
+with the first round of games of its reduction, then route 3 as with
+`ltl-fixpoint-route off`, then route 1 again without a bound. The bounds of that
+round read no clock. What keeps a verdict with
+route 1 alone keeps a program there too, but for a process that cannot be started.
 
 `is_tau_impl` and `are_tau_equivalent` ask for a verdict when normalizing
 both operands and the negated check. The normalization in

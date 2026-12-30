@@ -267,7 +267,9 @@ public:
 	/// after the end.
 	///
 	/// @p beside is another way to the winner. Where the first work does not
-	/// make the game of the expression, beside(rest) is called once, and
+	/// make the game of the expression, beside(rest) is called once, with
+	/// @p follow only after the first round of the other games, so that a
+	/// program comes from there as long as one of them is quick.
 	/// rest(ended) goes on with the search: it returns true when it is
 	/// through, and false once ended() has said that the other way has. When
 	/// beside returns true the winner is known without a game, and there is
@@ -328,20 +330,23 @@ public:
 		if (refused_ || (a && a->v.size() <= small)) return a;
 		if (a) return instead(first_work_, std::move(a));
 		bool through = false;
+		size_t work = first_work_;
+		// the other games of a round take at most a few times its work
+		auto round = [&] {
+			a = instead(work, std::move(a));
+			through = a.has_value();
+			if (through || other_ended_) return;
+			a = own(work *= 4);
+			through = refused_ || (a && a->v.size() <= small);
+		};
 		auto rest = [&](const std::function<bool()>& ended) {
 			ended_ = ended, other_ended_ = false;
-			// the other games of a round take at most a few times its work
-			for (size_t work = first_work_; !through && !other_ended_; ) {
-				a = instead(work, std::move(a));
-				through = a.has_value();
-				if (through || other_ended_) break;
-				a = own(work *= 4);
-				through = refused_ || (a && a->v.size() <= small);
-			}
+			while (!through && !other_ended_) round();
 			ended_ = nullptr;
 			return through;
 		};
-		if (beside(rest)) return std::nullopt;
+		if (follow) round();
+		if (!through && beside(rest)) return std::nullopt;
 		if (!through) rest(nullptr);
 		return a;
 	}

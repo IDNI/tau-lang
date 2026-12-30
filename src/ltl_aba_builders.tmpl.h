@@ -1923,10 +1923,37 @@ ltl_to_safety_formula_full(tref fm,
 	{
 		reduction_choices choices;
 		const scoped_value recording(reduction_choices::current, &choices);
-		TAU_TRY(const fixpoint_verdict fv, fixpoint_route_strategy<node>(
-			inputs_before_start_as_outputs<node>(
-				flatten_always_conjuncts<node>(fm)),
-			*data_strategy, needs_machine));
+		const tref asked = inputs_before_start_as_outputs<node>(
+			flatten_always_conjuncts<node>(fm));
+		// Neither way has a program soon for every formula. A verdict takes the answer
+		// that comes first (by_game_or_pipeline). A program has to be the same in every
+		// run, so here one way follows the other. The first turn ends with the first
+		// round of games, whose bounds read no clock.
+		const bool two_ways = ltl_fixpoint_route_param
+			&& realizability_has_game_operators<node>(fm);
+		bool unfinished = false;
+		auto by_route = fixpoint_route_strategy<node>(asked, *data_strategy,
+			needs_machine, two_ways ? &unfinished : nullptr);
+		if (unfinished) {
+			if (ltlsynt_available()) {
+				const scoped_value off{ ltl_fixpoint_route_param, false };
+				bool lost = false;
+				auto other = ltl_to_safety_formula_full<node>(fm, data_strategy,
+					synthesize, &lost, needs_machine);
+				if (other.has_value() && (lost || (*data_strategy && (!needs_machine
+					|| (*data_strategy)->view || other.value().second))))
+				{
+					TAU_LOG_METHOD << "The LTL pipeline answers after the "
+						"first round of the direct fixpoints";
+					count_ltl_route("the pipeline after the direct fixpoints");
+					if (unrealizable) *unrealizable = lost;
+					return other;
+				}
+			}
+			by_route = fixpoint_route_strategy<node>(asked, *data_strategy,
+				needs_machine);
+		}
+		TAU_TRY(const fixpoint_verdict fv, std::move(by_route));
 		if (unrealizable && fv == fixpoint_verdict::unrealizable)
 			*unrealizable = true;
 		if (fv != fixpoint_verdict::not_taken) {

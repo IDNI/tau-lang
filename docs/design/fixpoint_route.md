@@ -173,8 +173,12 @@ the answer: both have one winner. What must stay true:
   memory of both: where the two together would pass the memory limit of the command, the
   child is killed and the game goes on alone. A tool that the child runs counts too.
 - The child shows no message. An algebra that asks an oracle is not asked twice.
-- A program that is run or shown comes from the direct route, as if nothing were asked
-  beside it. So do the games of an update and every bounded question.
+- A program that is run or shown does not depend on which way is faster. The reduction
+  has its first work (`program_work`) and one round of the other games, each with a
+  bound of its own. Where that gives no game, the pipeline is asked as with
+  `ltl-fixpoint-route off`, and where that has no program, the rounds go on without an
+  end. The bounds read no clock, so every run has the same program. The games of an
+  update and every bounded question are asked of the direct route alone.
 
 Where a process cannot be forked (Windows, WebAssembly) the direct route is alone. So it is
 under `bv-solve-timeout`, for an algebra that asks an oracle, before a planned revision, and

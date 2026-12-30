@@ -514,12 +514,15 @@ result<fixpoint_verdict> fixpoint_route_nonempty(
  * `realizable`, and nullptr otherwise.
  * @param needs_machine Take only a strategy with a machine
  * (data_game_strategy::view), as the table of a program does.
+ * @param unfinished For a caller that has another way to a program: set, with
+ * `not_taken`, where the first round of the reduction makes no game. With
+ * nullptr the route goes on until it has one.
  * @return The verdict, or `not_taken`.
  */
 template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
 	std::shared_ptr<data_game_strategy<node>>& strategy,
-	bool needs_machine = false);
+	bool needs_machine = false, bool* unfinished = nullptr);
 
 /**
  * @brief Print the game of the direct fixpoint route for @p fm asked from

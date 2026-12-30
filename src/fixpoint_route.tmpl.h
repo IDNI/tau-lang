@@ -1955,11 +1955,13 @@ std::optional<bool> winner_of(const game<node>& g, size_t work,
 
 // Plays the game of @p fm. With @p strategy, a verdict of realizable comes
 // with the strategy there; with @p needs_machine too, with one that has a
-// machine. @p played receives the game.
+// machine. @p played receives the game. With @p unfinished, for a caller that has
+// another way to a program, the reduction gets its first round of games alone: where
+// that makes no game, @p unfinished is set and nothing is decided.
 template <NodeType node>
 result<fixpoint_verdict> play(tref fm, int_t start_time,
 	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine,
-	std::optional<game<node>>* played = nullptr);
+	std::optional<game<node>>* played = nullptr, bool* unfinished = nullptr);
 
 // play() of a formula that is no question without time, or whose question has no
 // answer yet. A trial of a stronger invariant gets only the first code
@@ -1967,7 +1969,8 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 template <NodeType node>
 result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine,
-	std::optional<game<node>>* played, bool verdict_alone, bool trial = false)
+	std::optional<game<node>>* played, bool verdict_alone, bool trial = false,
+	bool* unfinished = nullptr)
 {
 	result<fixpoint_verdict> r;
 	// Steps that never meet in a comparison are games of their own, and the
@@ -2101,7 +2104,8 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 		beside_game = v.value();
 		return true;
 	};
-	std::function<bool(const rest_of_game&)> finite_verdict;
+	std::function<bool(const rest_of_game&)> finite_verdict, stops;
+	if (unfinished) stops = [&](const rest_of_game&) { return *unfinished = true; };
 	if (verdict_alone && ltl_finite_routing())
 		finite_verdict = [&](const rest_of_game& rest) {
 			return ended_at_once() || by_pipeline(rest);
@@ -2113,7 +2117,7 @@ result<fixpoint_verdict> play_game(tref fm, int_t start_time,
 		[&](const game<node>& g, size_t work) {
 			return winner_of<node>(g, work, needs_machine,
 				formulas, undecided);
-		}, false, strategy != nullptr, finite_verdict);
+		}, false, strategy != nullptr, unfinished ? stops : finite_verdict);
 	if (finite_verdict && !beside_game && made.has_value() && made.value()) {
 		const game<node>& whole = *made.value();
 		std::optional<report> tried;
@@ -2206,6 +2210,21 @@ inline bool algebra_questions_timed() {
 		&& options.get<size_t>("bv-solve-timeout");
 }
 
+// Whether the LTL pipeline may be asked too while the game of @p fm is not decided. An
+// oracle is asked once, and says what it takes for granted. A question that ran out of
+// its time is an error, whichever way asked it. A bounded question ends by its own
+// count, and one of a run starts from what was played.
+template <NodeType node>
+bool pipeline_may_be_asked(tref fm) {
+	using tau = tree<node>;
+	return !algebra_questions_timed() && !data_game_most_work && !ltl_revision_planned
+		&& !ltl_played_from_later_step && !data_game_start_scope<node>::given()
+		&& !tau::get(fm).find_top([](tref n) {
+			const size_t type = tau::get(n).get_ba_type();
+			return pack_type_uses_oracle<node>(type)
+				|| pack_type_output_always_satisfiable<node>(type); });
+}
+
 // The verdict of @p by_game, which plays the game of @p fm over infinite traces, or of
 // the LTL pipeline, whichever ends first. Neither is the faster one on every formula,
 // and the formula does not show which. The game is played alone for its first work, then
@@ -2216,21 +2235,11 @@ template <NodeType node>
 result<fixpoint_verdict> by_game_or_pipeline(tref fm,
 	const std::function<result<fixpoint_verdict>()>& by_game)
 {
-	using tau = tree<node>;
 	// Set in the child alone. The pipeline asks clauses of the direct route again, the
 	// whole formula among them, and each would start a child of its own.
 	static bool in_the_child = false;
-	// An oracle is asked once, and says what it takes for granted. A question that
-	// ran out of its time is an error, whichever way asked it. A bounded question ends
-	// by its own count, and one of a run starts from what was played.
-	if (in_the_child || !bounded_calls_available() || algebra_questions_timed()
-		|| data_game_most_work || ltl_revision_planned
-		|| ltl_played_from_later_step || data_game_start_scope<node>::given()
-		|| tau::get(fm).find_top([](tref n) {
-			const size_t type = tau::get(n).get_ba_type();
-			return pack_type_uses_oracle<node>(type)
-				|| pack_type_output_always_satisfiable<node>(type); }))
-					return by_game();
+	if (in_the_child || !bounded_calls_available() || !pipeline_may_be_asked<node>(fm))
+		return by_game();
 	auto first = first_of(by_game, [](const result<fixpoint_verdict>& game) {
 		return game.has_value() && game.value() != fixpoint_verdict::not_taken; },
 		ltl_game_alone_checks, [&]() -> uint8_t {
@@ -2316,7 +2325,7 @@ std::pair<tref, bool> program_question(tref fm, int_t start_time) {
 template <NodeType node>
 result<fixpoint_verdict> play(tref fm, int_t start_time,
 	std::shared_ptr<data_game_strategy<node>>* strategy, bool needs_machine,
-	std::optional<game<node>>* played)
+	std::optional<game<node>>* played, bool* unfinished)
 {
 	result<fixpoint_verdict> r;
 	if (strategy) if (const auto [there, trial] = program_question<node>(fm, start_time);
@@ -2329,7 +2338,7 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 	const bool verdict_alone = !strategy && !needs_machine && !played
 		&& verdict_without_game(start_time);
 	auto whole_game = [&] { return play_game<node>(fm, start_time,
-		strategy, needs_machine, played, verdict_alone); };
+		strategy, needs_machine, played, verdict_alone, false, unfinished); };
 	if (!verdict_alone || ltl_finite_routing()) return whole_game();
 	auto by_game = [&] { return by_game_or_pipeline<node>(fm, whole_game); };
 	auto verdict = [&](bool met) {
@@ -3240,7 +3249,8 @@ result<fixpoint_verdict> fixpoint_route_nonempty(
 /** @internal @copydoc fixpoint_route_strategy @endinternal */
 template <NodeType node>
 result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
-	std::shared_ptr<data_game_strategy<node>>& strategy, bool needs_machine)
+	std::shared_ptr<data_game_strategy<node>>& strategy, bool needs_machine,
+	bool* unfinished)
 {
 	result<fixpoint_verdict> r;
 	LOG_TRACE << "fixpoint_route_strategy/fm: " << LOG_FM(fm);
@@ -3253,8 +3263,9 @@ result<fixpoint_verdict> fixpoint_route_strategy(tref fm,
 	const scoped_value asked{ ltl_fixpoint_route_param, ltl_fixpoint_route_param
 		|| !realizability_has_game_operators<node>(fm) };
 	std::optional<fr::game<node>> played;
+	if (unfinished && !fr::pipeline_may_be_asked<node>(fm)) unfinished = nullptr;
 	TAU_TRY(const fixpoint_verdict v, fr::play<node>(fm,
-		0, &strategy, needs_machine, &played));
+		0, &strategy, needs_machine, &played, unfinished));
 	if (v == fixpoint_verdict::realizable && played
 		&& !played->at_worst.empty())
 	{
