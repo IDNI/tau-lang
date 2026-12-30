@@ -7368,7 +7368,8 @@ result<typename interpreter<node>::update_plan>
 		return r;
 	}
 	// A set is asked whole, before its sides are chosen (changes_membership).
-	const bool covered = pending_.covered && pending_.update->get() == update;
+	const bool covered = pending_.covered && pending_.update
+		&& pending_.update->get() == update;
 	TAU_TRY(const tref typed, as_typed_(update));
 	// The run supplies missing types. An explicit type must agree with it.
 	TAU_TRY(update, typed_in_the_run_(update));

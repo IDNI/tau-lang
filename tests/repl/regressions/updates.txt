@@ -4802,6 +4802,25 @@ two_conditions_that_leave_an_output_out
 	> F
 	> F
 
+# The two offers of step 0 make no update, since a time stands outside every temporal
+# operator. The preview after them still has its answer.
+preview_after_a_meet_that_is_refused_for_its_time
+	right text The update would be taken
+	right o1 0 0 0
+	> i0:tau := in console
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 3 steps always (u[t] = i1[t] & i2[t] && o3[t] = i0[t] && o1[t]:bv[1] = 0)
+	> preview always o1[t]:bv[1] = 1
+	> always (o1[t-1]:bv[1] = 0 || o9[t-1]:bv[1] = 1 || [t > 0])
+	> o2[t]:bv[1] = 1
+	> F
+	> F
+	> F
+	> F
+	> F
+	> F
+
 # The rule of o1 is lost only where the new one asks something else.
 preview_says_where_a_rule_is_lost
 	right text always o1\[t\]:sbf = 0\n +where i1\[t\]:sbf != 0\n
