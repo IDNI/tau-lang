@@ -127,7 +127,7 @@ inline constexpr auto tree_symbol = [] {
 		bf_and_first, bf_factor, or_item, bf_and_nosep_1st_oprnd,
 		bf_and_nosep_2nd_oprnd, nosep_2nd_oprnd, bf_neg_oprnd, bf_cast_oprnd,
 		bare_factor, bare_level, minus_factor, minus_operand, applied_factor,
-		applied_product, applied_zero }) of[nt] = bf;
+		applied_product, applied_zero, primed_operand }) of[nt] = bf;
 	of[wff_scoped_or] = of[wff_or_list] = wff_or;
 	of[wff_joined_until] = wff_until;
 	of[wff_joined_release] = wff_release;
@@ -136,7 +136,7 @@ inline constexpr auto tree_symbol = [] {
 	of[wff_joined_trigger] = wff_trigger;
 	of[bare_constant] = ba_constant;
 	of[bare_number] = source;
-	of[bare_neg] = bf_neg;
+	of[bare_neg] = of[primed_product] = bf_neg;
 	for (auto nt : { bare_and, bf_and_nosep, minus_nosep, closed_product, minus_product,
 		bf_at_zero, member_at_zero, product_at_zero, minus_at_zero }) of[nt] = bf_and;
 	of[tuple_and] = wff_and;
