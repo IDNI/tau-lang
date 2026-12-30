@@ -1,0 +1,23 @@
+# A formula that the game over fixpoints does not decide soon is asked of the LTL pipeline as
+# well, and a run takes turns between the two. Both have to read what a command reads.
+
+# Each step fills the entry that the system names, turned by an input. The verdict of the
+# same text is tables_judged_fill_xor_8.
+a_run_fills_a_table_of_8_entries
+	right stock.b000 0 x x x
+	right stock.b111 0 x x x
+	right text stock\[3\]
+	flags --time-limit 20 --memory-limit 1024
+	> stock : bf<bv[1]>[3->1] := out console
+	> run 4 steps stock[0] = 0 && (G ([t > 0] -> (all x0:bv[1] all x1:bv[1] all x2:bv[1] (stock[t](x0,x1,x2) = 1 <-> (stock[t-1](x0,x1,x2) = 1 || (x0 = (oKey0[t]:bv[1] ^ iPage[t]:bv[1]) && x1 = oKey1[t]:bv[1] && x2 = oKey2[t]:bv[1])))))) && (F (all x0:bv[1] all x1:bv[1] all x2:bv[1] stock[t](x0,x1,x2) = 1))
+	> 0
+	> 0
+	> 0
+	> 0
+
+# The input names the entry, so the system cannot fill the others.
+no_run_fills_a_table_of_8_entries_that_the_input_names
+	right F
+	flags --time-limit 20 --memory-limit 1024
+	> stock : bf<bv[1]>[3->1] := out console
+	> realizable stock[0] = 0 && (G ([t > 0] -> (all x:bv[1] all y:bv[1] all z:bv[1] (stock[t](x,y,z) = 1 <-> (stock[t-1](x,y,z) = 1 || (x = iPage[t]:bv[1] && y = iLine[t]:bv[1] && z = iWord[t]:bv[1])))))) && (F (all x:bv[1] all y:bv[1] all z:bv[1] stock[t](x,y,z) = 1))
