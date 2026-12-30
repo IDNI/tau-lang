@@ -642,6 +642,7 @@ struct compiler {
 	using kind = typename expr::kind;
 
 	program_set_compiled<node>& out;
+	const bool in_run = false; // for an update
 	size_t next = 0, choice_type = 0;
 	bool has_xor = false;
 	struct literal_use {
@@ -711,13 +712,25 @@ struct compiler {
 		return prev;
 	}
 
-	// Guard each conjunct separately. The relative read of the choice
-	// stays under always, even when the clause has no temporal operator.
-	void guard(tref& fm, tref prev, bool nonzero, tref body) {
-		tref sel = tau::build_wff_always(nonzero
-			? tau::build_bf_neq_0(prev) : tau::build_bf_eq_0(prev));
-		for (tref c : get_cnf_wff_clauses<node>(body))
-			add(fm, tau::build_wff_imply(sel, c));
+	// Adds what is asked where the choice @p prev is zero and where it is not, null for
+	// nothing. The relative read of the choice stays under always, even when what is
+	// asked has no temporal operator. Each conjunct is guarded separately, but an update
+	// says the two ways: a run normalizes it, and of two implications the normal form
+	// lists what both sides ask together as well, twice as many entries with each choice.
+	void sides(tref& fm, tref prev, tref zero, tref nonzero) {
+		auto chosen = [&](bool other) {
+			return tau::build_wff_always(other
+				? tau::build_bf_neq_0(prev) : tau::build_bf_eq_0(prev)); };
+		if (in_run) {
+			auto way = [&](bool other, tref body) {
+				return body ? tau::build_wff_and(chosen(other), body)
+					: chosen(other); };
+			return add(fm, tau::build_wff_or(way(false, zero), way(true, nonzero)));
+		}
+		for (bool other : { has_xor, !has_xor })
+			if (tref body = other ? nonzero : zero)
+				for (tref c : get_cnf_wff_clauses<node>(body))
+					add(fm, tau::build_wff_imply(chosen(other), c));
 	}
 
 	// With one trace the same operations apply to the formulas themselves.
@@ -783,8 +796,8 @@ struct compiler {
 		if (e.op == kind::set_union && !has_xor && !out.input_free) {
 			tref fm = nullptr;
 			tref prev = choice(fm);
-			guard(fm, prev, false, emit(e.args[0]));
-			guard(fm, prev, true, emit(e.args[1]));
+			const tref zero = emit(e.args[0]), nonzero = emit(e.args[1]);
+			sides(fm, prev, zero, nonzero);
 			return fm;
 		}
 		tref a = emit(e.args[0]);
@@ -806,8 +819,8 @@ struct compiler {
 		for (tref spec : literals) {
 			auto& u = uses.at(spec);
 			u.bit = choice(fm);
-			if (u.pos) guard(fm, u.bit, true, spec);
-			if (u.neg) guard(fm, u.bit, false, negative(spec));
+			sides(fm, u.bit, u.neg ? negative(spec) : nullptr,
+				u.pos ? spec : nullptr);
 		}
 		add(fm, tau::build_wff_always(tau::build_bf_eq_1(emit(e))));
 		return fm;
@@ -1143,7 +1156,7 @@ result<program_set_compiled<node>> compile_program_set(
 	TAU_TRY(auto prepared, program_set_detail::prepare_literals<node>(e,
 		in_run));
 	program_set_compiled<node> out;
-	program_set_detail::compiler<node> c{ out };
+	program_set_detail::compiler<node> c{ out, in_run };
 	const size_t complements = c.inspect(prepared);
 	bool_carrier_scope<node> carrier(c.literals);
 	for (tref spec : c.literals) {
