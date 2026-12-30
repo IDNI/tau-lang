@@ -222,6 +222,13 @@ constant_hemi_union_cannot_lose_the_seed
 	> k[n](x:sbf) := {q}:sbf | <:h>:hemi<sbf,sbf>(k[n-1](x))
 	> sat k({p}:sbf) = 0
 
+# Even with the operator left open, every row contains the nonzero q.
+constant_hemi_union_normalizes_the_impossible_comparison
+	right F
+	> k[0](x:sbf) := {q}:sbf
+	> k[n](x:sbf) := {q}:sbf | <:h>:hemi<sbf,sbf>(k[n-1](x))
+	> normalize k({p}:sbf) = 0
+
 constant_hemi_union_can_keep_the_seed
 	right T
 	> k[0](x:sbf) := {q}:sbf
@@ -314,6 +321,31 @@ constant_hemi_fixed_point_depends_on_the_column
 	> g[0]() := 1:bv[1]
 	> g[n]() := <:h>:hemi<bv[1],bv[1]>(g[n-1]())'
 	> valid (g() = 1 <-> <:h>:hemi<bv[1],bv[1]>(1) = 0)
+
+# At zero the row always gives one. At one it alternates for the
+# identity map, so the whole function takes its zero fallback then.
+constant_hemi_the_other_argument_can_force_the_fallback
+	right T
+	> g[0](x:bv[1]) := 1:bv[1]
+	> g[n](x:bv[1]) := <:h>:hemi<bv[1],bv[1]>(g[n-1](x) & x)'
+	> valid (g(0:bv[1]) = 1 <-> <:h>:hemi<bv[1],bv[1]>(1) = 0)
+
+# The zero map gives 0,1,1,..., with both ends at 1. Identity gives
+# 0,1,0,..., with first 0 and last 1. The helper uses the caller's h.
+constant_hemi_the_column_selects_both_ends_of_the_loop
+	right T
+	> J(x:bv[1]) := <:h>:hemi<bv[1],bv[1]>(x)
+	> g[0]() := 0:bv[1]
+	> g[n]() := J(g[n-1]())'
+	> valid (((g():bv[1] fallback first) = 1) <-> (<:h>:hemi<bv[1],bv[1]>(1) = 0)) && (g():bv[1] fallback last) = 1
+
+# If 01 goes to 10, the second column 00, 01, 10 or 11 gives,
+# respectively, a fixed zero, a two-cycle, a fixed 10 or a fixed 11.
+constant_hemi_two_columns_choose_between_a_cycle_and_three_limits
+	right T
+	> g[0]() := {1}:bv[2]
+	> g[n]() := <:h>:hemi<bv[2],bv[2]>(g[n-1]())
+	> valid (<:h>:hemi<bv[2],bv[2]>({1}:bv[2]) = {2}:bv[2] -> ((g() = {2}:bv[2]) <-> (<:h>({2}:bv[2]) = {2}:bv[2])))
 
 # The chain 001, 011, 111 has two strict increases before it settles.
 constant_hemi_word_union_reaches_later_columns
@@ -1246,6 +1278,14 @@ a_search_inside_another_search_gets_the_value_of_the_inner_call
 	> r[0]() := 0:sbf
 	> r[n]() := k({q}:sbf)
 	> valid r() = {p | q}:sbf && k(0:sbf) != 0
+
+# Absorption gives x at every successor, including at the argument q
+# incomparable to the seed p. Both calls therefore return q.
+an_incomparable_successor_can_already_be_fixed
+	right T
+	> k[0](x:sbf) := {p}:sbf
+	> k[n](x:sbf) := x | (x & <:h>:hemi<sbf,sbf>(k[n-1](x)))
+	> valid k(k({q}:sbf)) = {q}:sbf
 
 # The two calls return p whenever their arguments exist. On the last
 # step the plain read in the second call has no successor. The first

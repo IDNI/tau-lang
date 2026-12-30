@@ -5253,13 +5253,14 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 	TAU_TRY_VOID(check_fixed_point_call<node>(nso_rr, form, nt, offset_arity, fallback,
 		call_sig));
 	if (call_sig) {
-		TAU_TRY(bool settled, operator_rounds(nso_rr, form, *call_sig));
-		// Only the comparisons are interchangeable. Keep the indexed call, so its
-		// images join the caller's graph, with every read of it as value_at does.
-		if (settled) {
+		TAU_TRY(auto selected, operator_rounds(nso_rr, form, *call_sig));
+		// The seed may already answer every comparison, but only the
+		// successor has the step's reads. As in value_at, the writer
+		// needs the indexed call with the original arguments.
+		if (selected) {
 			use_hooks_guard<node> hooks(!written);
 			return r.with_value(build_enumerated_main_step<node>(
-				written ? written : form, 1, 1));
+				written ? written : form, written ? 1 : *selected, 1));
 		}
 	}
 	const auto ft = tau::get(fallback).get_type();

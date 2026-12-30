@@ -500,11 +500,20 @@ enclosing formula on both branches of the condition. A bare term whose
 values differ keeps its call.
 
 **Constant operators.** Fixed arguments give a fixed list of image
-names. The image of a fixed argument is fixed too, and so are the rows
-of a recurrence that uses no operator, which are finitely many. A word
-domain gives a fixed list of columns even when arguments change. These are parameters of the same search and of the same
-agreement condition as other constants. A choice of the columns may
-give a fixed point while another choice needs the fallback.
+names. This includes nested images and the finitely many rows of a
+recurrence without operators. An unindexed call of another recurrence
+at fixed arguments has its own search. The outer round uses the value
+that search returns. An uncovered index in the argument of an image
+must remain visible to the check for missing rules.
+
+A word domain gives a fixed list of columns even when arguments change.
+The columns are parameters of the ordinary loop search. Agreement
+compares every recurring phase at every tuple, leaving the columns
+free in the condition that selects the answer. For example, on one
+bit, starting at 1 and complementing the image of the previous row
+gives 1 forever under the zero map. Under identity the rows alternate
+between 1 and 0, so the default result is 0. The caller can test the
+same column to distinguish the two cases.
 
 On an infinite domain, a step can introduce a fresh image at every
 round. For example, shifting each free Boolean generator to the next
@@ -532,12 +541,16 @@ cannot return to s. If the first successor is s then s is fixed.
 The proof uses `operator_domain` as a premise for all choices of the
 maps. The indexed successor used in the question shares its images
 with the caller. The comparisons are those in which this very call
-stands as it is written: `k(A())` and `k(1)` are two calls, also where
-`A()` is 1. A bare term, and a call in an argument of another call,
-needs the stronger proof F(F(s)) = F(s) at every tuple. The successor
-keeps the arguments as written, since one that folds away can still
-read a step that a finite trace does not have. Failure to establish the required property calls for
-an explicit index. There is no cutoff on the number of rounds.
+stands as written. `k(A())` and `k(1)` are two calls, also where
+`A()` is 1. If P(s) and P(F(s)) also agree for every comparison, the
+seed itself answers the question. The trace writer keeps the successor
+with its written arguments, since one that folds away can still read
+a step that a finite trace does not have.
+
+A bare term or a call used as an argument needs the value itself.
+Proving F(F(s)) = F(s) at every tuple suffices, even if the seed and
+successor are incomparable. Failure to establish the required property
+calls for an explicit index. There is no cutoff on the number of rounds.
 
 **Values by need.** `recurrence_values` calculates the call of a step by its rule. A call that
 stands in the body is calculated when it is met, and remembered. So the state holds the calls

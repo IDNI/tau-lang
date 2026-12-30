@@ -1293,15 +1293,36 @@ struct fixed_point_transformer {
 	// parameters of the ordinary loop search. A map over an infinite
 	// algebra applied to earlier rows can supply new parameters forever.
 	// In that case prove the observed comparisons invariant by induction.
-	// T where the first successor answers for the call, F for the search.
-	result<bool> operator_rounds(const rr<node>& reached, tref form,
+	// The first round that answers the question, or none for the search.
+	result<std::optional<size_t>> operator_rounds(const rr<node>& reached, tref form,
 		const rr_sig& sig) const
 	{
-		result<bool> r;
+		result<std::optional<size_t>> r;
+		auto has_image = [](const auto& rule) {
+			return cached_find_top<node>(rule.second->get(),
+				[](tref n) { return second_order::is_constant_operator<node>(n); });
+		};
+		if (std::ranges::none_of(reached.rec_relations, has_image))
+			return r.with_value(std::nullopt);
 		auto fixed = [](tref a) {
 			return second_order::detail::rigid_map<node>::fixed_argument(
 				a, std::set<std::string>{}, [](const std::string&) { return false; }, false);
 		};
+		// put_in_fixed_points calculates a nested search at fixed
+		// arguments on its own. If its arguments change with this
+		// round, it can still supply a new image at each step.
+		auto in_round = [&](tref body) {
+			std::vector<rr_sig> calls;
+			for (tref ref : tau::get(body).select_all(is<node, tau::ref>)) {
+				const rr_sig call = get_rr_sig<node>(ref);
+				if (!call.offset_arity && rules->fixed_point(ref)
+					&& std::ranges::all_of(second_order::call_arguments<node>(ref), fixed))
+					continue;
+				calls.push_back(call);
+			}
+			return calls;
+		};
+		auto steps = rules_reached<node>({ sig }, reached.rec_relations, in_round);
 		// Fixed arguments have finitely many images, and a recurrence
 		// without an operator has finitely many rows on them.
 		auto recurs = [&](auto& self, tref a) -> bool {
@@ -1309,10 +1330,8 @@ struct fixed_point_transformer {
 			for (tref c : tau::get(a).select_top(is_child<node, tau::bf_ref>)) {
 				const tref ref = tau::get(c)[0].first();
 				if (!second_order::is_constant_operator<node>(ref) && std::ranges::any_of(
-					rules_reached<node>({ get_rr_sig<node>(ref) }, reached.rec_relations),
-					[](const auto& rule) { return cached_find_top<node>(rule.second->get(),
-						[](tref n) { return second_order::is_constant_operator<node>(n); }); }))
-					return false;
+						rules_reached<node>({ get_rr_sig<node>(ref) }, steps, in_round),
+						has_image)) return false;
 				if (!std::ranges::all_of(second_order::call_arguments<node>(ref),
 					[&](tref arg) { return self(self, arg); })) return false;
 				values.emplace(c, tau::build_bf_uconst("", "@value", tau::get(c).get_ba_type()));
@@ -1332,18 +1351,17 @@ struct fixed_point_transformer {
 				if (tref x = tau::get(rule.second->get()).find_top(changing)) return x;
 			return nullptr;
 		};
-		tref image = changing_image(reached.rec_relations);
-		if (!image) return r.with_value(false);
+		tref image = changing_image(steps);
+		if (!image) return r.with_value(std::nullopt);
 		// A helper can apply its operator to the previous row, or
 		// always to the same constant. Inspect its actual use.
-		rewriter::rules steps = reached.rec_relations;
 		if (std::ranges::any_of(steps, [](const auto& rule) {
 			return !get_rr_sig<node>(rule.first->get()).offset_arity; })) {
 			TAU_TRY(auto expanded, with_definitions_in_bodies_expanded<node>(
 				rr<node>(steps, tau::geth(form)), *rules));
-			steps = rules_reached<node>({ sig }, expanded.rec_relations);
+			steps = rules_reached<node>({ sig }, expanded.rec_relations, in_round);
 			image = changing_image(steps);
-			if (!image) return r.with_value(false);
+			if (!image) return r.with_value(std::nullopt);
 		}
 		auto refuse = [&] {
 			const auto& name = tau::get(image)[0].get_string();
@@ -1406,42 +1424,68 @@ struct fixed_point_transformer {
 				|| second_order::detail::operator_syntax<node>::can_lack_value(value, true))
 				return refuse();
 		}
-		// y = F(x). At x = seed the pair must be ordered in one
-		// direction. Preserve that order on each step (ruling out a
-		// nonconstant cycle), and preserve each test from y to F(y).
-		auto below = [](tref a, tref b) {
-			return tau::build_bf_eq_0(tau::build_bf_and(a, tau::build_bf_neg(b))); };
-		const tref up = tau::build_wff_and(below(seed, x), below(x, y));
-		const tref down = tau::build_wff_and(below(x, seed), below(y, x));
-		const tref ordered = tau::build_wff_or(up, down);
-		tref proof = tau::build_wff_and(tau::build_wff_imply(tau::build_bf_eq(x, seed), ordered),
-			tau::build_wff_and(tau::build_wff_imply(up, below(y, fy)),
-				tau::build_wff_imply(down, below(fy, y))));
-		auto here = [&](tref n) { return tau::subtree_equals(n, asked); };
-		if (!question || !tau::get(question).find_top(here)
-			|| tau::get(question).find_top_until(here, is_atomic_fm<node>)) {
-			// A bare term or a nested search needs the actual value.
-			proof = tau::build_wff_imply(tau::build_bf_eq(x, seed), tau::build_bf_eq(y, fy));
-		} else for (tref atom : tau::get(question).select_top(is_atomic_fm<node>)) {
-			if (!tau::get(atom).find_top(here)) continue;
-			const tref a = rewriter::replace<node>(atom, asked, y);
-			const tref b = rewriter::replace<node>(atom, asked, fy);
-			if (tau::get(a).find_top(opaque)
-				|| second_order::detail::operator_syntax<node>::can_lack_value(a, true))
-				return refuse();
-			proof = tau::build_wff_and(proof, tau::build_wff_imply(
-				tau::build_wff_and(ordered, instance), tau::build_wff_equiv(a, b)));
-		}
-		proof = tau::build_wff_imply(tau::build_bf_eq(y, fx), proof);
 		// The operator law is a premise even for sat. Only the uses
 		// in the user's question go into the requested solution.
 		const scoped_value<second_order::hemi_graphs*> quiet{ second_order::asked_hemis, nullptr };
-		TAU_TRY(proof, second_order::name_operator_images<node>(proof));
-		TAU_TRY(proof, second_order::operator_domain<node>(proof, true));
-		TAU_TRY(bool holds, are_rounds_equal<node>(tau::reget(proof), tau::_T()));
-		if (!holds) return refuse();
-		observed |= question != nullptr;
-		return r.with_value(true);
+		auto prove = [&](tref condition) -> result<bool> {
+			result<bool> r;
+			tref proof = tau::build_wff_imply(tau::build_bf_eq(y, fx), condition);
+			TAU_TRY(proof, second_order::name_operator_images<node>(proof));
+			TAU_TRY(proof, second_order::operator_domain<node>(proof, true));
+			return are_rounds_equal<node>(tau::reget(proof), tau::_T());
+		};
+		// A use through another call, even inside a comparison, needs
+		// the value itself. In that case prove F(F(s)) = F(s) for the
+		// entire row. Nothing about the caller enters this proof.
+		auto here = [&](tref n) { return tau::subtree_equals(n, asked); };
+		trefs tests;
+		if (question && asked && !tau::get(question).find_top_until(here, is_atomic_fm<node>))
+			for (tref atom : tau::get(question).select_top(is_atomic_fm<node>)) {
+				if (!tau::get(atom).find_top(here)) continue;
+				const tref test = rewriter::replace<node>(atom, asked, y);
+				if (tau::get(test).find_top(opaque)
+					|| second_order::detail::operator_syntax<node>::can_lack_value(test, true)) {
+					tests.clear();
+					break;
+				}
+				tests.push_back(atom);
+			}
+		const tref initial = tau::build_bf_eq(x, seed);
+		if (!tests.empty()) {
+			// y = F(x). At x = seed the pair must be ordered in one
+			// direction. Preserve that order on each step (ruling out a
+			// nonconstant cycle), and preserve each test from y to F(y).
+			auto below = [](tref a, tref b) {
+				return tau::build_bf_eq_0(tau::build_bf_and(a, tau::build_bf_neg(b))); };
+			const tref up = tau::build_wff_and(below(seed, x), below(x, y));
+			const tref down = tau::build_wff_and(below(x, seed), below(y, x));
+			const tref ordered = tau::build_wff_or(up, down);
+			tref proof = tau::build_wff_and(tau::build_wff_imply(initial, ordered),
+				tau::build_wff_and(tau::build_wff_imply(up, below(y, fy)),
+					tau::build_wff_imply(down, below(fy, y))));
+			auto agree = [&](tref value) {
+				tref same = tau::_T();
+				for (tref atom : tests)
+					same = tau::build_wff_and(same, tau::build_wff_equiv(
+						rewriter::replace<node>(atom, asked, y),
+						rewriter::replace<node>(atom, asked, value)));
+				return tau::build_wff_imply(instance, same);
+			};
+			proof = tau::build_wff_and(proof, tau::build_wff_imply(ordered, agree(fy)));
+			TAU_TRY(bool holds, prove(proof));
+			if (holds) {
+				observed = true;
+				// If even the first step preserves the observations, the seed
+				// answers them without introducing an unnecessary free image.
+				const bool from_seed = prove(tau::build_wff_imply(initial, agree(seed)))
+					.value_or(false);
+				return r.with_value(size_t{ from_seed ? 0u : 1u });
+			}
+		}
+		// A fixed successor need not be comparable to the seed.
+		TAU_TRY(bool settles, prove(tau::build_wff_imply(initial, tau::build_bf_eq(y, fy))));
+		if (!settles) return refuse();
+		return r.with_value(size_t{ 1 });
 	}
 
 	// @p original is the call to write out if a round is selected.
@@ -4249,13 +4293,23 @@ result<tref> expand_calls(const rr<node>& nso_rr, bool finite,
 		trefs parts{ nso_rr.main->get() };
 		for (size_t i : reached) parts.push_back(nso_rr.rec_relations[i].second->get());
 		second_order::detail::constant_operator_pass<node> p;
-		p.read_kinds(tau::get(tau::cli, parts), true);
+		const tref together = tau::get(tau::cli, parts);
+		p.read_kinds(together, true);
 		if (p.error) return r.with_error(code::type_error, *p.error);
-		if (p.has_adjacent) {
+		const bool words = std::ranges::any_of(p.constants, [](const auto& entry) {
+			return entry.second.atoms != 0; }) && rules_of<node>(
+				nso_rr.rec_relations)->holds_fpcall(together);
+		if (p.has_adjacent || words) {
 			resolved.emplace(nso_rr);
-			auto replace = [&](tref x) { return p.resolve_adjacent(x); };
+			p.defer_facts = true;
+			auto adjacent = [&](tref x) { return p.resolve_adjacent(x); };
+			auto column = [&](tref x) { return p.word_image(x); };
 			auto resolve = [&](htref& h) {
-				h = tau::geth(post_order<node>(h->get()).apply_unique(replace));
+				tref body = h->get();
+				if (p.has_adjacent) body = post_order<node>(body).apply_unique(adjacent);
+				// Resolution can wrap the application in a complement.
+				if (words) body = post_order<node>(body).apply_unique(column);
+				h = tau::geth(body);
 			};
 			resolve(resolved->main);
 			for (size_t i : reached) resolve(resolved->rec_relations[i].second);

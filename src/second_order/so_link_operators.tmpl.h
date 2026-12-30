@@ -1005,7 +1005,9 @@ struct constant_operator_pass : operator_syntax<node> {
 		std::string of)
 	{
 		of = image_key(of);
-		if (defer_facts || k.deferred) {
+		// An independent word column can be named before the rules are
+		// expanded. Its key must be the same if a round names it again.
+		if (defer_facts || k.deferred || (k.independent_columns() && !k.input.functions)) {
 			if (!k.atoms && !linker<node>::same_base(k.domain, k.range))
 				of = "@" + base::type_text(k.domain) + ":" + of;
 			of = std::string(k.op) + ":" + of;
@@ -1046,8 +1048,14 @@ struct constant_operator_pass : operator_syntax<node> {
 					return tau::get(s)[0].get_num();
 		return 0;
 	}
+	// A step can bind its result in a formula. A term uses the bits
+	// directly, folding only once the search has supplied the arguments.
+	enum class column_form { step, written, round };
 	/// An operator held fixed, with a constant or a bound name per image.
-	static tref at_atoms(constant& k, tref arg, const auto& add, bool as_term = false) {
+	static tref at_atoms(constant& k, tref arg, const auto& add,
+		column_form form = column_form::step)
+	{
+		const bool as_term = form != column_form::step;
 		const bool ring = k.op == apply_xhemi;
 		const size_t word = as_term ? base::type_id(k.domain) : 0;
 		tref low_bit = nullptr;
@@ -1082,7 +1090,7 @@ struct constant_operator_pass : operator_syntax<node> {
 				if (as_term) {
 					// The i-th input bit, as the number 0 or 1, selects
 					// this column. The product cannot overflow.
-					use_hooks_guard<node> on(true);
+					use_hooks_guard<node> hooks(form == column_form::round);
 					if (k.atoms == 1) {
 						join(tau::build_bf_and(row, y));
 						continue;
@@ -1102,6 +1110,31 @@ struct constant_operator_pass : operator_syntax<node> {
 		}
 		return sum;
 	}
+
+	tref columns(const std::string& name, constant& k, tref arg, column_form form) {
+		return at_atoms(k, arg, [&](tref p, const std::string& bits) {
+			named_value(name, k, p, bits); }, form);
+	}
+
+	// Once the rules and their caller have been typed together, a map
+	// from words to words of the same width is already a term in the
+	// columns. Use the same terms in the caller and in each rule, before
+	// any loop guard is built. Keep the reads of the original argument.
+	tref word_image(tref n) {
+		const auto& t = tau::get(n);
+		if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)) return n;
+		const tref ref = t[0].first();
+		if (!is_constant_operator<node>(ref)) return n;
+		const auto& sym = tau::get(ref)[0].get_string();
+		const auto at = sym.find('<');
+		auto it = constants.find(sym.substr(at + 1, sym.size() - at - 2));
+		if (it == constants.end()) return n;
+		auto& [name, k] = *it;
+		if (!k.atoms || k.input.functions || !k.range
+			|| !linker<node>::same_base(k.domain, k.range)) return n;
+		return columns(name, k, call_arguments<node>(ref).front(), column_form::written);
+	}
+
 	/// The term @p t, the operator @p k applied to @p arg.
 	tref value(tref t, const std::string& name, constant& k, tref arg) {
 		if (k.step) return bf(tau::get(tau::op_call, k.step, arg));
@@ -1131,8 +1164,8 @@ struct constant_operator_pass : operator_syntax<node> {
 				"in a separate comparison");
 			return t;
 		}
-		if (k.atoms) return at_atoms(k, arg, [&](tref p, const std::string& bits) {
-			named_value(name, k, p, bits); }, term_round);
+		if (k.atoms) return columns(name, k, arg,
+			term_round ? column_form::round : column_form::step);
 		if (tref v = tau::get(arg).find_top([this](tref x) {
 			const auto& y = tau::get(x);
 			const auto* f = base::local_call(x);
@@ -1155,9 +1188,17 @@ struct constant_operator_pass : operator_syntax<node> {
 					"place of the variable");
 			return t;
 		}
-		if (tau::get(arg).find_top([&](tref x) {
+		// After expansion, a call still in the argument has no value.
+		// Encoding its text in the image name would hide it from the
+		// caller, and create a fresh constant for every uncovered index.
+		if (tref call = tau::get(arg).find_top([&](tref x) {
 			const auto* f = ref_symbol<node>(x);
-			return f && !f->starts_with('@') && defs.of(x).external; })) {
+			return f && !f->starts_with('@') && (defer_facts || defs.of(x).external); })) {
+			if (defer_facts) {
+				fail("no definition applies to " + text(call)
+					+ " in the argument of the operator " + shown(name));
+				return t;
+			}
 			fail("the operator " + shown(name) + " is applied in " + text(t)
 				+ " to a call whose definition reads a stream, or a variable "
 				"that is not one of its parameters. The operator is one for the "

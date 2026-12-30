@@ -129,8 +129,11 @@ the call, as in `@hemi<:h>(x,0:sbf)`. The zero carries the algebra through
 inference. For a run or quotation with different domain and range the
 call carries both zeros, as in `@hemi<:h>(x,0:sbf,0:bv[1])`. Inference
 uses the domain for the first two arguments and the range for the last
-argument and the result. After substitution, `name_operator_images` gives each image an
-element name containing the kind and the complete escaped argument. A
+argument and the result. After substitution, `name_operator_images`
+gives each image on an infinite domain an element name containing the
+kind and the complete escaped argument. A call left without a rule in
+that argument cannot be turned into part of a name. Otherwise each
+uncovered index would supply another apparent value of the map. A
 round, a quotation and a definition can all supply pairs to one graph.
 The tree cache holds the arguments while available. The name also carries
 the text needed to recover an argument after collection or a read back.
@@ -143,6 +146,8 @@ range on its zero or one. Inference can then read `z = 0` before `z = y`
 without defaulting `z` to `tau`. The usual printer for constants writes
 the image with its element type, as in `<:c(@hemi:#b01)>:bv[2]`. The
 bits in the name identify the argument. The type belongs to the result.
+Independent word columns keep that same kind in their names even when
+the caller names them before expanding a definition.
 
 When a finite word domain and an element range differ, the linker can
 form these pairs before substitution. Each block carries the word type
@@ -153,6 +158,9 @@ partition of one, including when just a subset of its images remains
 after simplification.
 
 A word-valued term round has no formula in which to bind a step value.
+For a map from words to words of the same width, `expand_calls` reads
+the declarations of the caller and the reached rules together and
+expands their applications in the same columns before the search.
 For each bit position i, shift the input right by i and mask with the
 number one. Multiplying the resulting zero or one by column i selects
 that column without overflow. Join the contributions by union for a
