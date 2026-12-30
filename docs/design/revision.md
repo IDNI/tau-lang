@@ -766,6 +766,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   and for a quotation that arrives later, fold the available history.
   A discarded sample that still matters rules out installation, while
   a comparison must hold for every possible value of that sample.
+  The complement of a set that says nothing after some step is a condition on
+  the steps up to it (`facts_of_single_steps`): the inputs that leave the set are
+  chosen for these steps alone, and no rule for every later step comes from it.
 
 ## Other choices
 
