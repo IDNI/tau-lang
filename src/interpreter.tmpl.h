@@ -10300,6 +10300,9 @@ htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) con
 			named.insert(written);
 		}
 	}
+	std::set<std::string> ruled_before;
+	for (tref o : select_output_vars<node>(running))
+		ruled_before.insert(get_var_name<node>(o));
 	// A partially replaced rule survives on the complement of the
 	// conflict condition. Put that guard round the original words,
 	// together with the new rule. The normalizer may have combined or
@@ -10309,20 +10312,39 @@ htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) con
 			return !tau::get(where).equals_T() && !tau::get(where).equals_F()
 				&& !reads_hidden<node>(where); };
 		if (g.rules.empty() || (g.where && !splits(g.where))) return;
+		const auto brought = cut_clauses<node>(on_run_clock<node>(update, time_point),
+			clause_view::visible);
+		auto outputs_of = [](tref c) {
+			std::set<std::string> outs;
+			if (tau::get(c).child_is(tau::wff_always))
+				for (tref o : pwr_step_outputs<node>(tau::trim2(c)))
+					outs.insert(get_var_name<node>(o));
+			return outs;
+		};
+		// An output that no running rule binds has none to give way. It
+		// belongs to the rules that the update ties it to.
+		std::set<std::string> group = g.rules;
+		auto in_group = [&](const std::string& o) { return group.contains(o); };
+		for (size_t size = 0; size != group.size();) {
+			size = group.size();
+			for (tref c : brought) {
+				const auto outs = outputs_of(c);
+				if (std::ranges::any_of(outs, in_group)
+					&& std::ranges::all_of(outs, [&](const std::string& o) {
+						return in_group(o) || !ruled_before.contains(o); }))
+							group.insert(outs.begin(), outs.end());
+			}
+		}
 		auto relevant = [&](tref c) {
-			if (!tau::get(c).child_is(tau::wff_always)) return false;
-			const auto outs = pwr_step_outputs<node>(tau::trim2(c));
-			return !outs.empty() && std::ranges::all_of(outs, [&](tref o) {
-				return g.rules.contains(get_var_name<node>(o)); });
+			const auto outs = outputs_of(c);
+			return !outs.empty() && std::ranges::all_of(outs, in_group);
 		};
 		trefs old, added, now, clauses;
 		for (tref c : cut_clauses<node>(running, clause_view::visible))
 			if (relevant(c)) old.push_back(tau::trim2(c));
 		if (old.empty()) return;
 		const tref original = build_wff_and<node>(old);
-		for (tref c : cut_clauses<node>(on_run_clock<node>(update, time_point),
-			clause_view::visible))
-			if (relevant(c)) added.push_back(tau::trim2(c));
+		for (tref c : brought) if (relevant(c)) added.push_back(tau::trim2(c));
 		for (tref c : kept) if (relevant(c)) {
 			clauses.push_back(c);
 			now.push_back(tau::trim2(c));
@@ -10338,8 +10360,19 @@ htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) con
 		tref where = found.value().where;
 		if (!where) {
 			// Beside arithmetic the condition of the whole part is not
-			// asked. These few rules can still give it.
-			const auto ruled = revise_rule_by_rule<node>(original, by,
+			// asked. These few rules can still give it, from what the
+			// update leaves to them for some value of its new outputs.
+			trefs own = pwr_step_outputs<node>(by);
+			std::erase_if(own, [&](tref o) {
+				return g.rules.contains(get_var_name<node>(o)); });
+			tref left = by;
+			if (!own.empty()) {
+				const auto some = normalize_non_temp<node>(
+					tau::build_wff_ex_many(own, by));
+				if (!some.has_value()) return;
+				left = some.value();
+			}
+			const auto ruled = revise_rule_by_rule<node>(original, left,
 				(int_t)time_point, original);
 			if (!ruled.has_value() || !ruled.value().body) return;
 			where = tau::_F();

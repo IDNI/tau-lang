@@ -824,6 +824,20 @@ this_keeps_a_constant_used_only_in_the_new_guard
 	> F
 	> F
 
+# The same where the update ties o1 to o3, which had no rule. At c = 1 in the quotation the update
+# wins on i1 = 1, where o1 = 3 is above o3 = 0. On i1 = 0 the old zero of o1 stays.
+this_keeps_a_constant_where_the_update_ties_a_new_output
+	needs ltlsynt
+	input i1 0 0 1
+	right o1 0 x 0
+	right o5 x 1 1
+	> i0:tau := in console
+	> i1:bv[1] := in file("i1")
+	> run 3 steps o2[0]:bv[1] = 0 && G (o2[t]:bv[1] = <:c>:bv[1] && o1[t]:bv[2] = 0 && u[t] = i0[t]) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { <:c>:bv[1] = 1 && G (i1[t]:bv[1] = 0 || o1[t]:bv[2] = {3}:bv[2]) }:tau != 0))
+	> { G (i1[t]:bv[1] = <:c>:bv[1] -> o1[t]:bv[2] > o3[t]:bv[2]) }:tau
+	> F
+	> F
+
 # README, Past operators and The time of an update. Step 1 is the
 # only witness. The quoted O has been in the rules from the start.
 # Once true it stays true even after the two-step window drops step 1.
