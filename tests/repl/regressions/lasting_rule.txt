@@ -1088,10 +1088,25 @@ update_with_what_holds_from_a_step_on_inside_once_and_since
 	> (O ((i2[t]:bv[1] = 1) && (always (i2[t]:bv[1] = 1)))) && ((O ((i2[t]:bv[1] = 1) || (sometimes (i2[t]:bv[1] = 0)))) && ((i2[t]:bv[1] = 1) S ((o2[t]:bv[1] = 0) -> (always (o2[t]:bv[1] = 1)))))
 	> F
 
-update_with_two_goals_inside_once_that_wait_for_the_input
-	right o1 0 1
+# One step was played. Where i2 was 0 there, the second once waits for i2 = 1 at the next step. Where it was
+# 1 there, the first one waits for a later i2 = 0. The input can refuse either.
+update_with_two_goals_inside_once_after_one_step_is_empty
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> (O ((o2[t]:bv[1] = 0) && (sometimes ((o2[t]:bv[1] = 0) && (i2[t]:bv[1] = 0))))) && (O ((i2[t]:bv[1] = 1) && (sometimes (o2[t]:bv[1] = 1))))
+	> F
+
+# The steps played were i2 = 0 and then i2 = 1, both with o2 = 0. The first once has its step, and
+# the second one waits for an o2 = 1 that the program plays.
+update_with_two_goals_inside_once_that_wait_for_the_output
+	right o1 1 0 1
+	right o7 0 1 0
+	input i2 0 1 0
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 3 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i2[t]:bv[1] && o2[t]:bv[1] = 0)
+	> F
 	> (O ((o2[t]:bv[1] = 0) && (sometimes ((o2[t]:bv[1] = 0) && (i2[t]:bv[1] = 0))))) && (O ((i2[t]:bv[1] = 1) && (sometimes (o2[t]:bv[1] = 1))))
 	> F
 
