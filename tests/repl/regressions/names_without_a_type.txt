@@ -186,6 +186,13 @@ qelim_over_the_argument_of_a_bare_name_over_bit_vectors
 	right text %1: f:bf<bv\[4\]>\[1->1\]\((0\) ?f\(1|1\) ?f\(0)\) = 0\n
 	> qelim ex y:bv[4] f(y) = 0
 
+# y = f(1)' is the largest value that fits, whatever the width.
+qelim_over_the_argument_of_a_bare_name_beside_an_inequation
+	right ends
+	right no ex |[{]
+	right text f\([01]\)
+	> qelim ex y:bv[64] (f(y) = 0 && y != 0)
+
 # x + {3} is 0 at {13}, and its values at 0 and 1, {3} and {2}, share a bit: the entry
 # said something of a Boolean function, and this is none.
 bare_name_over_bit_vectors_defined_afterwards_by_a_sum
