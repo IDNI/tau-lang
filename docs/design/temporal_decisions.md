@@ -20,8 +20,8 @@ So a decision is a game between the inputs and the outputs, and a program is a
 winning strategy of the outputs.
 
 The game has two sides that no single tool covers. The *temporal* side (until,
-again and again, at step 7) is finite and well known. The *data* side is
-infinite: a stream holds an `sbf`, a rational or a specification. Every route
+again and again, at step 7) is finite and well known. The *data* side can be
+infinite. A stream can hold an `sbf`, a rational or a specification. Every route
 below splits them in the same place. A **letter** is a formula about the values of
 one step and the few steps before it, such as `o1[t] < o1[t-1]`. The temporal side
 sees letters as yes or no. The data side answers whether values exist that make
@@ -44,22 +44,13 @@ lost a part that the route does not read, as `(A && B) || B` is B.
 values of type `tau`; `api::realizable` goes from route 1 to the pipeline of route 3
 (`decide_realizability`), which takes route 2 for plain `always` formulas.
 
-A verdict alone whose game has not ended after a first amount of work is also
-asked of route 3, and the first answer counts. Over infinite traces route 3
-runs in a child process while route 1 plays its game again
-(`by_game_or_pipeline`); route 1 plays alone for an update, for a bounded
-question, where no process can be started, under `bv-solve-timeout`, for an
-algebra that asks an oracle, and when play starts at a later step or from a
-given start. Over finite traces route 3 runs in the process, with `ltlsynt`
-beside route 1 (`play_game`). The [direct route](fixpoint_route.md#why-it-is-done-this-way)
-says why, and what short finite traces are for.
-
-A program, for a run or a table, has to be the same each time it is made. So its
-two ways do not race, they have an order (`ltl_to_safety_formula_full`): route 1
-with the first round of games of its reduction, then route 3 as with
-`ltl-fixpoint-route off`, then route 1 again without a bound. The bounds of that
-round read no clock. What keeps a verdict with
-route 1 alone keeps a program there too, but for a process that cannot be started.
+For a verdict, routes 1 and 3 can work on the same question. The first
+definite answer counts. On finite traces `play_game` can keep playing
+while `ltlsynt` runs. On infinite traces `by_game_or_pipeline` can start
+route 3 in a child process. For a program `ltl_to_safety_formula_full`
+tries the routes in order, first a round of route 1, then a bounded
+attempt at route 3, then route 1 without the first bound. See
+[the conditions for each choice](fixpoint_route.md#why-it-is-done-this-way).
 
 `is_tau_impl` and `are_tau_equivalent` ask for a verdict when normalizing
 both operands and the negated check. The normalization in
@@ -505,12 +496,9 @@ the user than in the tests.
     the same inputs. A common output or rigid name joins the parts.
     Finite traces keep a single choice of the end for the whole formula.
 
-- **A value compared with zero.** For a fixed past, a member of
-  `{ S }:tau` is exactly a program for S. Thus the set is zero for
-  every past precisely when no choice of past and program works.
-  `!= 0` asks for one such choice. A specification on its own starts
-  at step 0. A constant can also read a shared past, including inputs
-  before step 0, as in [Lookback initialization](../../README.md#lookback-initialization).
+- **A value compared with zero.** `A = 0` requires emptiness for every
+  past. `A != 0` needs a program for one past. See [the tau algebra](tau_algebra.md)
+  for shared choices and [revision](revision.md) for a value passed to `u`.
   - `tau_ba::decide` applies definitions and settles divisions first.
     When a value quantifier stays over time, `constant_at_step_zero`
     starts the written statements before temporal normalization.

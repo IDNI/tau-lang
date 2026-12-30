@@ -12,14 +12,12 @@ sat ex f all x f(x):sbf = x'        T    (f is the complement)
 n   ex f:bf<sbf>[1->1] (f(a) = 0 && f(b) = 1)      a:sbf^b' = 0, that is b = a'
 ```
 
-A quantifier over functions is always eliminated: what is left is a formula
-about elements, and the rest of Tau goes on with it. Nothing is approximated.
-
-A *Boolean function* of k arguments over an algebra B is fixed by its 2^k values
-at the arguments 0 and 1, its **coefficients**:
-`f(x) = f(1) & x | f(0) & x'`. That one equation carries the whole method. It
-says that `ex f` is `ex` over 2^k elements, so it can always be eliminated, and
-the work is to do better than writing out 2^k elements.
+The elimination of a function quantifier gives a formula about
+elements. A Boolean function of k arguments over B has 2^k
+**coefficients**, its values at the tuples of zeros and ones. For one
+argument `f(x) = f(1) & x | f(0) & x'`. A quantifier over functions
+can range over the coefficients together. Many calls need only a
+few of them.
 
 ## How it is put together
 
@@ -112,46 +110,10 @@ original block stays for type inference, and its temporal binder for a later
 decision of the whole command. A binder made
 by splitting a case cannot be replaced in the user's command.
 
-**Respect the position of the map choice.** A universal map and always
-can exchange, as can an existential map and sometimes. In contrast,
-`ex h G P(h)` requires one h on the trace. Try to express that requirement
-exactly before considering bounds.
-
-* A fixed total argument can have one image throughout the trace. A
-  finite domain can use one image per atom. Homomorphism images partition
-  the unit. A constant map returning a table has a joint graph for its
-  result rows. When a scalar argument can lack a value, test its domain
-  at the comparison and constrain the graph only where the argument exists.
-* A same-step equality guard can reduce a moving argument to fixed
-  arguments. Never carry the guard through another time operator. For a
-  one-direction hemi, try an extreme map. With images given at some
-  points, first require that they can hold together. Then the greatest
-  hemimorphism that agrees with them is used, and only in the direction
-  where a greater map helps that binder.
-* For an unresolved moving scalar map, `trace_decision` can still decide a
-  whole command. At an existential binder, substituting legal fixed maps
-  gives a sufficient condition. Allowing fresh maps in time-free parts
-  gives a necessary one. Calls within a part still share the map. Reverse
-  these roles for a universal binder and exchange bounds under negation.
-  A winning strategy found with free maps at each step gives one with a
-  single fixed map; the other direction is not claimed.
-* The fixed maps of one operator are joined at its binder. For nested
-  operators over time that would copy the body once for each combination of
-  their maps. All but the last of a nest are therefore given one map after
-  the other, which finds a winning strong bound, and a losing weak one, in
-  formulas that join only the maps of operators that are not nested. A map is left when a choice at each
-  place for the remaining operators already excludes the answer looked for.
-  The formula that joins every operator is asked last. A program may need it
-  to use other maps of those operators on other traces. The nest is read
-  from the text, so an operator that is eliminated exactly counts too, and
-  costs questions.
-* Link and check each whole command in its own scope, including the time
-  checks. A winning lower bound or a losing upper bound is the answer;
-  complementation is left to the command. Where the bounds differ, the
-  command is refused, and the message says to write the operator as a
-  constant `<:h>` where one operator, chosen before the first input, is meant
-  for all traces. Neither
-  bound alone can replace a formula in normalization or elimination.
+**One map through time.** A bound operator in `ex h G P(h)` must
+serve the whole trace. Choosing a map separately at each step gives
+only a necessary condition. See [operators](operators.md) for the
+exact cases and the bounds used for a verdict.
 
 **Use the operator block that remains.** When removing element definitions,
 `endpoints` tests an upper bound at one and a lower bound at zero, including
@@ -308,6 +270,14 @@ one of them and check that all the resulting moves are powers of a
 single generator. Two independent flips are
 read by the rows for sums of moved calls.
 
+The test visits the corners fixed by the powers of the permutation
+whose exponents are its order divided by successive powers of two.
+Only an invertible sum P supplies a unique definition for use in
+other equations. With a singular sum the other constraints stay
+together. For an open projection, ordinary closure gets the first
+choice of result. A printed witness can come from the interval,
+diagrams or the coefficient table.
+
 **Sums of calls moved by offsets** (`odd_sum`, `even_sums`). Each call of the sum has the bound
 variables in the same places, each with an offset. An odd number of calls defines the function,
 whatever the offsets are: the function is the same sum of the moved right side. The row "odd
@@ -337,21 +307,7 @@ places may grow or fall. If one permutation generates all of them, a point leads
 exactly when one of its powers does so place by place, where a place may grow or fall if one on
 its cycle may in some clause. The function exists exactly when no value at a point is above one
 that the point leads to. Each comparison stays an equation of its own, since joined they can
-have a large diagram. The least function is the join of the values at the points that lead to z.
-
-The equation is decided at the corners fixed by each power of the
-permutation whose exponent is its order divided by a power of 2, from the
-order down. Where the sum P has an inverse, the equation always has a
-solution, and only one. Only then can this equation supply a definition in accompanying
-unquantified equations. With a singular sum the other constraints
-stay together for the ordinary rules.
-
-Try this row with closure enabled, after bounds and definitions, before
-opening an argument or enumerating the corners of a sum. For an open
-projection give ordinary closure the first choice of result. A printed
-witness still comes from the interval, diagrams or the coefficient
-table. In particular a difference across a swap can have solutions
-even when no sum of shifts of the right side is a solution.
+have a large diagram. At z the least function is the join of the values at points that lead to z.
 
 **Equations between values of functions** (`so_closure`). In
 `ex f (f(s) = 1 && f(e) = 0 && all x f(x) <= f(step(x)))` every value meets another one
@@ -444,17 +400,14 @@ connectives for the head of each such prefix.
 A table that a formula reads by address, `all a, b (o[t](a, b) = ...)`, is such a prefix. Written
 out, its term selects a different variable at each corner. With k places there are
 r = 2^k such variables. On bits, after reading them and before reading the
-address, the diagram of the lookup has 2^r possible residual functions. An
-address where two words differ distinguishes the two residuals.
+address, the diagram of the lookup has 2^r possible residual functions.
 `in_independent_parts` can read the entire condition at each corner first.
 The variables selected can be bound outside this block, as when a question
 over fixed steps binds the inputs and outputs in turn. Those choices stay
 in the same order around the result.
 
-For a Boolean polynomial, the part of its value on each minterm of the
-arguments is the part of its corner value there. The minterms cover 1. Thus
-an equation holds everywhere iff it holds at every corner, and a disequation
-holds somewhere iff it holds at some corner. For other formulas the address
+For a Boolean polynomial, a universal equation and an existential
+inequation can be checked at the corners. For other formulas the address
 type must have just two elements or the formula must exclude all other
 arguments. For example, the identity on `sbf` takes only 0 and 1 at the
 corners, yet it can return a proper part of 1.
@@ -507,6 +460,10 @@ Functions require Boolean algebras. A stream of functions is played as one strea
 for each value at zeros and ones (`o1.b0`, `o1.b1`). A declaration registers
 those rows in the stream layout. Both the declaration and each application
 read the same list of argument bits, first argument changing fastest.
+In `o1.b01` the first argument is 0 and the second is 1. A fixed
+application needs only the reachable rows. An equality of whole
+tables includes all rows, even against 0 or 1. It must be expanded
+before a split into independent parts can separate those rows.
 
 **A relation at one step.** The linker keeps the arguments for typing. The
 temporal reduction can still treat a whole quantified comparison as one
@@ -527,8 +484,9 @@ in the diagram is independent of which player moves first.
 **A value kept over time.** On an infinite trace starting at zero, if
 `ex f G ([t >= k] -> o[t] = f)` holds, then every coefficient of f is
 the corresponding read of o at k. In `temporal_binders::prepare` the
-existing search for a forced value at a clock change sees the individual
-equations too. It substitutes into the entire scope, so a change at k+1
+search for a forced value at a clock change combines the Boolean
+equations of the step. Two inclusions can fix the same value as
+one equation. This applies to individual rows of a table too. It substitutes into the entire scope, so a change at k+1
 can still falsify the requirement. An input guard left at k supplies no
 such equation. A different trace can supply a different witness, whereas
 a function constant still has one value across traces.
@@ -558,8 +516,7 @@ Only types pass between blocks. Separate nonemptiness questions may
 choose different tables.
 
 A rule written before the type is known holds `<:c>(x)` as `@adjacent`, with the prime
-recorded separately. Once the type is known it becomes an application or
-an ordinary product. A written `&` always means a product. A comma in the
+recorded separately. The type determines how to apply the constant. A written `&` always means a product. A comma in the
 argument list permits a direct call of a function of several arguments,
 which uses the same table in the same argument order as a parameter.
 
@@ -602,7 +559,9 @@ gives values to the free names. `n` and `qelim` leave them free. In
 read as one unknown element, a letter. Assuming a Boolean function immediately can equate two
 rounds of a recurrence that a later definition distinguishes.
 `with_types_from_calls` retries for one name at a time if a quantifier
-remains over an argument and its scope contains no temporal operator.
+remains over an argument, including in a temporal scope. If the
+quantified argument still crosses time, `normalize` reports the
+problem and `qelim` can leave a partial result with a warning.
 It checks all calls of that name together. When an answer in history
 uses a free function that now has a definition, `functions_as_defined`
 checks that definition against the Boolean function type.
@@ -627,23 +586,18 @@ normalization, after an element can already have the default type
 bitvector values are compared as unsigned numbers, as single values are.
 
 **`f:sbf` without a number is an element that can be applied.** Its letters `x1`,
-`x2`, ... are the arguments and other letters stay, which is what applying a
-written value `{x1 y}:sbf` does. So `f(0)` never holds the letter `x1`, and
+`x2`, ... are the arguments and other letters stay, as when applying an element whose
+value is `{x1 y}:sbf`. So `f(0)` never holds the letter `x1`, and
 `ex f:sbf f(0) = a` says of `a` that it does not hold it, which is `a(0) = a(1)`.
 The first application in the answer carries the type, `a:sbf(0) = a(1)`. A stream has
-its step before its type, so every application of it carries the type. One rule of the
-grammar (`applied_name`) reads a name, a stream or a member of a tuple with its type
-before any number of arguments, and the name of a type ends where its letters end: a
-product without a separator could end it at any letter, and read `a:s & bf(0)`. Behind
-a type that ends with its name a product needs its `&` or a space, except before the
-brace of a constant; behind a size, as in `f(x):bv[8](y)`, it needs none.
-With one argument the tree keeps the product, marked, since `x:bv[8](y)` is one; with
-the type of the value behind it, `a:sbf(0):sbf`, it is an application at once. What
-touches `(0)` is one too, by a rule of its own (`bf_at_zero`): as a product it would be 0
-whatever the term is, so nobody means that, and a term that is no function is refused. The
-linker asks one place (`takes_arguments`) whether the name takes arguments, for `a(0)`,
-`a:sbf(0)`, `(a:sbf)(0)` and `a:sbf(0, 1)` alike. A parameter is an element, so
-applying it determines its algebra when the head leaves it out. The first argument of
+its step before its type, so every application of it carries the type. The grammar
+reads `x:bv[8](y)` as an application. It gives the word x. With
+`x:bv[8] (y)` or `(x:bv[8])(y)` it reads a product. In `(a:sbf)(y)`
+the element takes the argument. A term touching `(0)` is always
+applied (`bf_at_zero`). The linker refuses a term that cannot be
+applied and suggests `& 0` for the product. `takes_arguments` checks
+the name for `a(0)`, `a:sbf(0)`, `(a:sbf)(0)` and `a:sbf(0, 1)` alike.
+For an element parameter, applying it can determine its algebra when the head leaves it out. The first argument of
 `@letters` is the parameter itself, or the stream. Expansion substitutes the caller's
 term there, and `resolve_values` reads that term at the given arguments. A name with
 a definition still names a call.
@@ -666,10 +620,8 @@ with the argument letters set to zero.
 In an atom where every application uses the same table in every part,
 only letters in the constants can distinguish two parts. This includes
 tables with bit coefficients and bound projections of the full split
-width. Induction on the term gives identical arguments and hence
-identical results for two assignments agreeing on those letters. Keep
-one assignment per restriction, filling unused positions with zero.
-This removes repeated conjuncts of a zero test and repeated disjuncts
+width. Keep one assignment per restriction to those letters,
+filling unused positions with zero. This removes repeated conjuncts of a zero test and repeated disjuncts
 of a nonzero test. The cache includes the positions, since two atoms
 can share a subterm and use different letters. An ordinary element, a
 shorter projection with separate coefficients, an outside parameter

@@ -194,6 +194,10 @@
 [Finite traces (LTLf)]
 
 > set ltl-semantics finite
+> realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau != 0
+= T
+
+> set ltl-semantics finite
 > sat always o1[t-1] = 1
 = F
 
@@ -251,6 +255,31 @@
 > set ltl-semantics finite
 + run 2 steps G(o1[t]:bv[1] = 1)
 ~ so it needs ltl-semantics infinite
+
+> set ltl-semantics finite
+> r[0](x:sbf) := x = x
+> r[n](x:sbf) := r[n-1](x)
+> sat always r(o1[t+1]:sbf)
+= F
+
+> set ltl-semantics finite
+> r[0](x:sbf) := x = x
+> r[n](x:sbf) := r[n-1](x)
+> sat always r(o1[t+1*]:sbf)
+= T
+
+> set ltl-semantics finite
++ w[0](x:sbf) := T
++ w[n](x:sbf) := w[n-1](x)
++ sat always w(o1[t+1]:sbf)
+= T
+
+> set ltl-semantics finite
++ h[0](u:sbf, u:sbf) := T
++ h[0](u:sbf, v:sbf) := F
++ h[n](u:sbf, v:sbf) := h[n-1](u, v)
++ sat always h(o1[t+1]:sbf, o2[t]:sbf)
+~ put the case split in the body
 
 [Direct fixpoint route]
 
@@ -790,6 +819,15 @@
 
 [What the functions are]
 
++ valid all f:bf<sbf>[2->1] all x,z:sbf (f(x, z) ^ f(x', z)) = (f(0, z) ^ f(1, z))
+= T
+
++ valid all f:bf<sbf>[2->1] all x,z:sbf (f(x, z) & f(x', z)) = (f(0, z) & f(1, z))
+= T
+
++ valid all f:bf<sbf>[2->1] all x,z:sbf (f(x, z) | f(x', z)) = (f(0, z) | f(1, z))
+= T
+
 > sat ex f:bf<bv[8]>[1->1] (f(0) = 0 && f({5}:bv[8]) = {4}:bv[8])
 = T
 
@@ -818,6 +856,18 @@
 = T
 
 [Applying a function]
+
++ valid all x:bv[8] all y:bv[8] x:bv[8](y) = x
+= T
+
++ valid all x:bv[8] all y:bv[8] (x:bv[8])(y) = x & y
+= T
+
++ valid all x:bv[8] all y:bv[8] (x | y)(0) = 0
+~ & 0 for the product
+
++ valid all f:bf<sbf>[1->1] all g:bf<sbf>[1->1] (f | g)(0) = f(0) | g(0)
+= T
 
 > valid all f:sbf[2] (f = {x1 x2'}:sbf -> (all x, y f(x,y) = x & y'))
 = T
@@ -883,6 +933,9 @@
 ~ no operation takes tuples
 
 [ex and all beside fex and fall]
+
+> valid all x,y:sbf (fex f:bf<sbf>[1->1] (f(x) & f(y)')) = (x ^ y)
+= T
 
 > valid all f:bf<sbf>[1->1] (f(0) & f(1) = fall x f(x))
 = T
@@ -1042,6 +1095,17 @@
 
 [Streams of functions]
 
+> iMap : bf<bv[1]>[4->1] := in console
+> sat o1[1]:bf<bv[1]>[4->1] = iMap[1]
+= T
+
+> iMap : bf<bv[1]>[4->1] := in console
+> sat o1[1]:bf<bv[1]>[4->1] = iMap[2]
+= F
+
++ sat o1[0]:bf<bv[1]>[4->1] = 0 && o1[0]:bf<bv[1]>[4->1](1,0,0,1) != 0
+= F
+
 > o1:bf<sbf>[1->1] := out console
 > sat (o1[0](0) = 0) && (o1[1](0) = 1)
 = T
@@ -1049,10 +1113,15 @@
 > run 4 steps (all k:bv[1] o1[0]:bf<bv[1]>[1->1](k) = 0) && (always ([t > 0] -> (all k:bv[1] (o1[t]:bf<bv[1]>[1->1](k) = 1 <-> (o1[t-1]:bf<bv[1]>[1->1](k) = 1 || k = i1[t]:bv[1])))))
 < 0
 < 1
+< 0
+~ o1.b0[0] := 0
+~ o1.b1[0] := 0
 ~ o1.b0[1] := 1
 ~ o1.b1[1] := 0
 ~ o1.b0[2] := 1
 ~ o1.b1[2] := 1
+~ o1.b0[3] := 1
+~ o1.b1[3] := 1
 
 + run 1 step o1[0]:bf<bv[1]>[2->1](0,1) = 1 && o1[0]:bf<bv[1]>[2->1](1,0) = 0
 ~ o1.b01[0] := 1
@@ -1104,6 +1173,14 @@
 > J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0
 > valid G J(i1[t]:sbf)
 = F
+
++ i1:sbf := in console
++ run 1 steps G (<:r>:hemi<sbf,sbf>(i1[t]:sbf) = 0 && o3[t]:tau = this[t])
+< q
+~ this cannot quote
+~ operator <:r>
+! o3[0] :=
+* needs ltlsynt
 
 > solve <:h>:hemi<sbf,sbf>({p}:sbf) = {q}:sbf
 ~ <:h> := hemi(
@@ -1483,6 +1560,43 @@
 [Typed widths: overflow off]
 
 > overflow off
+> sat f(x) := x + x. f({200}:bv[8]) = {400}:bv[9]
+= T
+
+> overflow off
+> sat f(x:bv[8], y) := min(x, y). f({3}, {5}:bv[4]) = {3}:bv[8]
+= T
+
+> overflow off
+> sat f(x, y) := min(x, y). f({3}, {5}) = {3}:bv[8]
+= T
+
+> overflow off
+> g(a:bv[4]) := a * a
++ sat g({15}:bv[4]) = {225}:bv[8]
+= T
+
+> overflow off
+> f(x:bv[8]) := min(x, {100})
++ sat f({200}:bv[8]) = {100}:bv[8]
+= T
+
+> overflow off
+> g(x:bv[8]) := max((bv[4]) x, {9})
++ sat g({3}:bv[8]) = {9}:bv[4]
+= T
+
+> overflow off
+> f(x:bv[4], y:bv[7]) := max(x, {9}) & (y + y)
++ sat f({3}:bv[4], {5}:bv[7]) = {8}:bv[8]
+= T
+
+> overflow off
+> f(x:bv[4], y:bv[8]) := max(x, {9}) & min(y, {12})
++ sat f({3}:bv[4], {200}:bv[8]) = {8}:bv[8]
+= T
+
+> overflow off
 + sat ex x:int[8] x = -100
 = T
 
@@ -1772,6 +1886,9 @@
 = F
 
 [Functions and predicates]
+
++ qelim ex x:sbf G (f(x) = o1[t]:sbf)
+~ f:bf<sbf>[1->1]
 
 > n ex x:sbf G (f(x) = o1[t]:sbf)
 ~ quantified argument across time
@@ -3475,6 +3592,44 @@
 ~ o1[3] := T
 ~ o1[4] := T
 
+[Comparing updates]
+
+> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)
+= T
+
+> sat G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)
+= F
+
+> i0:tau := in console
+> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+< i2[-1]:bv[1] = 1
+< F
+~ o3[0] := 0
+~ o3[1] := 1
+
+> i0:tau := in console
+> run 2 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 1 <-> u[t] = 1))
+< o1[-1]:bv[1] = 0
+< T
+~ o1[0] := 0
+~ o1[1] := 1
+
++ i1:tau := in console
++ run 1 steps G (o2[t]:bv[1] = 1 && ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? (u[t] = i1[t] && o3[t]:bv[1] = 1) : (u[t] = 0 && o3[t]:bv[1] = 0)))
+< G (o2[t]:bv[1] = 0)
+~ o3[0] := 0
+
++ i1:tau := in console
++ run 3 steps always (u[t] = i1[t] && o1[t]:bv[1] = 1)
+< { o1[0]:bv[1] = 1 }:tau'
+< F
+< F
+~ o1[0] := 1
+~ Updated specification
+~ o1[2] := 1
+! replaces the specification
+* needs ltlsynt
+
 [Pointwise revision: a minimal example]
 
 > run always u[t] = i1[t]
@@ -4715,5 +4870,3 @@
 - { 1/3 }:qlt | constants, typed in formulas under "Constants"
 - { "yes" }:str | constants, typed in tests/repl/commands/test_repl-str.cmake
 - { a: "1", b: "0" } | a value at an input prompt
-- u[0] := always o1[t]:tau = 1 | the answer of the run before it
-- always (u[t] = i1[t] && o1[t] = 1) | the specification that the run before it goes on with

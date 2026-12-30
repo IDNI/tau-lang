@@ -14,10 +14,10 @@ synthesis tool, and hands it to the data game:
 realizable (G F (i1[t]:bv[1] = 1)) -> (G F (o1[t]:bv[1] = 1 && i1[t]:bv[1] = 1))    T
 ```
 
-The route takes all temporal operators, future and past, nested in any way,
-over infinite and over finite traces. It can decide and play a game without
-`ltlsynt`. Only for a verdict alone, without a program, is the LTL pipeline asked
-while the direct game is still in progress.
+The route handles future and past operators on finite and infinite
+traces. It can decide a formula without `ltlsynt`. For a verdict the
+pipeline can run alongside the game. For a program the two attempts
+have a [fixed order](#why-it-is-done-this-way).
 
 ## How it works
 
@@ -155,41 +155,30 @@ If the route gives no answer, the caller can still ask the
 [LTL pipeline](temporal_decisions.md), which checks independence itself.
 `ltl-fixpoint-route off` selects that pipeline first.
 
-Neither way is the faster one on every formula. A choice between untils nested to the
-left is decided here at a depth where `ltlsynt` has no answer, and under the assumption
-that an input recurs it is the other way round at a smaller depth. Counting the
-operators of a formula does not tell which of the two ends first. So a verdict alone is
-asked both ways (`by_game_or_pipeline`), once the direct route has spent
-`ltl_game_alone_checks` checks of the limits. That is counted and not timed: most
-questions end before, and start no other program on any machine. Then a child process
-decides the formula as `ltl-fixpoint-route off` does, and the game is played beside it
-from the start again. The load of the machine can choose which way answers first, but not
-the answer: both have one winner. The pipeline has no proposition for a quantifier over
-data, as over the places of a table, so it gets the normal form of a formula with one
-(`formula_for_pipeline`), as from the command. What must stay true:
+**A verdict on infinite traces.** After `ltl_game_alone_checks` checks
+of the limits, `by_game_or_pipeline` can ask for the verdict both ways.
+The game starts again while a child tries the pipeline as with
+`ltl-fixpoint-route off`. For a quantifier over data, including the
+places of a table, `formula_for_pipeline` supplies the normal form.
+The first definite answer counts. The child prints nothing. If it
+gives no answer or the joint memory use reaches the limit, the game
+continues alone. The memory of a tool the child runs counts too.
 
-- The child holds up nothing. In the process of the game, as over finite traces, the
-  abstraction and the data game of the pipeline would stop it for a time that nothing
-  bounds, and a question that the game decides could lose its answer.
-- A child that ends without an answer does not end the game, and neither does the
-  memory of both: where the two together would pass the memory limit of the command, the
-  child is killed and the game goes on alone. A tool that the child runs counts too.
-- The child shows no message. An algebra that asks an oracle is not asked twice.
-- A program that is run or shown does not depend on which way is faster. The reduction
-  has its first work (`program_work`) and one round of the other games, each with a
-  bound of its own. Where that gives no game, the pipeline is asked as with
-  `ltl-fixpoint-route off`, but `ltlsynt` only a question of bounded size and the data
-  game only for bounded work. Where that has no program, the rounds go on without an
-  end. The bounds read no clock, so every run has the same program. `ltlsynt` counts no
-  work: a small question can still take it long, and the rounds wait. Where it is
-  missing, did not start or was ended by a signal, the run warns, as it then plays the
-  program of the other way. A memory limit that `ltlsynt` reaches ends the command, so a
-  limit chooses no program. The games of an update and every bounded question are asked
-  of the direct route alone.
+**A program.** `ltl_to_safety_formula_full` tries the routes in a fixed
+order. It gives the direct reduction `program_work` and a first round
+of games with their own bounds. If unfinished, it tries the pipeline
+with a limit on the size of the question to `ltlsynt` and on the work
+of the data game. These are counts, so the call to `ltlsynt` can still
+take a long time. A program or a verdict of unrealizability ends the
+search. Otherwise the direct game starts again without the first bound.
+If the tool is missing, fails to start or is stopped from outside, Tau
+warns that the program can differ. A memory limit reached by the tool
+ends the command.
 
-Where a process cannot be forked (Windows, WebAssembly) the direct route is alone. So it is
-under `bv-solve-timeout`, for an algebra that asks an oracle, before a planned revision, and
-when play starts at a later step or from a given start.
+For both choices `pipeline_may_be_asked` excludes bounded questions,
+planned revisions, play from a later step or a given start, an algebra
+that asks an oracle and `bv-solve-timeout`. The concurrent verdict
+also needs a child process, unavailable on Windows and WebAssembly.
 
 **Verdict and program.** Where the direct game supplies a strategy,
 its regions and distances determine both the verdict and the moves,
@@ -634,15 +623,11 @@ What the route leaves to the pipeline of [temporal_decisions.md](temporal_decisi
 - a temporal operator under a quantifier over infinitely many values, unless the
   formula names the value at the step that chooses it, as `ex x G(o1[t] = x)` does
   (then `x` is `o1[t]` there, and `o1` keeps it), or it is one value for all steps
-  that are played alone (above). The equation need not be written `o1[t] = x`: all
-  Boolean equations that hold together at one step say `e(x) = 0` for one term `e`, so
-  `x` lies between `e(0)` and `e(1)'`, and these are one value exactly when
-  `e(0) | e(1) = 1`. A comparison of tables says so for each entry. A guard over data
-  names nothing: its equation holds only where the guard does. The value is looked for
-  with every negation moved inward and `<->`, `^^` and `? :` written as the cases they are
-  (`commute_quantifiers_over_time`), so it does not hang on the writing: before,
-  `all x (F(o1[t] != x) || G(o2[t] = x))` had an answer and the same with
-  `G(o1[t] = x) -> G(o2[t] = x)` had none. In general `x` may be chosen after
+  that are played alone (above). The search combines Boolean equations
+  of one step and checks a table entry by entry. A guard over data can
+  leave the choice open. `commute_quantifiers_over_time` moves negations
+  inward and separates the cases of `<->`, `^^` and `? :`. In general
+  `x` may be chosen after
   seeing the whole trace, and whether a formula of this kind is realizable is
   undecidable;
 - a decision that reads a step before its start whose value is not known, and a

@@ -149,15 +149,11 @@ the others, as a carry and `x = y` need it. Other variables stand one after the 
 near those it shares a conjunction or a disjunction with. The elimination of quantifiers
 (`blast.tmpl.h`) and this table take the same order (`bit_places`, `data_bdd.h`).
 
-Variables of one conjunction or disjunction whose comparisons pick out bits stand side by
-side as well. `x & 4 = 4 <-> y & 4 = 4` ties one bit of x to the same bit of y, and with
-such a tie for every bit a table that has all of x before y needs 2^n nodes. A mask, a shift
-by a constant and a division by a power of two pick out bits.
-
-*Why not bit i of all variables side by side?* A question that compares many variables with
-constants then carries from one bit to the next what it has read of all of them. Five
-choices, each made after a value from outside and each with four states, did not fit in a
-million nodes that way, and take less than 16,384 now.
+Comparisons in one conjunction or disjunction can also tie individual
+bits, as in `x & 4 = 4 <-> y & 4 = 4`. Masks, constant shifts and
+division by a power of two can select such bits. The order groups the
+variables involved. Unrelated comparisons with constants can keep
+each variable's bits together.
 
 A question that is asked for its values keeps all variables side by side. The values are
 the first ones in the order of the bits, so another order would give others.
@@ -236,8 +232,7 @@ it leaves a quantified name to its quantifier.
 For signed differences and the width of a numeral under unary minus see
 [Typed widths](../../README.md#typed-widths-overflow-off). `behind_minus`
 applies only to a numeral without its own signed type.
-`x << y` has no fixed width, so a shift takes a written number only
-(`>>` too). A partial cast in a join or meet must be defined for every
+A partial cast in a join or meet must be defined for every
 value of the bound variable.
 
 Under `overflow on` the operands and the result of ordinary arithmetic have one
@@ -246,7 +241,16 @@ their widths, linked by the width rule of the operation, and the count of a shif
 must be a written number. A cast separates its operand from its result. Under
 `overflow off` an argument of a call of a name with no definition and no type can
 have a width of its own; where the name has a definition, the argument has the type
-of its parameter.
+of its parameter. See [the type of a definition](definitions.md#the-type-of-a-definition)
+for the order in which the body, calls and defaults supply these types.
+
+In a function `guess_numbers` gives a bare numeral in `min` or `max`
+the width required by its position, then tries the operand beside it.
+At a shared position it uses the wider of the available operand types.
+An indexed function must keep one result type. It can use `min` and
+`max` under `overflow off`, but the operations tested by `can_wrap` are
+refused. Division and remainder in this mode need a formula to carry
+their domain condition, even without an index.
 
 **The bits of a bare 0.** The width table gives a bare `0` no bits, so `x + 0` has the
 width of `x`, and `0 / y` has none either. That is right for the number 0, and at `y = 0` the

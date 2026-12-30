@@ -1649,7 +1649,7 @@ meet_with_an_unread_input_stays_below_a_past_that_nobody_played
 	> G (O (o9[t]:bv[1] = 1) && (i2[-1]:bv[1] = 1 || o4[t]:bv[1] = 0))
 	> G (O (o9[t]:bv[1] = 1))
 
-# README, The time of an update: one that repeats a statement of the rule passes. The past of o2 is
+# README, Comparing updates: an offer that repeats a statement of the rule passes. The past of o2 is
 # the same one in both, whichever way it goes and whatever stands beside it.
 update_that_repeats_a_statement_after_another_one_is_below_the_rule
 	right o3 1

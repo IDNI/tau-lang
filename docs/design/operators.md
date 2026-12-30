@@ -22,13 +22,14 @@ sat <:a>:sbf <= <:r>:hemi<sbf,sbf>(<:b>:sbf) && <:a> & <:r>(<:b>) = 0 && <:a> !=
 | `gh` | on functions: all operations and the constants, which makes it a substitution `f(g1, .., gk)` |
 | `lh` | on functions: 0, the union and constant factors, which makes it a relation of arguments |
 
-An operator is always eliminated. What is left is a formula about elements and
-functions, and the rest of Tau goes on with it. So whether a specification with
-operators can be realized is exactly as decidable as it is for one without them.
+Exact elimination leaves a formula about elements and
+[Boolean functions](function_quantifiers.md). Some questions about a
+map through time have only bounds. A bound can settle a verdict even
+when Tau cannot eliminate the operator from an open formula.
 
-A function of [function_quantifiers.md](function_quantifiers.md) is no operator and an
-operator no function: `f(x) = f(1) & x | f(0) & x'` holds for functions and is false for
-operators. The two must not meet in one rule.
+A function and an operator can occur together, as in `h(f(x))`.
+Expansion by the values at 0 and 1 applies to the Boolean function f.
+An operator h follows the laws of its kind.
 
 ## How it is put together
 
@@ -70,10 +71,12 @@ A name has the value of one step. A call stands for its definition with the argu
 the parameter, so where the definition has a temporal operator the argument is read at other
 steps: `p(h(o1[t]))` with `p(x) := G (x = 0)` is `G (h(o1[t]) = 0)`. No name outside the call can say
 that. There a written operator stays a term, the call `@step`, as in the definition of a term, and
-is named at each comparison once the calls are written out. A bound operator needs a
-choice for the whole trace. The fixed point of a recurrence folds
-its comparisons before anybody sees which of them read the argument, so over finite traces it
-is refused for a name that stands for another step, as for a stream there.
+is named at each comparison once the calls are written out. An operator bound outside a temporal
+statement must keep its choice throughout that statement. On finite traces the
+[chosen round of a recurrence](definitions.md#comparing-rounds) keeps
+the reads of arguments it uses, including those passed through an
+operator. A head that needs a missing argument to select a rule is
+refused.
 
 An indexed term recurrence can carry the same `@step` until its arguments
 are known. With constant blocks, values and argument, `step_definer` tests
@@ -82,17 +85,11 @@ values. An undecided intersection stays with its step for the enclosing
 comparison. Expanding a symbolic step by Boole's rule could lose the
 distinction between a proper part of a block and its complement.
 
-The type of `@vN` can be told by the formula around its quantifier, so the type inference
-opens no scope for it, and no two quantifiers may bind one such name. In one text they do not.
-But the inference also reads several texts as one tree: `%1` and the formula it stands in, a
-command and the braces of its constants, definitions over finite traces. `value_names_apart`
-gives each quantifier there a name of its own. Without it `sat %1 && (all y ..)` gave y the
-type `bv[1]` of a value in `%1`, and T where F is right.
-
-`@in(h@d, t)` and `@out(h@r, @vN)` have one type each, which is how an argument without a type
-gets that of the domain. `overflow off` gives each argument of a call a type of its own, and has
-to leave out the reserved calls: `ex h:hemi<bv[1],sbf> ex x ..` over an x of type tau, which has
-more elements than 0 and 1, was T where F is right.
+`value_names_apart` gives each bound value its own name across
+the texts inferred together. These include history references, the
+command and its quotations, and definitions over finite traces.
+The special calls `@in(h@d, t)` and `@out(h@r, @vN)` each have one
+type, even under `overflow off`.
 
 In the definition of a term a written operator is the call `@step(p, a, .., t)`. Calls of that
 name share nothing, so no type is recorded for the name: with `ff(x:bv[1]) := hemi(..)(x)` it
@@ -163,15 +160,10 @@ extend to a cover of one, and are unchanged on every legal assignment.
 The partition is formed once on the expanded expression. Decisions and
 revisions still have their graph at the depth where the choice is made.
 
-Fix a depth and an assignment to all element names at that depth. For each
-operator collect every pair of argument and image, following arguments
-that themselves use images. Write D for the conjunction of the conditions
-that each graph extends to one operator of its declared kind. A choice of
-operators yields such an assignment. Conversely, choose an extension of
-each graph. Induction from the innermost application out gives exactly the
-assigned values, even if different argument expressions turn out equal.
-Thus witnesses satisfy `D && P` and counterexamples satisfy `D && !P`.
-Putting D inside a negation would let an impossible assignment witness it.
+At each depth collect all argument and image pairs for each constant
+operator, including those in other arguments. D says that each graph
+extends to an operator of the declared kind. A witness must satisfy
+`D && P` and a counterexample `D && !P`. Negation acts on P alone.
 
 `operator_domain` builds D with the same existential graph and elimination
 as a direct command. For a program set, intersect the whole expression with
@@ -252,25 +244,13 @@ The run keeps the zero and greatest hemis as one block each, respectively
 `1 -> 0` and `1 -> 1`. A lifted update reads a new argument at that block
 in `operator_domain`. For a greatest extension the run keeps the prescribed
 graph. New images must be jointly attainable by an extension and bound
-the corresponding images of every extension from above. To see why a
-greatest extension exists, partition the domain by the finitely many
-prescribed arguments. Give each nonempty cell the meet of the prescribed
-images of arguments containing it, with empty meet one. Send any argument
-to the join of the weights of the cells it meets. This bounds every
-extension by monotonicity and agrees on the prescribed arguments whenever
-an extension exists. Neither test enumerates the domain.
+the corresponding images of every extension from above. The test does not enumerate
+the domain.
 
-An update enters the run's depth when applied. This holds for a call
-of a registered definition and for an update delivered by a previous
-update. A nested quotation still has its own choices. Even a run writing
-`u[t] = 0` can receive a revision through the library.
-
-To print a hemi, partition its arguments into disjoint cells. On a cell
-inside at least one argument use the meet of the images of all arguments
-containing it. This includes the actual image of the cell by monotonicity.
-For each supplied argument the union of the new images therefore includes
-its prescribed image and lies inside that image. The outside cell can map
-to zero. A single argument needs just one pair.
+To print a hemi, partition its arguments into disjoint cells. On a
+cell inside an argument use the meet of the images of all arguments
+containing it. The outside cell can map to zero. A single argument
+needs just one pair.
 
 **The elimination** goes from the innermost quantifier to the outermost. `all h phi` is
 `!ex h !phi`. For the block `ex h ..` it narrows the scope first (over `||`, and over `&&`
@@ -331,25 +311,19 @@ complete for exponential time: no method is fast on everything.
 A finite algebra has a fixed number of points, so the method is not used when one takes part.
 `ex h:hemi<sbf,bv[1]> ex a (h(a) != 0 && h(a)' != 0)` is false, and the sets would say true.
 
-A `hom` from an atomless algebra into a finite one leaves whatever quantifiers stand under it.
-It reads its argument at as many points as the range has atoms. A formula cannot name a point,
-only a nonzero element around it on which the names met so far are 0 or 1. Such a part stands for
-the point, and a quantifier over a name takes a smaller one. Where no quantifier of the other
-kind follows, no part is needed: what is not 0 is not 0 beside the points as well, so an equation
-has to hold at the points too, and nothing else is asked. The homs of a block share their points,
-since two of them can be equal.
+A `hom` from an atomless algebra to a finite one can take a
+universally bound argument. It reads the domain at one point per
+atom of the range. A nonzero part of the domain on which the names
+seen so far have fixed bits represents a point. Later quantifiers
+can narrow that part. The homs of one block can share points.
 
 ## Why it is done this way
 
-**What is refused cannot be decided.** With two operators of one kind from an atomless algebra
-to itself, a block in which a variable of `all` reaches an argument is undecidable. This holds
-for each kind. A `hom` into a finite algebra is not concerned.
-
-**The refusal looks at the shape of a block, never at its size or its surroundings.** What
-Tau accepts has to be closed under negation, `&&` and `||`, or values of type `tau` would
-not form a Boolean algebra. A block `ex h ..` is an argument of these connectives as a
-whole, and `all h` is judged as `!ex h !`, so a block that is accepted alone is accepted
-everywhere.
+**Limits of elimination.** With two operators of one kind from an
+atomless algebra to itself, the general problem with universally bound
+arguments is undecidable. A refusal says that the available rules did
+not decide this block. A finite domain, a guard or other constraints
+on the operator can change which rules apply.
 
 **A bound argument of a constant.** Its block is the whole specification, which grows when
 two of them are combined. `ex x (x != 0 && <:r>(x) = x')` alone could be decided. Its
@@ -365,34 +339,21 @@ chosen at that step works for the trace. The dual for F uses false.
 Otherwise a decision may use sufficient and necessary bounds. A winning
 fixed map suffices, and losing even with local choices rules out a win.
 
-There is a further sufficient condition for `ex h G P` with current reads.
-Give the program another input k. Whenever k is nonzero it must satisfy P
-with a local hom that sends k to one and gives each observed argument
-either zero or one. Start k at one. After the step intersect k with each
-argument sent to one and the complement of each sent to zero. This finite
-meet still maps to one. The next k can therefore be chosen from the past,
-and the descending sequence generates a proper filter. An ultrafilter
-extending it gives precisely the observed answers on the whole trace.
-Its characteristic function into the two endpoints of the range is a
-hom, hence also a hemi and an xhemi. Losing this stronger game proves
-nothing. `trace_bounds::descending` requires the operator binder at the
-root of the whole question after removing outer negations. It accepts
-`ex h G P` and the dual `!(all h F P)` with the corresponding polarity.
+For current reads, `trace_bounds::descending` supplies a further
+sufficient condition. It gives the program an extra input k. For
+each nonzero k it asks for a local hom that sends k to one and gives
+each observed argument either zero or one. A loss leaves the question
+open. This applies at the root after removing outer negations, for
+`ex h G P` or the dual `!(all h F P)` with the corresponding polarity.
 It supplies no bound for a conjunct on its own.
 
-**Attained joins and meets.** A monotone map carries an attained maximum
-to a maximum and an attained minimum to a minimum. An element ranges from
-zero to one. So does a function evaluated at a fixed tuple, since the
-two constant functions attain the endpoints simultaneously at every
-tuple. A complement exchanges the bounds. For a meet or join of two
-expressions the chosen endpoints must agree. At that common choice a
-single zero factor makes a meet zero and a single top summand makes a
-join top. The dual claims need both operands. For an xhemi only an
-attained zero is enough by itself. Parity on two bits sends both atoms
-to one and their join to zero. The linker keeps the term binder at the
-argument until type inference has checked the original application.
-An address at another step is still read by the comparison. A typed
-constant table carries the same address reads through `element_at`.
+**Attained joins and meets.** The linker uses an endpoint only where
+the argument attains it. It reverses the endpoints under complement
+and checks that operands requiring a common choice agree. For an
+xhemi only an attained zero suffices on its own. The term binder stays
+at the argument until inference checks the original application.
+An address at another step is still read by the comparison, also in a
+typed constant table (`element_at`).
 
 **A pass of its own, before the functions.** The alternative was to add operators as rules
 to `so_eliminate`. Every rule there may use `f(t) = f(1) & t | f(0) & t'`, so each would need
@@ -400,11 +361,9 @@ a test that it has no operator before it, and one forgotten test is a wrong answ
 rule for functions ever sees an operator. An application of a function is to this pass a
 term that it does not read, so `h(f(x))` needs nothing special.
 
-**The atom and not a term node.** Type inference merges everything in an atom into one type,
-and an operator has two. The arguments of a predicate are typed each on its own, so
-`@in(h@d, t)` and `@out(h@r, y)` get the types of the domain and the range without a change in
-the inference, but for the names of the values, which live in the scope around their
-quantifier.
+**The types of an application.** Predicate arguments are typed
+independently. `@in(h@d, t)` checks the domain and `@out(h@r, y)`
+the range. The name for the image belongs to the enclosing scope.
 
 Check the declaration before opening any table. Bind its parts after reading
 the body, since an annotation on a call can supply a missing result base.
@@ -434,19 +393,16 @@ stands beside its cases, `(block || T) && ..`, until its types are inferred (`wi
 
 **Written operators are defined where they stand.** `hemi(p -> a, ..)(t)` is the union of the a
 whose block meets t: for each pair a name z with `p & t != 0 && z = a || p & t = 0 && z = 0`.
-There is no written `xhemi`: with `p` cut into two parts, the ring sum of the values at the
-parts is 0 and the value at p is a, so it is additive only on blocks that are atoms.
+There is no corresponding block syntax for `xhemi`.
 
 ## What must stay true
 
 - No operator reaches a rule for functions. One that is left after this pass is an
   error with its name, not a formula.
-- Each step is an equivalence in every pair of Boolean algebras. `so_types` is the one
-  exception, and it tests that its algebras are atomless.
+- Only equivalent rewrites can replace a formula. `so_types` checks
+  for atomless algebras. Bounds serve only a decision in its scope.
 - Union, inclusion and ring sum are written with `&`, `|`, `^` and `= 0`. `<=` on `bv[n]`, `n > 1`,
   is the order of numbers, and an atom with it is not read as one of the algebra.
-- An accepted block stays accepted when its formula is negated, joined with others or grows.
-  A new rule that accepts more has to be checked for this.
 - A direct command reads the constant before splitting either side of
   `&&&` or `|||`. An application still waiting for its arguments names a
   value when they arrive. Only the complete question restricts the choices.
@@ -457,9 +413,10 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
 - `valid φ` with the values of a constant operator is decided as "no model of ¬φ"
   (`holds_operator_value` in `api::decide_valid`). What is known of the values is a premise of φ:
   up to 2^n - 1 implications for n arguments of an `xhemi`. They are conjuncts of ¬φ, and the
-  normal form of φ would write their negation out: with five arguments 37 s against 0.3 s.
-- What is known of a constant stands beside the `always` of a specification. An application reads
-  no step of its own, so that conjunct needs no temporal operator (`timeless_calls`).
+  normal form of φ would write their negation out.
+- Facts about a constant operator at fixed arguments need no clock
+  (`timeless_calls`). A moving argument keeps the reads of the step
+  where it is used.
 - Values that occur twice get one name. Two names would allow two values.
 - Equal formulas are one node, so one binder can stand in two scopes: `ex x q(x, y)` below two
   quantifiers of `y`. Before a quantifier leaves its place each scope gets a variable of its own,
@@ -473,9 +430,8 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
   the argument contributes zero for every possible image. Below `all h` a name
   introduced here is a bound variable in the arguments of `h`.
 - A name that this pass makes holds a character that no text can hold, and it carries its type.
-  The operator in the fact about a constant is the exception: a side of `&&&` and `|||` is printed
-  and read again, so that operator is called `h1`, or the first `h2`, `h3`, ... that the command
-  does not hold as a variable or a definition.
+  A fact about a constant can also use `h1`, or the first of
+  `h2`, `h3`, ... unused as a variable or definition.
 - A refusal calls an operator and a variable by the names that were written. The tree has numbers
   in their place, so the names of the text read last are kept beside it and found by the order of
   the quantifiers (`names_as_written`). A formula that has changed since is described with the
@@ -488,29 +444,26 @@ parts is 0 and the value at p is a, so it is additive only on blocks that are at
 
 - A general decision when the two trace bounds disagree.
 - Transitive and symmetric hemis.
-- The two axioms for constants, and constants from or to functions.
-- Printing solutions for operators other than element-valued constant hemis.
-- Unindexed recurrences that feed new arguments to a constant operator.
-  At fixed arguments there are only finitely many image names. One
-  occurrence in every row can use the same name. On an infinite algebra
-  even an increasing sequence of arguments can grow forever. For example,
-  partition one into arbitrarily many nonempty cells starting with a
-  proper part q. A hemi sends each cell to its successor and the last to
-  zero, taking the union of the successors of cells met by its argument.
-  Starting with q and adjoining the image at each step takes as many
-  cells as the partition supplies. This rules out a uniform round bound.
-  It does not prove that existence of a stabilizing map is undecidable.
+- The two axioms for constants and constants of kind `gh` or `lh`.
+  Constants of kind `hemi`, `hom` and `xhemi` can take or return
+  function tables. These applications require total arguments.
+- Printing solutions for operators other than element-valued constant
+  hemis. A block whose argument applies an element to several values
+  can still fail to print the resulting element.
+- A fixed point that keeps giving new arguments to a constant
+  operator. Fixed arguments can reuse their image names across rounds.
 - Mixed directions under `fall` or `fex`. In particular `h(x) & x'` is 0 at both endpoints, and `fex x (h(x) & x')` is
   0 only when h(x) <= x for all x. It would be a condition on all x, as in a formula.
-- A constant applied to a call whose definition reads a stream, or a variable that is no
-  parameter. The argument is read before calls are expanded.
+- In the reduction to fixed images a call in an argument cannot hide
+  a stream read or a free variable in its definition.
 - A constant from an infinite algebra applied to an argument with `/`, `%` or a cast. The constant
   that names the value does not say when the argument has none.
 - The converse and the adjoint of a relation.
-- An operator between two algebras in the definition of a term. A definition has one type, that
-  of its parameters and of its value, and `@step` stands in it as a call. The definition of a
-  formula can hold one. A body that is one call, `K(z) := J(hemi(..)(z))`, holds `@step` too:
-  the types say later whether J is a term or a formula. In parentheses it is a formula.
+- A written step operator between different algebras cannot stand in
+  a term definition or in an argument passed across steps. A deferred
+  constant application also needs one element algebra. For a finite
+  word domain the linker can form columns before deferring the call.
+  A predicate can then use a different element range.
 - An operator as the argument of a call that is matched by text, `J(x, x) := T` beside
   `J(x, y) := F`: the text of `@step(p, a, t)` does not show its value.
 - A term that stands alone, as in `n hemi(..)(x)`. A value is bound in a formula.

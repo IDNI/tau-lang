@@ -199,11 +199,15 @@ starts with the operations that compute widths and with signatures whose
 positions already differ. It follows calls back to their callers, including
 aliases. In these definitions the argument positions stay separate while
 the result is open. The ordinary inference rounds let a later definition or
-a later use of a stream settle it. A result annotation constrains the
-result alone. For an eight-bit factor and a sixteen-bit product the other
-factor needs eight bits. For an eight-bit summand and a nine-bit sum,
-several widths can fit the other summand and a missing width can still
-require an annotation.
+a later use of a stream settle it. A result annotation constrains the result.
+
+After the body and the calls have supplied their types, `take_one_type`
+gives the remaining parameters the common type of the other parameters.
+When none has a type it uses the result type if known. This applies at
+the end of a definition, so its callers see those types before taking
+their own defaults. It does not solve a width equation backwards.
+In `f(x:bv[8], y) := x + y` a call can give `y` four bits. Without
+that information `y` takes eight. Both sums have nine bits.
 
 When a stored definition calls a function, `validate_rr_types_in` checks
 the result type on the call as well as the arguments. Replacing a nine-bit
@@ -657,7 +661,9 @@ by heads first, then from other uses. The first set determines which
 arguments must exist for rule selection, including through a permutation
 of arguments. The second pass completes the set of observed arguments.
 Both predicates and functions use these sets. The same check for a
-missing read applies to a named value as to the stream itself.
+missing read applies to a named value as to the stream itself. Tau
+refuses a possibly missing argument needed to select the rule, even
+with a star. Put that case split in the body.
 
 An infinite comparison that needs a sample before zero stays open.
 The writer expands the returning indexed step for the start check. Its

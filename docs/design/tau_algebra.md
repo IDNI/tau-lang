@@ -26,20 +26,13 @@ B = { sometimes i1[t]:bv[1] != 0 }:tau     nor make it 1:                       
 
 ## Why it is done this way
 
-**Only the operations on sets fit the zero.** The example decides it. In a Boolean
-algebra the join of two zeros is zero. With `||` as the join it would be 1. And `B`
-is `!A`, so with `!` as the complement both an element and its complement would be 0.
-A specification is asked "can a program meet this?", so 0 has to mean unrealizable,
-and then the operations have to be those on programs.
+**The operations on values are set operations.** Simplification,
+quantifier elimination and solving use `|`, `&` and `'` on values.
+Inside a quotation `||`, `&&` and `!` act on individual traces.
+`{ S }:tau = 1` asks whether S is valid. Double braces `{{ }}` are
+a syntax error.
 
-**So a law of Boolean algebra may be used on values only through `|`, `&`, `'`.**
-Simplification, quantifier elimination and solving for `tau` rest on this. It is the
-mistake to look for in a review: two values joined with the `||` of their formulas,
-`x = 1` decided by asking whether `!S` is unrealizable, or a value replaced by `T`
-because a test called it equal to 1. `{ S }:tau = 1` asks whether `S` is valid. Double
-braces `{{ }}` are a syntax error.
-
-**A complement and a union over inputs are compiled, not rewritten.** There is no formula
+**Compiling a complement or a union over inputs.** There is no formula
 over the visible streams that says "this program breaks S on some input". For expressions
 without `^`,
 `with_joined_complements` combines the complemented literals in each union.
@@ -50,9 +43,9 @@ The compiler then adds hidden streams for the remaining operations.
   specification lets the program announce that sequence one step ahead in hidden
   outputs, the first value before step 0, and says: when the inputs follow the
   announcement, `S` fails.
-- *A program in S1 | S2* is in one of them for every input. A hidden bit, chosen before
-  step 0 and constant, names the side. `S1 || S2` would let the program choose after
-  seeing inputs, and that is a larger set.
+- *A program in S1 | S2* is in one of them for every input. A hidden bit chosen before
+  step 0 names the side. In `S1 || S2` the side can depend on the input
+  sequence, so the set can be larger.
 
 **A symmetric difference has a construction of its own.** `a ^ b` written with union
 and complement holds each side twice, and a chain of n doubles n times. Whether a
@@ -116,26 +109,19 @@ Each `{ S }:tau` adds one depth. At that depth all occurrences of `<:c>`,
 even in separate blocks, have the same type and denote the same symbol.
 An occurrence one level further in may have a different type.
 
-A program chooses its constants once, before the first input. Consider
-`A = { <:c>:sbf = 0 }:tau` and `B = { <:c>:sbf != 0 }:tau`. A program
-that chooses zero belongs to A. One that chooses one belongs to B.
-Thus `A != 0` and `B != 0` both hold. No program can make both choices,
-so `A & B = 0`, and every program makes one of them, so `A | B = 1`.
-All four answers are independent of any `<:c>` in the surrounding question.
-The splitter can use the same distinction. For
-`{ always o1[t]:sbf = <:c>:sbf }:tau`, the programs that always write zero
-on `o1` form a proper nonempty subset.
+A program chooses its constants before the first input. With
+`A = { <:c>:sbf = 0 }:tau` and `B = { <:c>:sbf != 0 }:tau`, both
+nonemptiness tests succeed, `A & B = 0` and `A | B = 1`. The outer
+choice of `<:c>` does not affect these tests.
 
 The walks in `value_parameters.h` stop at values. A library caller can fix
 parameters with `program_set_realizable(term, values)`. This puts the same
 assignment into every literal of the set. Values nested in those literals
 keep their own symbols.
 
-**A value is kept as written.** Even a value that is equal to 0 or 1 is printed and
-revised as its own text. `tau` has infinitely many elements, and an update "if the
-input does this, the output must do that" must not turn into `T` because some test
-called it true. "The same element" is decided by the two trees being one, not by a
-decision that they are equal.
+**Keeping the source of a value.** A verdict of equality with 0 or 1
+does not by itself replace the text used for revision. A value can
+read the history of the run when it reaches `u`.
 
 `with_updates_marked` follows values passed to `u`, including constants
 passed on by another update. For a marked value (`run_update`),
@@ -147,7 +133,7 @@ against zero is a realizing program. Against one it is a program in
 the complement, which for one quotation can be shown by a violating
 trace. The same output parameter occurs in all the quotations of a
 test. The run restricts its move to the conditions of the answers it
-uses whenever such a move exists. If none agrees, the ordinary set
+uses when it finds such a move. Otherwise the ordinary set
 decision leaves the output parameters free in the entire comparison.
 For `u <= A` it seeks a witness in `u & A'` at any choice of those
 outputs. Two tests may have different witnesses, so an offer that is
@@ -155,12 +141,9 @@ empty at zero and universal at one passes neither `u = 0` nor `u = 1`.
 
 A game can decide a test with its parameters fixed even when it
 supplies no condition on them. First try the bounds of the temporal
-verdict with the parameters free. A program for a stronger formula
-also works for the offer, and losing a weaker formula proves the
-offer empty there. One stronger question fixes the future outputs
-to their defaults throughout. It can prove two quantified goals
-identical by giving a single strategy that makes them identical.
-Failure of that strategy leaves the offer open. The game used for
+verdict with the parameters free. One stronger question fixes the future outputs to
+their defaults throughout. A win establishes nonemptiness on those
+moves. A loss leaves the offer open. The game used for
 each bound must itself give an exact region before its losing side
 can be used. The direct fixpoint route already does so. With a past
 operator over a future input test, a player forced to predict that
@@ -184,10 +167,9 @@ the constants are empty. For a group of comparisons that reads
 only the current inputs and outputs of the future game, compare
 the moves available in one round. Each input must have a matching
 input with the same possible vectors of comparison truths as the
-outputs vary, in both directions. The player can then match each
-round and preserve the whole sequence of truths. For a group that
-reads a single fixed date, the same argument matches that one round
-once, however many times a goal visits it. Quantification expresses
+outputs vary, in both directions. For a group
+that reads a single fixed date, compare the moves at that date once,
+however many times a goal visits it. Quantification expresses
 this test even for wide words. A shifted stream or a name bound across
 time can tie rounds together. If the game, its bounds and the matching
 test all fail to describe a region, the player can still try different
@@ -197,35 +179,35 @@ give the parameter names. A game is unnecessary for that lookup. This last searc
 can miss a different witness inside a guard when no symbolic proof
 distinguishes it. An undecided trial cannot certify a move.
 
-For an assignment `v` of values to skipped inputs, let `S(v)` be the
-set obtained after reading the entire expression with those values.
-The value is the family of all `S(v)`, and its operations and comparisons
-go assignment by assignment, as in a product of Boolean algebras.
-So `A <= B` means that for every `v` the difference `A(v) & B(v)'` is
-empty, equality uses the symmetric difference, and `A = 0` means that
-every `S(v)` is empty. One program and one assignment disprove each of
-these. The reader gives an unknown sample a constant named by stream and
-date (`comparison_reading`), shared between both sides and every path.
-This works for discarded outputs and for words of any width.
-A read of a stream that the run never had stays a read of its own past.
-Values of which the run played nothing are compared as they are
-written, after every past, so `O` of a conjunction stays below `O` of
-one of its members. Where a value also reads the clock or a stream of
-the run, the assignment fixes the truth of such a past operator at the
-last step played, between the two bounds that the history gives
-(`past_truth`), and then in every value of the comparison
-(`tau_ba::decide`). `O` of `o9 = 0` and `O` of `o9 = 1` can both be
-false there, which can only make a comparison fail. An operator has one
-truth, wherever it is written, so a value equals itself and a value that
-repeats a statement stays below it. With a future inside, one bit does
-not tell what several steps leave open, and the value stays as written.
+**Comparing an offer.** Let v assign values to the samples the run
+skipped or discarded. `comparison_reading` names each one by its
+stream and date. Both sides of the comparison and all paths share
+that assignment. Let `A(v)` be the set after reading the whole
+expression at v.
 
-An update is taken with one program for all assignments, so with a
-program in the intersection of all `S(v)` (`for_every_unread_set`).
-That is no comparison. Where each `S(v)` has a program and no program
-is in all of them, `u = 0` is false and the update is refused. Were
-`A = 0` to ask for the intersection, a set that tests an unread bit and
-its complement would both be 0.
+- `A <= B` asks whether `A(v) & B(v)'` is empty for every v.
+- `A = B` asks the same of the symmetric difference.
+- `A != B` negates that entire equality. One assignment and one
+  program in the difference suffice.
+
+A step before an output existed has no such sample. In a comparison
+a read of that output stays a read of its own past. Values of which the
+run played nothing are compared as they are written, after every past,
+so `O` of a conjunction stays below `O` of one of its members. If a value
+also reads the clock or a stream of the run, `past_truth` gives each past
+operator over such steps one truth at the last played step, within the
+bounds supplied by the history. `tau_ba::decide` then reads every value of
+the comparison with these truths. `O (o9 = 0)` and `O (o9 = 1)` can both be
+false there, which can only make a comparison fail. An operator has one
+truth wherever it is written, so a value that repeats a statement stays
+below it. With a future inside the operator, one bit does not tell what
+several steps leave open, and the value stays as written.
+
+**Taking the offer.** For skipped inputs `for_every_unread_set`
+asks for one program in the intersection of all `A(v)`. Even if
+`A != 0`, this intersection can be empty. For a discarded sample or
+a comparison that needs a step never played, revision first checks
+[independence of the missing information](revision.md#steps-without-a-value).
 
 Universal closure distributes over intersection. It also passes through
 a union when the other side is independent of the assignment. In the
@@ -239,31 +221,21 @@ each remaining condition. Existentially eliminate the spent samples
 from the condition, keeping any restrictions they impose on live
 samples and on the move. A different set operation starts a new table.
 
-For a complemented test at fixed dates, let `P(v,z)` mean that path
-`z` satisfies the test at assignment `v`. The solver can check whether
+For a complemented test at fixed dates, the solver can check whether
 two assignments accepting a common path accept exactly the same paths.
-When they do, one path accepted by no assignment is sufficient. Otherwise
-choose an assignment accepted on one path. To exclude it, the same
-program must have a second path that it rejects. Those two paths suffice
-because the first already excludes every assignment accepting a different
-set of paths. Equality to an unread word has this property regardless of
-width. The two paths can be supplied by the existing complement game.
+In that case the complement game needs at most two paths of the same
+program. It can use one path rejected at every assignment, or a path
+accepted at one assignment and another rejected there. Equality to
+an unread word has this property regardless of width.
 
-With wider inputs used only in comparisons with future streams, the
-test above need not hold. A complement can require even more paths,
-and two sides of a union can both depend on the input. When no split
-or Boolean reduction applies to the union, the union of the two
-separate intersections is a subset of the required intersection.
-A win there proves nonemptiness. As an update it can ask more than the
-offer, which lies in every single `S(v)`. So it is installed only where,
-at one `v`, each way to meet `S(v)` takes from the running rules all that
-a way to meet the subset takes (`takes_no_more_`, asked at the least and
-at the greatest value). Otherwise the update is undecided, and the report
-names the input.
-Where the subset has no program the update is undecided too, unless a set
-that the union is met with, or one answer to a test, leaves no program by
-itself. The projection can be undecided as well.
-A separate program for each assignment would change the answer.
+An unread word compared with future streams can need more paths.
+A union can also depend on the word on both sides. If the usual
+reductions fail, try the programs that meet one side for every
+reading. That can establish nonemptiness. Installing this narrower
+offer requires a further check that the running rules give way no
+more than necessary (`takes_no_more_`, tried at the least and greatest
+word). Otherwise the update can remain undecided. A separate empty
+factor can still settle an intersection.
 
 Only a question with the values
 substituted can be reused across steps. Where the history is still
@@ -289,29 +261,13 @@ recognize the value the step committed for `u` as the one typed for `i1`.
 It compares normal forms for literals and trees and local rules for
 expressions. A mismatch leaves equality open.
 
-An update can still need a comparison that normalization erased. For
-such a literal `before_folding` holds its typed text, including inside
-a set expression. This distinguishes the stored texts without deciding
-which programs they denote. When the run has no sample for a written
-read, revision tests dependence on that read for the whole expression
-before choosing a branch, compiling a complement or dropping a zero.
-An unresolved history reading leaves the operand for the set decision.
-Substituting the empty set would make its complement universal.
-`unplayed_steps::bounds` walks each written occurrence before expanding
-an equivalence. Membership and nonmembership can use different truths
-for it. Each truth stays fixed across a quantifier at that step. Thus
-`ex x:bv[1] (x = 0 <-> o9[-2]:bv[1] = 0)` holds for either truth of a
-missing comparison, since x can match it. Requiring `x = 0` as well
-makes membership depend on the comparison.
-
-When the run discarded a sample, all the quotations in the expression
-share one value for its stream and date, including occurrences under a
-complement. Compare membership of the same program for two independent
-assignments to the discarded samples. For instance, two sides of a
-union can demand the same program, one if an old bit was zero and
-the other if it was one. The union then has the same members either
-way. If the two sides demand different programs, the value matters and
-the update is refused.
+`before_folding` keeps each literal's typed text. Before choosing
+a branch, compiling a complement or dropping a zero, revision checks
+the [whole expression](revision.md#steps-without-a-value).
+`unplayed_steps::bounds` visits each occurrence before expanding an
+equivalence. In `ex x:bv[1] (x = 0 <-> o9[-2]:bv[1] = 0)` either
+truth of the missing comparison allows a witness. Adding `x = 0`
+inside the quantifier makes the choice matter.
 
 **A `-` before a term is that of the term.** `-x = 0` is `(-x) = 0`, and `-(x = 0)` is
 the complement of a specification. The grammar says so (`bf_minus` and `wff_semantic_neg`
@@ -333,21 +289,22 @@ A side becomes its constant from its tree, never from its printed text:
 `1 <= x & S & y <= 1` with typed names prints as `1 <= x S y <= 1`, a since of two
 comparisons.
 
-**Features must be closed under the operations.** Whatever a specification may contain,
-its complement and its union with another one must be decidable too, or `tau` stops
-being an algebra. A fragment that is decidable alone but not when two are joined is
-therefore not supported, and what is refused never depends on a negation or on how
-often a feature occurs. One gap is left. A constant whose first steps cannot be written
-out is refused: a rule that reads back beside a quantifier around a temporal operator
-that the normal form keeps, `{ A && B }`. The two as constants of their own can be
-decided, `{ A } & { B }`. It is a refusal and never another answer.
+**Limits of a decision.** A set operation has its usual meaning even
+where the available reductions give no answer. A verdict obtained
+from a bound on a whole question cannot replace that question in a
+larger expression. A rule with a lookback beside a quantifier over
+time can prevent expansion of the first steps in `{ A && B }`. Tau
+can sometimes decide `{ A } & { B }` separately.
 
 **The past is part of the value.** A constant can read steps before its first one:
 `{ always o1[t] = o1[t-1] }` as an update after `o1 = 1` asks for 1, after `o1 = 0` for 0.
 So a value is one set of programs *for each past*, a past being the values of the
 streams, inputs too, before step 0. The operations work past by past, and all the
-constants of a question share the past. Outside a run a value is 0 when it has no program
-whatever the past is, and `=` and `<=` compare the sets for every past.
+constants in a comparison share the past. Outside a run `=` and `<=`
+compare the sets for every past. `!=` asks for a difference at some
+past. On finite traces a fixed negative index still names a past
+value. A relative read before the start follows the finite boundary
+rule in [time.md](time.md).
 
 When the interpreter runs a set of programs, the program chooses a past once, before the
 first input. The compilation gives it as hidden uninterpreted constants
@@ -358,13 +315,10 @@ For a value carried to `u`, `read_with_run` lets a comparison at the
 move use the same history as revision. A past operator, the clock `run` or a starred lookback
 can distinguish updates whose constants agree from step 0 for every
 past. See [revision.md](revision.md) and the example in
-[Pointwise revision details](../../README.md#pointwise-revision-details).
+[Comparing updates](../../README.md#comparing-updates).
 
-A decision on a constant may choose values before step 0.
-`sat { always (o1[t] = o1[t-1] && o3[t] = o1[t-1]) }:tau != 0` asks
-whether such a program exists. A formula command refuses a bare value
-of type `tau`. To run a copy starting at step 1, use
-`run 2 steps always ([t > 0] -> (o1[t]:sbf = o1[t-1] && o3[t] = o1[t-1]))`.
+A formula command refuses a bare value of type `tau`. For examples
+see [program sets](../../README.md#program-level-combination-of-specifications).
 
 ## How a decision runs
 
@@ -432,7 +386,7 @@ So an operation leaves such a formula as it is and keeps the expression, and a d
 first writes the calls out in each literal and joins the literals again
 (`with_calls_expanded`). A redefinition then changes the answer, as it should.
 
-A definition that states no types has none in the session. The constant that calls it is
+A definition can leave types open until a call supplies them. The constant that calls it is
 typed with it as one text before the call is written out (`apply_definitions_in_force`).
 What `a <= b` says depends on the type: the order of numbers, or `a & b' = 0`, and the hooks
 write the second when there is no type.
@@ -450,11 +404,10 @@ the depth of the running specification.
 - Hidden names (`w_ps...`, `o__code...`) are fresh against everything they meet, and
   depend on the run alone: two nodes that take the same steps must name them alike,
   since names enter hashes and hashes decide orders.
-- A specification is anchored at step 0; a value floats (see [time.md](time.md)). A read
-  before step 0 inside braces, `o1[-1]` or `o1[t-1]` at step 0, is a value the program
-  chooses, once for all the constants of an expression. So a route that takes an
-  expression apart must keep together the constants that read one stream before step
-  0, an input too (`split_program_set`).
+- A fixed negative index inside braces reads a value of the past.
+  On infinite traces `o1[t-1]` at step 0 does so too. A split must
+  keep the same past for all literals that read the same stream and
+  date, inputs included (`split_program_set`).
 - A diagram of the statements can rule out a choice of memberships cheaply: a
   program outside a set breaks its specification on some trace, which every
   set holding that program allows. Each excluded set
@@ -508,10 +461,10 @@ the depth of the running specification.
   (`ltl-self-check-steps`) has nothing to run. It leaves finite traces, a fixed step beside
   a moving one, and a set of more than `program-set-max-disjuncts` intersections to
   the compiled specification, and so to `ltlsynt` where a value looks back.
-- The revision compares specifications by traces, which is quick: when
-  every trace of one satisfies the other, the sets are included. The converse fails, so
-  an update that adds nothing for programs can still be applied as if it did. `=` and
-  `<=` between values always decide the sets.
+- Revision can use trace implication to keep a specification.
+  An update that adds nothing for programs can still be applied.
+  Comparisons of values ask about the sets of programs and can
+  remain undecided.
 
 ## Where it is checked
 

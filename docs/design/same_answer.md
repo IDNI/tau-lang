@@ -46,16 +46,15 @@ from moving a name out of its scope. A group of one needs no comparison.
 Within a group the walk keeps encounter order. For one Boolean algebra it reads
 `l = r` as the diagram of `(l ^ r)'`, which must be 1 for the equation to hold.
 An inequation already carries its negation outside the equation. Each distinct
-variable, closed constant or complete call gets one input in that table. The
-same root proves agreement for every assignment, including those in which
-some inputs depend on others. Stored diagrams contribute their decisions and
+variable, closed constant or complete call gets one input in that table. Equations
+with the same root share the first spelling. Stored diagrams contribute their decisions and
 the terms in their leaves directly. Neither paths nor a DNF enter the answer.
 
 The table gives only the first equation at each root. Its numbers never give a
 printing order. For an unsupported operation or a full table, exchanged sides
 still match by their trees in every type. With no matches the original tree
-comes back unchanged. Cases N25 through N29 in `tests/unit/test_anti_prenex_nnf.cpp`
-cover this choice.
+comes back unchanged. `tests/unit/test_anti_prenex_nnf.cpp`
+covers this choice.
 
 **Names are counted from the formula.** A pass that needs new variables opens a
 `fresh_name_scope` over the formulas it works on and takes `_X<n>` from it, n counting from
@@ -181,12 +180,10 @@ the search reached after the limit.
 **Reports of work.** Timings and work counts can vary with memoization.
 The values, verdicts, requested formulas and errors are the answer.
 
-**Tools and threads.** Threads only stop subprocesses. Over infinite traces
-the [direct game](fixpoint_route.md) runs without asking `ltlsynt` for the
-same verdict. A finite game can continue while a tool runs, and a game
-can run while a child answers a closed arithmetic question. Either can
-supply the verdict. The program comes from the game alone. `ltlsynt` is
-given the same text. Each cvc5 search that can supply a [bit-vector model](numbers.md)
+**Tools and threads.** Either the direct game or the pipeline can supply
+a verdict. A program follows a [fixed order of attempts](fixpoint_route.md#why-it-is-done-this-way).
+A game can also run while a child answers a closed arithmetic question.
+`ltlsynt` is given the same text. Each cvc5 search that can supply a [bit-vector model](numbers.md)
 copies the question into a fresh term manager, even after an abandoned
 slice. The first bit table and the growing tables ahead of cvc5 get the
 same sizes as in an unlimited question. The bits and cvc5 can choose

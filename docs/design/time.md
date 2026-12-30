@@ -120,10 +120,11 @@ update, `on_run_clock` changes the name `run` to `t` without moving
 its threshold. It adds the step the update takes effect at to other
 thresholds and to fixed stream positions.
 
-**Constants of type `tau` keep floating.** A read before the start of a
-constant is a value of the past, which a program of the constant chooses.
+**The past of a value.** On infinite traces a program of a constant
+can choose values before its start. On finite traces this applies to
+fixed negative indices only.
 Every clause starts at step 0, including in `{ A && B }`, which is
-`{ A } & { B }`. At step u < k the start pass (`constant_at_step_zero`)
+`{ A } & { B }`. On infinite traces at step u < k the start pass (`constant_at_step_zero`)
 turns `x[t-k]` into a read of the fixed step u−k. The pass runs when a
 constant is decided or compiled. Its value and printed form stay as
 written.
@@ -281,18 +282,14 @@ calls of definitions expanded, the constraints written, the orders of `int[n]` a
   traces too. A call with an index that a rule gives such a value gets rules of
   its own, one set for each tuple of the deepest read of each argument, so each comparison
   that uses a parameter reads what the parameter was given.
-- Over finite traces the rules are written once for each way in which the calls pass reads,
-  told apart by the steps and the stars alone (`rules_over_finite`): a round shows the
-  comparisons that use an argument only when it is calculated, and folds them at once. A
-  comparison with the call of a function reads what the rule reads that takes the call. In
-  a round that can be another rule than in the round before: of `f[0](x) := x` and
-  `f[n](x) := f[n-1](x) & o2[t-1]` only the first has no read of its own. So relations beside
-  the function, with its indexes, say at which steps its samples exist and which arguments
-  it reads, and the guard asks them. A call at the index of the round can stand in the
-  argument of the next one too. No other round can ask that call, so the present one asks it,
-  and takes the rules for samples that exist or those for samples that do not. A head that
-  repeats a parameter is matched by the value of an argument, which need not exist: such a
-  call is refused, with the case split to write in its place.
+- On finite traces `rules_over_finite` tracks which arguments a rule
+  uses and where its own reads exist. The fixed point is sought for
+  the whole relation. The arguments of the outer call enter only
+  [the selected round](definitions.md#comparing-rounds). A read used
+  in a comparison keeps its step and star through intervening calls.
+  An unused argument supplies no guard. A fallback expression has its
+  own reads. Tau refuses a missing argument needed to match a repeated
+  parameter, even with a star.
 - `<=` is a negation on `bv` and none on `sbf`. A formula read without its types waits
   for them (`reads_as_written`), and `explicit`, which prints the formula as written,
   takes the types from the inferred one.
@@ -422,6 +419,8 @@ chooses, over finite traces as over infinite ones.
   starred reads are added. If the start pass still needs to expand a call
   in a term or the expansion still contains a star, `calls_written_for_start`
   asks the user to put the body in place of the call.
+- A strong read passed to a definition beside a starred read in
+  its body can still lose the diagnostic for the strong read.
 - The pass can write out as many as K steps.
 
 For older specifications, [`explicit` and `explicit_valid`](../../README.md#reads-before-step-0-and-the-explicit-command)
