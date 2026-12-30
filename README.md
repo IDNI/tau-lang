@@ -1596,7 +1596,9 @@ Windows or in WebAssembly, with `bv-solve-timeout` set, or for a formula over
 `nlang`. Over finite traces `ltlsynt` runs beside the game once the game has done
 a first amount of work. Without `ltlsynt` the pipeline gives no verdict, and the
 game decides alone. A memory limit counts both; where they need more together, the game goes on
-alone. A program that `run` or `gen` makes comes from the direct route as before.
+alone. A program that `run` or `gen` makes does not depend on which of the two ends
+first: it comes from the direct route, and where a counted amount of its work
+gives none, from the pipeline.
 The [design notes](docs/design/fixpoint_route.md#why-it-is-done-this-way)
 explain where either way can take longer.
 
