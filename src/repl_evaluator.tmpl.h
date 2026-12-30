@@ -553,10 +553,12 @@ std::vector<size_t> definitions_read_with(const auto& stored, tref root,
 	positions.reserve(stored.size());
 	defs.reserve(stored.size());
 	bool all = true;
-	for (size_t i = 0; i < stored.size(); ++i) {
-		const auto& d = tau::get(stored[i]->get());
+	size_t next = 0;
+	for (const auto& stated : stored) {
+		const size_t position = next++;
+		const auto& d = tau::get(stated->get());
 		if (own.replaces(d.first())) continue;
-		positions.push_back(i);
+		positions.push_back(position);
 		const tref ref = unwrap_to_ref<node>(d.first());
 		if (!ref) all = false;
 		defs.emplace_back(ref, d.second());
@@ -609,13 +611,13 @@ result<htrefs> repl_evaluator<BAs...>::definitions_for(tref text) const {
 		// grammar read as an operation needs the text again.
 		if (!std::ranges::any_of(names_here, [&](const auto& name) {
 			return stored.calls.contains(name); })) {
-			read.push_back(defs[i]);
+			read.push_back(stored.session_def());
 			continue;
 		}
 		if (heads.empty()) {
 			for (tref h : local) heads.push_back(tau::geth(h));
 			for (size_t j : called) heads.push_back(
-				tau::geth(tau::get(defs[j]->get()).first()));
+				tau::geth(tau::get(rr_defs[j].session_def()->get()).first()));
 		}
 		tref before = nullptr;
 		// A quotation can call a local head whose body joins it only in the enclosing text.
