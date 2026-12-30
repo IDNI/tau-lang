@@ -63,9 +63,9 @@ last_day_arguments_that_meet_select_the_last_entry
 	> F
 
 # Same selection rule, asked of the comparison before revision. Low bit selects 10, high
-# bit 01. Both have value 11, so the test holds for every program.
+# bit 01. Both have value 11 at this step, but not after every past. So the offer is not 1.
 last_day_two_selected_bits_already_make_the_offer_universal
-	right o3 1
+	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 1 && (u[t] = 1 <-> o3[t]:bv[1] = 1))
 	> o9[-1]:bf<bv[2]>[2->1]({1}:bv[2],{2}:bv[2]) = 1

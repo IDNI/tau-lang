@@ -18,11 +18,11 @@ preference_uses_the_condition_for_a_future_program
 	> run 1 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 1 -> u[t] != 0))
 	> G (o2[t]:bv[1] = o1[-1]:bv[1]) && F (o2[t]:bv[1] = 1)
 
-# Both choices for o1 are available. With the preferred zero
-# actually played, the next program cannot make its step -1 a one.
+# The next program cannot make its step -1 a one, so the run does not take
+# the offer. After another past it has programs, so it is not 0.
 found_current_output_counts_as_played
 	right o1 0
-	right o3 1
+	right o3 0
 	> set output-prefer "o1=0"
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && o2[t]:bv[1] = o1[t]:bv[1] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
@@ -224,10 +224,10 @@ the_goal_keeps_one_unequal_pair_among_the_winning_moves
 	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[2] != o2[t]:bv[2])) && G ((o1[t] != o2[t] && !(o1[t] = {2}:bv[2] && o2[t] = {3}:bv[2])) -> G (o1[t] != {2}:bv[2])) && F ([t > 5] && o1[t] = {2}:bv[2])
 	> o1[-1]:bv[2] != o2[-1]:bv[2]
 
-# At zero the offer is empty and o2 must be zero. At a nonzero
-# word o2 can be one. Only the middle word keeps the goal possible.
+# After a past with another word than zero the offer has programs, so it is
+# not 0 and o2 is one. The comparison asks nothing of the o1 of this step,
+# where zero and two both keep the rule.
 a_wish_only_the_middle_winning_move_can_keep
-	right o1 2
 	right o2 1
 	> set output-prefer "o2=1"
 	> i0:tau := in console
@@ -274,12 +274,11 @@ a_wish_on_the_carrier_reads_the_played_move
 	> run 1 steps G (u[t] = o3[t]:tau && o3[t] = i0[t] && (u[t] != 0 -> o1[t]:bv[2] != 0)) && G ((o1[t] = {1}:bv[2] || o1[t] = {3}:bv[2]) -> G (o1[t] != {2}:bv[2])) && F ([t > 5] && o1[t] = {2}:bv[2])
 	> o1[-1]:bv[2] != 0
 
-# With zero put in, the quantified demand on the input is vacuous.
-# With one put in, i5 can stay one and i4 can avoid the requested x.
-# No formula for the winning values is needed to decide either case.
+# After a past with zero on o1 the quantified demand on the input is vacuous.
+# So the offer is not 0, o2 is zero, and o1 cannot keep its wish.
 a_closed_temporal_test_can_decide_the_offered_value
-	right o1 1
-	right o2 1
+	right o1 0
+	right o2 0
 	> set output-prefer "o1=1"
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 <-> o2[t]:bv[1] = 1) && (o1[t]:bv[1] = 1 -> o2[t] = 1))
@@ -310,10 +309,9 @@ a_move_can_discharge_the_goal_and_take_its_update
 	> o1[-1]:bv[2] != 0 && G (o5[t]:bv[1] = 1)
 	> F
 
-# The equality on o1 asks nothing of the player. The offer still
-# reads the output of this step. Only one lets o2 keep its wish.
+# The equality on o1 asks nothing of the player. After a past with one on
+# o1 the offer has programs, so o2 is one whatever o1 is at this step.
 a_winning_move_can_fix_an_output_simplified_out_of_the_game
-	right o1 1
 	right o2 1
 	> set output-prefer "o2=1"
 	> i0:tau := in console
@@ -355,10 +353,10 @@ the_winning_value_can_itself_be_a_set_of_programs
 	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:tau = { G (o9[t]:bv[1] = 1) }:tau) && (o3[t]:bv[1] = 1 <-> u[t] != 0))
 	> G (all x:sbf F (i4[t]:sbf = x || (o1[-1]:tau ^ { G (o9[t]:bv[1] = 1) }:tau) & i5[t]:tau = 0))
 
-# Each update compares with the bit played immediately before it.
+# After a past with one on o1 the offer has programs, so it is not 0 at either step.
 a_comparison_is_remembered_only_with_its_played_bit
 	right o1 0 1 0
-	right o3 0 1 0
+	right o3 0 1 1
 	input i2 0 1 0
 	> i0:tau := in console
 	> i2:bv[1] := in file("i2")
@@ -367,11 +365,11 @@ a_comparison_is_remembered_only_with_its_played_bit
 	> o1[-1]:bv[1] = 1
 	> o1[-1]:bv[1] = 1
 
-# o9 is absent. Even a free choice for o9 cannot change the zero
-# forced on o1.
+# o9 is absent. After a past with one on both outputs the offer has programs,
+# so it is not 0.
 a_missing_output_never_reopens_a_forced_move
 	right o1 0
-	right o3 1
+	right o3 0
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> o1[-1]:bv[1] = 1 && o9[-1]:bv[1] = 1

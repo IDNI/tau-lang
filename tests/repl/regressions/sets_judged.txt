@@ -2331,7 +2331,7 @@ sets_judged_this_12
 	right o1 1 1 0
 	> run 3 steps o2[1]:bv[1] = 1 && G ((this[t]:tau & { G ([t = 1] -> o2[t]:bv[1] = 1) }:tau' = 0) <-> o1[t]:bv[1] = 1)
 
-# i2 is read and o2 copies it. Local zero is run step 1. With those rows fixed the continuation has a winning strategy.
+# i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_01
 	right o1 1
 	input i2 1
@@ -2340,7 +2340,7 @@ sets_judged_played_01
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = i1[t] && ((u[t] != 0) <-> o1[t]:bv[1] = 1))
 	> G (o2[t]:bv[1] = i2[t]:bv[1]) && G ([t = 0] -> o2[t-1]:bv[1] = 1)
 
-# i2 is read and o2 copies it. Local zero is run step 1. With those rows fixed the continuation has a winning strategy.
+# i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_02
 	right o1 1
 	input i2 1
@@ -2349,7 +2349,7 @@ sets_judged_played_02
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = i1[t] && ((i1[t] != 0) <-> o1[t]:bv[1] = 1))
 	> G (o2[t]:bv[1] != i2[t]:bv[1]) && G ([t = 0] -> o2[t-1]:bv[1] = 1)
 
-# i2 is read and o2 copies it. Local zero is run step 3. With those rows fixed the continuation has a winning strategy.
+# i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_03
 	right o1 0 0 1
 	input i2 0 0 0
@@ -2371,7 +2371,7 @@ sets_judged_played_04
 	> F
 	> G ([run < 4] -> i2[t]:bv[1] = 0) && G (o2[t]:bv[1] != i2[t-3]:bv[1])
 
-# i2 is read and o2 copies it. Local zero is run step 1. With those rows fixed the continuation has a winning strategy.
+# i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_05
 	right o1 0
 	input i2 1
@@ -2401,7 +2401,7 @@ sets_judged_played_07
 	> F
 	> G (([t = 0] && [run >= 3]) -> o2[t]:bv[1] = i2[t+1]:bv[1])
 
-# i2 is read and o2 copies it. Local zero is run step 3. With those rows fixed the continuation has a winning strategy.
+# i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_08
 	right o1 0 0 1
 	input i2 1 0 1
@@ -2473,9 +2473,9 @@ sets_judged_played_14
 	> F
 	> G (o2[t]:bv[1] = o2[t-2]:bv[1]) && G ((O ([run = 0] && o2[t]:bv[1] = 0)) <-> (o2[t]:bv[1] = 0))
 
-# i2 is read and o2 copies it. Local zero is run step 2. With those rows fixed the continuation has no winning strategy.
+# i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_15
-	right o1 0 0
+	right o1 0 1
 	input i2 0 1
 	> i1:tau := in console
 	> i2:bv[1] := in file("i2")
@@ -2494,7 +2494,7 @@ sets_judged_played_16
 	> F
 	> G (o2[t]:bv[1] = i2[t]:bv[1]) && G ((H (![run = 0] || o2[t]:bv[1] = 1)) <-> (o2[t]:bv[1] = 1))
 
-# i2 is read and o2 copies it. Local zero is run step 2. With those rows fixed the continuation has a winning strategy.
+# i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_17
 	right o1 1 0
 	input i2 1 1
@@ -2504,7 +2504,7 @@ sets_judged_played_17
 	> F
 	> G ([t = 0] -> (i2[t]:bv[1] = o2[-1]:bv[1] || o2[t-1]:bv[1] = 1))
 
-# i2 is read and o2 copies it. Local zero is run step 2. With those rows fixed the continuation has a winning strategy.
+# i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_18
 	right o1 1 0
 	input i2 1 0
@@ -2524,9 +2524,9 @@ sets_judged_played_19
 	> F
 	> G (([t = 0] && [run >= 2]) -> o2[t]:bv[1] = i2[t+1]:bv[1])
 
-# i2 is read and o2 copies it. Local zero is run step 3. With those rows fixed the continuation has no winning strategy.
+# i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_20
-	right o1 1 1 1
+	right o1 1 1 0
 	input i2 1 0 1
 	> i1:tau := in console
 	> i2:bv[1] := in file("i2")
@@ -2535,7 +2535,7 @@ sets_judged_played_20
 	> F
 	> G ([t = 0] -> (i2[t]:bv[1] = o2[-2]:bv[1] || o2[t-2]:bv[1] = 1))
 
-# i2 is read and o2 copies it. Local zero is run step 2. With those rows fixed the continuation has no winning strategy.
+# i2 is read and o2 copies it. The offer has no program after any past.
 sets_judged_played_21
 	right o1 0 0
 	input i2 1 0
@@ -2566,7 +2566,7 @@ sets_judged_played_23
 	> F
 	> G (o2[t]:bv[1] = i2[-1]:bv[1]) && F ([t = 0] && (O ([run = 2] && i2[t]:bv[1] = 0)))
 
-# i2 is read and o2 copies it. Local zero is run step 3. With those rows fixed the continuation has no winning strategy.
+# i2 is read and o2 copies it. The offer has no program after any past.
 sets_judged_played_24
 	right o1 0 0 0
 	input i2 0 0 0
@@ -2748,7 +2748,7 @@ sets_judged_chain_16
 	> F
 	> F
 
-# The proposed o2 is always 1. The guard asks for 0.
+# The guard asks for 0 on o2. The offer repeats the bit before its start, which can be 1.
 sets_judged_guard_01
 	right o1 1 1
 	input i2 1 0
@@ -2758,7 +2758,7 @@ sets_judged_guard_01
 	> G (o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = i2[-1]:bv[1])
 	> F
 
-# The proposed o2 is always 0. The guard asks for 1.
+# The guard asks for 1 on o2. The offer repeats the bit before its start, which can be 0.
 sets_judged_guard_02
 	right o1 0 0
 	input i2 0 1
@@ -2768,7 +2768,7 @@ sets_judged_guard_02
 	> G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = i2[-1]:bv[1])
 	> F
 
-# The proposed o2 is always 0. The guard asks for 1.
+# The guard asks for 1 on o2. The offer repeats the bit before its start, which can be 0.
 sets_judged_guard_03
 	right o1 1 1
 	input i2 0 1
@@ -2778,9 +2778,9 @@ sets_judged_guard_03
 	> G (o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = i2[-1]:bv[1])
 	> F
 
-# The proposed o2 is always 1. The guard asks for 1.
+# The guard asks for 1 on o2. The offer repeats the bit before its start, which can be 0.
 sets_judged_guard_04
-	right o1 0 1
+	right o1 0 0
 	input i2 1 0
 	> i1:tau := in console
 	> i2:bv[1] := in file("i2")
@@ -2788,9 +2788,9 @@ sets_judged_guard_04
 	> G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = i2[-1]:bv[1])
 	> F
 
-# The proposed o2 is always 0. The guard asks for 0.
+# The guard asks for 0 on o2. The offer repeats the bit before its start, which can be 1.
 sets_judged_guard_05
-	right o1 0 1
+	right o1 0 0
 	input i2 0 1
 	> i1:tau := in console
 	> i2:bv[1] := in file("i2")
@@ -2798,7 +2798,7 @@ sets_judged_guard_05
 	> G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = i2[-1]:bv[1])
 	> F
 
-# The proposed o2 is always 1. The guard asks for 0.
+# The guard asks for 0 on o2. The offer repeats the bit before its start, which can be 1.
 sets_judged_guard_06
 	right o1 0 0
 	input i2 1 0
@@ -2808,9 +2808,9 @@ sets_judged_guard_06
 	> G (o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = i2[-1]:bv[1])
 	> F
 
-# The proposed o2 is always 0. The guard asks for 0.
+# The guard asks for 0 on o2. The offer repeats the bit before its start, which can be 1.
 sets_judged_guard_07
-	right o1 1 0
+	right o1 1 1
 	input i2 0 1
 	> i1:tau := in console
 	> i2:bv[1] := in file("i2")
@@ -2818,9 +2818,9 @@ sets_judged_guard_07
 	> G (o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = i2[-1]:bv[1])
 	> F
 
-# The proposed o2 is always 1. The guard asks for 1.
+# The guard asks for 1 on o2. The offer repeats the bit before its start, which can be 0.
 sets_judged_guard_08
-	right o1 1 0
+	right o1 1 1
 	input i2 1 0
 	> i1:tau := in console
 	> i2:bv[1] := in file("i2")
@@ -3252,112 +3252,112 @@ sets_judged_carried_16
 	> F
 	> F
 
-# The move fixes i2 and o2 at 0. For (a & b') <= b the possible memberships in ab are 00, 01, 10.
+# After some past. For (a & b') <= b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_01
 	right o1 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = o2[-1]:bv[1]) }:tau & { G ([t = 0] -> o2[t]:bv[1] = 1) }:tau' && ((u[t] <= { G ([t = 0] -> o2[t]:bv[1] = 1) }:tau) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 1. For (a ^ b) < b the possible memberships in ab are 00, 01, 10.
+# After some past. For (a ^ b) < b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_02
 	right o1 0
 	input i2 1
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = i2[-1]:bv[1]) }:tau ^ { G ([t = 0] -> o2[t]:bv[1] = 0) }:tau && ((u[t] < { G ([t = 0] -> o2[t]:bv[1] = 0) }:tau) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 0. For (a' | b) = 1 the possible memberships in ab are 00, 11.
+# After some past. For (a' | b) = 1 the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_03
-	right o1 1
+	right o1 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = o2[-1]:bv[1]) }:tau' | { G ([t = 0] -> o2[t]:bv[1] = 0) }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 1. For (a ^ b) = 0 the possible memberships in ab are 00, 01, 10.
+# After some past. For (a ^ b) = 0 the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_04
 	right o1 0
 	input i2 1
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau ^ { G ([t = 0] -> o2[t]:bv[1] = 0) }:tau && ((u[t] = 0) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 0. For (a & b') = 0 the possible memberships in ab are 00, 11.
+# After some past. For (a & b') = 0 the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_05
-	right o1 1
+	right o1 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = i2[-1]:bv[1]) }:tau & { G ([t = 0] -> o2[t]:bv[1] = 0) }:tau' && ((u[t] = 0) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 0. For (a' | b) = 1 the possible memberships in ab are 00, 01, 11.
+# After some past. For (a' | b) = 1 the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_06
-	right o1 1
+	right o1 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau' | { F ([t < 2] && o2[t]:bv[1] = 0) }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 1. For (a & b') < b the possible memberships in ab are 00, 01, 11.
+# After some past. For (a & b') < b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_07
-	right o1 1
+	right o1 0
 	input i2 1
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = o2[-1]:bv[1]) }:tau & { F ([t < 2] && o2[t]:bv[1] = 1) }:tau' && ((u[t] < { F ([t < 2] && o2[t]:bv[1] = 1) }:tau) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 0. For (a & b') < b the possible memberships in ab are 00, 01, 11.
+# After some past. For (a & b') < b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_08
-	right o1 1
+	right o1 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau & { F ([t < 2] && o2[t]:bv[1] = 0) }:tau' && ((u[t] < { F ([t < 2] && o2[t]:bv[1] = 0) }:tau) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 1. For (a' | b) = 1 the possible memberships in ab are 00, 01, 11.
+# After some past. For (a' | b) = 1 the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_09
-	right o1 1
+	right o1 0
 	input i2 1
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = o2[-1]:bv[1]) }:tau' | { F ([t < 2] && o2[t]:bv[1] = 1) }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 0. For (a & b') < b the possible memberships in ab are 00, 11.
+# After some past. For (a & b') < b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_10
-	right o1 1
+	right o1 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = o2[-1]:bv[1]) }:tau & { G ([t = 0] -> o2[t]:bv[1] = 0) }:tau' && ((u[t] < { G ([t = 0] -> o2[t]:bv[1] = 0) }:tau) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 1. For (a ^ b) <= b the possible memberships in ab are 00, 01, 11.
+# After some past. For (a ^ b) <= b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_11
-	right o1 1
+	right o1 0
 	input i2 1
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau ^ { F ([t < 2] && o2[t]:bv[1] = 1) }:tau && ((u[t] <= { F ([t < 2] && o2[t]:bv[1] = 1) }:tau) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 1. For (a ^ b) < b the possible memberships in ab are 00, 01, 10.
+# After some past. For (a ^ b) < b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_12
 	right o1 0
 	input i2 1
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = i2[t-1]:bv[1]) }:tau ^ { G ([t = 0] -> o2[t]:bv[1] = 0) }:tau && ((u[t] < { G ([t = 0] -> o2[t]:bv[1] = 0) }:tau) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 1. For (a ^ b) < b the possible memberships in ab are 00, 01, 11.
+# After some past. For (a ^ b) < b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_13
-	right o1 1
+	right o1 0
 	input i2 1
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = i2[-1]:bv[1]) }:tau ^ { F ([t < 2] && o2[t]:bv[1] = 1) }:tau && ((u[t] < { F ([t < 2] && o2[t]:bv[1] = 1) }:tau) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 0. For (a' | b) = 1 the possible memberships in ab are 00, 01, 10.
+# After some past. For (a' | b) = 1 the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_14
 	right o1 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = o2[-1]:bv[1]) }:tau' | { G ([t = 0] -> o2[t]:bv[1] = 1) }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 0. For (a & b') <= b the possible memberships in ab are 00, 11.
+# After some past. For (a & b') <= b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_15
-	right o1 1
+	right o1 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = i2[t-1]:bv[1]) }:tau & { G ([t = 0] -> o2[t]:bv[1] = 0) }:tau' && ((u[t] <= { G ([t = 0] -> o2[t]:bv[1] = 0) }:tau) <-> o1[t]:bv[1] = 1))
 
-# The move fixes i2 and o2 at 1. For (a' | b) = 1 the possible memberships in ab are 00, 01, 10, 11.
+# After some past. For (a' | b) = 1 the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_16
 	right o1 0
 	input i2 1

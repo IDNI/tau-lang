@@ -427,6 +427,10 @@ def draw_after(rng, live):
     source = rng.choice(('u[t]', 'i1[t]'))
     test = rng.choice(('=', '!='))
     empty = status != TAKEN
+    if not re.search(r'\brun\b|\b[OHS]\b', text):
+        # A comparison asks every past, whatever the run has played.
+        empty = not any(row[0] for row in bounded_cells([text]))
+        why = 'The offer has ' + ('no program after any past.' if empty else 'a program after some past.')
     signal = int(empty == (test == '='))
     spec = f'G ({O} = {I} && u[t] = i1[t] && (({source} {test} 0) <-> o1[t]:bv[1] = 1))'
     return (f'i2 is read and o2 copies it. {why}',
@@ -494,7 +498,8 @@ def draw_carried(rng):
 
 def draw_move(rng):
     # Even a complement of a proper nonzero set may be compared with
-    # another proposal. Evaluate the sets themselves on the played rows.
+    # another proposal. The comparison asks every past. Only sets whose
+    # comparison hangs on the past are drawn.
     bit, v = (rng.randrange(2) for _ in BITS)
     read = rng.choice(('i2[-1]', 'i2[t-1]', 'o2[-1]', 'o2[t-1]'))
     a = f'G ([t = 0] -> {O} = {read}:bv[1])'
@@ -504,14 +509,14 @@ def draw_move(rng):
     op = rng.choice(("a & b'", "a' | b", "a' & b'", "(a | b)'", "a ^ b", "a'"))
     test = rng.choice(('= 0', '= 1', '!= 0', '<= b', '= b', '< b'))
     formula = f'({op}) {test}'
-    cells = bounded_cells([a, b], [dict(i2=bit, o2=bit)])
+    if len({holds(formula, bounded_cells([a, b], [dict(i2=x, o2=x)])) for x in BITS}) == 1:
+        return None
+    cells = bounded_cells([a, b])
     result = int(holds(formula, cells))
-    if result == holds(formula, bounded_cells([a, b], [dict(i2=1-bit, o2=1-bit)])):
-        return None  # The observed bit must actually distinguish pasts.
     values = (literal(a), literal(b))
     rule = (f'G ({O} = {I} && u[t] = {substitute(op, values)} && '
             f'((u[t] {substitute(test, values)}) <-> o1[t]:bv[1] = 1))')
-    why = f'The move fixes i2 and o2 at {bit}. ' + describe(formula, cells)
+    why = 'After some past. ' + describe(formula, cells)
     return why, f'o1 {result}', (FILE, 'run 1 steps ' + rule,), (f'input i2 {bit}',)
 
 
@@ -585,10 +590,10 @@ def draw_combine(rng, mode):
         send = f'((i1[t] <= {check}) ? u[t] = i1[t] : u[t] = 0)'
         replies = [proposal, 'F']
         status, rows = Update(proposal, past).judge()
-        # The proposal determines the tested stream at every future step.
-        passed = status == TAKEN and rows[0]['o2'] == wanted
-        answer = rows[0]['o1'] if passed else old
-        why = f'The proposed o2 is always {bit}. The guard asks for {wanted}.'
+        # The bit before the start decides the tested stream, and the
+        # guard asks every past. So it fails after one of them.
+        answer = old
+        why = f'The guard asks for {wanted} on o2. The offer repeats the bit before its start, which can be {1-wanted}.'
     else:
         if mode == 'union':
             first = f'({target}) && ({pred})'
