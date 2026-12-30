@@ -1484,3 +1484,9 @@ running_rule_with_a_past_operator_beside_an_update_after_its_steps_were_dropped
 	> F
 	> G (o3[t]:bv[1] = 1)
 	> F
+
+# o2 is 1, so every program meets the update after the first step, and u is not 0. A constant
+# stands beside it and any value will do.
+rule_with_a_written_update_and_a_constant_has_a_program
+	right o2 1
+	> run 1 steps G (o2[t]:bv[1] = 1 && o1[t]:bv[8] = <:c>:bv[8] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0 && o4[t]:tau = u[t]) && F (o3[t]:bv[1] = 1)

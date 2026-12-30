@@ -8733,7 +8733,8 @@ result<data_game_verdict> solve_data_game(
 	const auto& arena = direct ? *direct : made;
 	// The same game with each value of `written` read through an input of its
 	// own. A win there holds whatever the values are, so also at every step for
-	// the ones they have; a loss says nothing.
+	// the ones they have; a loss says nothing. Nor does a win for some values of
+	// the constants, where the caller asks for all of them.
 	auto won_through_inputs = [&](const trefs& written) {
 		step_relations<node> inputs;
 		auto name_of = [](size_t i) { return "i__written" + std::to_string(i); };
@@ -8749,11 +8750,19 @@ result<data_game_verdict> solve_data_game(
 			e.label = inputs.label(e.label);
 		const data_game_work_scope small(data_game_most_work
 			? data_game_most_work : size_t{ 1 } << 20);
+		htref condition;
 		auto won = solve_data_game<node>(skeleton, read, input_props, output_props,
 			formulas, strategy, nullptr, codes_only, codes_again, &through,
-			constants_condition);
+			constants_condition ? &condition : nullptr);
 		if (!won.has_value() || won.value() != data_game_verdict::realizable
 			|| !*strategy) return *strategy = nullptr, false;
+		if (constants_condition) {
+			if (!condition) if (auto c = won_game_condition(strategy->get());
+				c.has_value() && c.value()) condition = tau::geth(c.value());
+			if (!condition || !tau::get(condition).equals_T())
+				return *strategy = nullptr, false;
+			*constants_condition = condition;
+		}
 		auto& played = **strategy;
 		for (size_t i = 0; i < written.size(); ++i)
 			if (const auto s = played.index.find(name_of(i)); s != played.index.end())
