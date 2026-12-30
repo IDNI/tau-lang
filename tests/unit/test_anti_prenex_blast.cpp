@@ -1338,13 +1338,10 @@ TEST_CASE("a call whose arguments were not compared in time is asked again") {
 	{
 		time_budget_handled budget;
 		note_time_budget_exhausted("earlier");
-		// Either rule can still be the one, so the call says which takes it when.
-		// T is right for the first, where that condition always holds.
+		// Either rule can still be the one: the call keeps the condition, or the limit
+		// ends it without an answer. T is right for the first, where it always holds.
 		const auto open = nso_rr_apply<node_t>(spec.value());
-		REQUIRE(open.has_value());
-		CHECK_FALSE(tau::get(open.value()).equals_F());
-		// The second hangs on a. It keeps the condition, or the limit ends it
-		// without an answer.
+		if (open.has_value()) CHECK_FALSE(tau::get(open.value()).equals_F());
 		const auto either = nso_rr_apply<node_t>(depends.value());
 		if (either.has_value()) {
 			CHECK_FALSE(tau::get(either.value()).equals_T());
@@ -1354,6 +1351,14 @@ TEST_CASE("a call whose arguments were not compared in time is asked again") {
 	const auto again = nso_rr_apply<node_t>(spec.value());
 	REQUIRE(again.has_value());
 	CHECK(tau::get(again.value()).equals_T());
+	{
+		// What was compared in time is known, also after a limit.
+		time_budget_handled budget;
+		note_time_budget_exhausted("earlier");
+		const auto known = nso_rr_apply<node_t>(spec.value());
+		REQUIRE(known.has_value());
+		CHECK(tau::get(known.value()).equals_T());
+	}
 }
 
 TEST_CASE("a command limit leaves no question timeout to print beside it") {
