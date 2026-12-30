@@ -243,6 +243,11 @@ add_repl_test(solver_paths-cast_lent_width_rejects_constant
 add_repl_test(solver_paths-min_option_without_parentheses
 	"solve --min x = y" "put the formula in parentheses to pass an option: solve --min \\(x = y\\)" NO_TRACE
 	FAIL_REGEX "temporal quantifier|solution: ")
+# a type option before an unparenthesized equation reads as two semantic
+# negations of `s & b & f & x`: solve says so and names the parenthesized form
+add_repl_test(solver_paths-type_option_without_parentheses
+	"solve --sbf x = y" "put the formula in parentheses to pass an option" NO_TRACE
+	FAIL_REGEX "temporal quantifier|solution: ")
 add_repl_test(solver_paths-min_option_with_parentheses
 	"solve --min (x = y)" "solution: \\{" NO_TRACE)
 # beside a conjunction the two negations sit on its first operand
