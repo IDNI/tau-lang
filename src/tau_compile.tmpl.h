@@ -649,7 +649,7 @@ result<ltl_aba_solution<Node>> verdict_machine(tref fm,
 	if (tau::get(fm).find_top(is_uconst<Node>)) {
 		// The values `run` plays the spec with: chosen once, before the
 		// first step, from those the game is won for.
-		auto cond_r = ltl_constants_condition<Node>(fm);
+		auto cond_r = ltl_constant_witness<Node>(fm);
 		tref cond = cond_r.has_value() ? cond_r.value() : nullptr;
 		if (!cond || tau::get(cond).equals_F()) {
 			r.merge(std::move(cond_r));

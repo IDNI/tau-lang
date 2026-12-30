@@ -1449,9 +1449,10 @@ inline void count_abstraction_strategy(report& rep) {
 	rep.count("ltl_abstraction_strategy", (size_t) 1);
 }
 
-/** @internal @copydoc ltl_constants_condition @endinternal */
+enum class constants_needed { one_win, full_region };
+
 template <NodeType node>
-result<tref> ltl_constants_condition(tref fm)
+static result<tref> winning_constants(tref fm, constants_needed need)
 {
 	using tau = tree<node>;
 	result<tref> r;
@@ -1464,7 +1465,7 @@ result<tref> ltl_constants_condition(tref fm)
 		tref as_constants = output_reads_before_start_as_constants<node>(
 			inputs_before_start_as_outputs<node>(fm), &before);
 		if (!before.empty()) {
-			TAU_TRY(tref w, ltl_constants_condition<node>(as_constants));
+			TAU_TRY(tref w, winning_constants<node>(as_constants, need));
 			TAU_TRY(tref condition,
 				some_values_before_start<node>(w, before));
 			return r.with_value(condition);
@@ -1534,9 +1535,12 @@ result<tref> ltl_constants_condition(tref fm)
 	if (sufficient_only && game->verdict == realizable) {
 		auto covered = winning(*game);
 		if (covered.has_value() && covered.value()
-			&& tau::get(covered.value()).equals_T()) {
+			&& (tau::get(covered.value()).equals_T()
+				|| (need == constants_needed::one_win
+					&& !tau::get(covered.value()).equals_F()))) {
+			const tref region = covered.value();
 			r.append(std::move(covered).report());
-			return r.with_value(tau::_T());
+			return r.with_value(region);
 		}
 	}
 	// Keep the hidden game in scope while reading its strategy.
@@ -1565,6 +1569,16 @@ result<tref> ltl_constants_condition(tref fm)
 	}
 	TAU_TRY(tref condition, winning(*game));
 	return r.with_value(condition);
+}
+
+template <NodeType node>
+result<tref> ltl_constants_condition(tref fm) {
+	return winning_constants<node>(fm, constants_needed::full_region);
+}
+
+template <NodeType node>
+result<tref> ltl_constant_witness(tref fm) {
+	return winning_constants<node>(fm, constants_needed::one_win);
 }
 
 // ── Multi-state Mealy → safety formula ───────────────────────────────────────

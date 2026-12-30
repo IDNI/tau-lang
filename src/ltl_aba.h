@@ -568,6 +568,11 @@ result<std::optional<tref>> fixpoint_route_constants(tref fm);
 template <NodeType node>
 result<tref> ltl_constants_condition(tref fm);
 
+/// A sufficient region for choosing one winning assignment. Only a
+/// proved loss returns F. Never complement this region to infer a loss.
+template <NodeType node>
+result<tref> ltl_constant_witness(tref fm);
+
 // ── Explain pipeline ─────────────────────────────────────────────────────────
 
 /**

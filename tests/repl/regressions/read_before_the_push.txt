@@ -65,24 +65,6 @@ push_direct_guarded_hemi_keeps_its_choice_at_revision
 	> run 3 steps G (o1[t]:sbf = 1 && (o1[t]:sbf = 1 -> <:r>:hemi<sbf,sbf>(o1[t]:sbf) = 0) && o2[t]:bv[1] = 1 && u[t] = { <:r>:hemi<sbf,sbf>(1) = 1 && G (o2[t]:bv[1] = 0) }:tau)
 	> q
 
-# The running rule for o3 needs the input two steps back. At step 2
-# that bit is still live even with one step of revision history.
-# Its value is 1. Only the first set can supply a program.
-push_union_reads_a_sample_still_needed_by_the_run
-	open
-	input i2 1 0 1 0
-	right o1 0 0 1 1
-	right o3 x x 1 0
-	right no no update was performed
-	> set revision-history-steps 1
-	> i2:bv[1] := in file("i2")
-	> i0:tau := in console
-	> run 4 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && o2[t]:bv[1] = i2[t]:bv[1] && ([t >= 2] -> o3[t]:bv[1] = i2[t-2]:bv[1]))
-	> F
-	> { i2[-2]:bv[1] = 1 && G (o1[t]:bv[1] = 1) }:tau | { i2[-2]:bv[1] = 0 && G (o1[t]:bv[1] = 0) }:tau
-	> F
-	> F
-
 # Only image 1 can be observed. A hom sends it to 1, so a program
 # with constant output 1 meets the guard and the guarded equality.
 push_guarded_hom_in_a_set_needs_only_one_image

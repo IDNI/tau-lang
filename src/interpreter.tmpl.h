@@ -2051,7 +2051,7 @@ result<interpreter<node>> interpreter<node>::play(tref spec,
 	// left for a step to read. The constants of a tau value belong to
 	// its own specification.
 	if (tau::get(spec).find_top(is_uconst<node>)) {
-		auto cond_r = ltl_constants_condition<node>(spec);
+		auto cond_r = ltl_constant_witness<node>(spec);
 		tref cond = cond_r.has_value() ? cond_r.value() : nullptr;
 		if (!cond && answered_by_a_rule<node>(r, spec, cond_r.report()))
 			return r;
@@ -8854,7 +8854,7 @@ struct interpreter<node>::revision_steps {
 	result<tref> values_won(tref fm) {
 		const tref c = choice_in<node>(fm);
 		if (!c) return from_here(fm, [&] {
-			return ltl_constants_condition<node>(fm); });
+			return ltl_constant_witness<node>(fm); });
 		const size_t type = tau::get(c).get_ba_type();
 		result<tref> r;
 		std::optional<result<tref>> open;
@@ -8863,7 +8863,7 @@ struct interpreter<node>::revision_steps {
 			const tref way = with_choice<node>(fm, c, x);
 			if (tau::get(way).equals_F()) continue;
 			auto won = values_won(way);
-			if (!won.has_value()) {
+			if (!won.has_value() || !won.value()) {
 				// with more time the same question can choose this way
 				if (!time_budget_exhausted().empty()) return won;
 				open = std::move(won);
