@@ -58,7 +58,7 @@
 	3. [Grammar Integration](#grammar-integration)
 	4. [Temporal Formula Visualization](#temporal-formula-visualization)
 	5. [AI Assistant](#ai-assistant)
-8. [Developer infrastructure for ω-categorical synthesis](#developer-infrastructure-for-ω-categorical-synthesis)
+8. [Developer infrastructure](#developer-infrastructure)
 	1. [Core synthesis algorithms](#core-synthesis-algorithms)
 	2. [Supporting infrastructure](#supporting-infrastructure)
 9. [The C++ API and language bindings](#the-c-api-and-language-bindings)
@@ -578,7 +578,7 @@ path, so `tau compile` refuses it without `-o`.
 | `--sdk-dir <dir>` | directory of the tau SDK, the directory that holds `TauConfig.cmake`. The default is `TAU_SDK_DIR`, else the SDK found beside the running tau; `--sdk-dir` wins over `TAU_SDK_DIR` |
 | `-D NAME=VALUE` | cmake cache variable for the emitted project configure (repeat as needed). A value wins over the preset |
 | `-G <generator>` | cmake generator for the emitted project configure |
-| `--machine` | play ltlsynt's verified machine of a `bv[1]` LTL spec as a table (see `tau gen --machine` above) |
+| `--machine` | play a verified machine of a `bv[1]` LTL spec as a table (see `tau gen --machine` above) |
 
 The cmake build has no timeout of its own: it runs to its end, or stops, and
 the compile fails, when the command reaches its `--time-limit` (the time it has
@@ -845,12 +845,15 @@ spec        => [ definitions ] (semantic_spec | term) [ "." ]
              | [ definitions ] semantic_spec
                ("." (semantic_spec | function_def | predicate_def
                      | stream_def | type_def))+ [ "." ]
-definitions => ( (function_def | predicate_def | stream_def | type_def) "." )+
+definitions => ( (function_def | predicate_def | stream_def | type_def
+                  | overflow_directive | rounding_directive) "." )+
 semantic_spec => local_spec | "-" semantic_spec | "(" semantic_spec ")"
                | semantic_spec "&&&" semantic_spec
                | semantic_spec "|||" semantic_spec
 ```
-where `type_def` declares an abstract data type (see
+where an `overflow_directive` is `overflow on` or `overflow off`, a
+`rounding_directive` is `rounding` and the name of a [rounding mode](#floating-point),
+`type_def` declares an abstract data type (see
 [Abstract data types](#abstract-data-types)), a `semantic_spec` combines whole
 specifications with the operations of type tau, `-` the complement, `&&&`
 the intersection and `|||` the union of their sets of programs, above every
@@ -911,7 +914,8 @@ can be provided as explained in subsection
 and a memory position such as `%1` stands for the formula stored there (see
 [Memory related commands](#memory-related-commands)). A specification file
 may also hold the parts `overflow on.` and `overflow off.` (see
-[Typed widths: `overflow off`](#typed-widths-overflow-off)).
+[Typed widths: `overflow off`](#typed-widths-overflow-off)) and a
+[rounding mode](#floating-point), as `rounding even.`.
 
 The symbols used have the following meaning, where a formula is a `local_spec`:
 
@@ -1081,12 +1085,12 @@ definition move together. The same applies to the selected round of a
 recurrence. A future operator that a plain definition brings in leaves the
 conjuncts beside it as written, statements of their own. This also applies
 in a specification read whole, such
-as a file or a string given to the API, too.
+as a file or a string given to the API.
 The result of a command that rewrites a formula, such as `normalize` or `dnf`,
 is the rewritten formula. A forward reference in the offsets of a recurrence
 relation is refused.
 
-Past LTL via lookback indices on io_vars (`i1[t-k]`, `o1[t-k]`) is the
+Past LTL via lookback indices on streams (`i1[t-k]`, `o1[t-k]`) is the
 preferred way to express history constraints.  The `S` and `T` operators provide
 an alternative surface syntax. A decision remembers one bit for each `S`,
 `ψ ∨ (φ ∧ the bit one step back)`, and reads `T` as the dual
@@ -2171,7 +2175,7 @@ an error, and tau exits with 1. A count above the largest value it holds is an
 error too, never a wrapped value; only `time-limit` and `memory-limit` take their
 largest value instead. Zero is a value, not an absence. For every
 cap here it means unlimited, and for a timeout it means no limit, unless the
-text or the table says otherwise. Three variables belong to no option, all
+text or the table says otherwise. The following variables belong to no option, all
 hooks of the tests: `TAU_TEST_DATA_GAME_MAX_NODES` caps the node table of
 the data game (0, the default, leaves the table its own caps), and a value
 that is no count is an error too; `TAU_TEST_DATA_GAME_NO_FORMULAS=1` plays
@@ -2277,8 +2281,7 @@ plays the game on the machine that `ltlsynt` found. `ltl` shows that machine as 
 `G(φ)` formula: a strategy of one state (common for F, G(F), R, W) by the guard of its
 loop, one of more states with outputs of its own (`o__ltl_ms0__`, `o__ltl_ms1__`, …)
 that hold the state in binary, ⌈log₂ k⌉ of them for k states. The self-check of a
-realizable verdict says that it did not run for a set of programs that reads `this`,
-whose program has no text of its own to give for it.
+realizable verdict says that it did not run for a set of programs that reads `this`.
 
 ### Operator precedence
 
@@ -2645,7 +2648,7 @@ it then has no effect.
   input 0, and `{always (u[t]:tau = 0)}:tau = 0` is F, since 0 can be
   written to `u`. No complete procedure is known for a decision that does
   follow the revisions: a specification that revises itself through `u` can
-  carry out an unbounded computation. That is a known gap, kept as research.
+  carry out an unbounded computation.
 - **Nesting depth**: the parser shapes a parse tree with a stack frame per
   level, so an input whose parse tree, before the parser shapes it, has more
   levels than the stack of the thread that reads it holds is refused with a
@@ -2879,7 +2882,7 @@ last read `sat { always o1[t]:sbf = i1[t]:sbf }:tau &
 (`F`).
 
 When several complements meet in one intersection, the compiled
-specification adds a few hidden carrier inputs `w_ps_u<j>`, which fix the
+specification adds a few hidden inputs `w_ps_u<j>`, which fix the
 universe of inputs the complements are read over. A run feeds them and never
 prints them. A program is outside `{ S }:tau` as soon as one input sequence
 makes it break `S`. A program in `x | y` must meet one side for every input.
@@ -2893,8 +2896,8 @@ follow the predictions from the value chosen before step 0 on, `S` fails".
 A union gets one hidden output `w_ps<n>_b`, constant from before step 0,
 that selects the side whose clauses hold. The compiled specification is
 realizable exactly when the set has a program, and that is how `sat`,
-`valid`, `realizable` and the comparisons of tau values decide it. These
-hidden streams belong to the system. A specification may not name them,
+`valid`, `realizable` and the comparisons of tau values decide it. The
+hidden outputs belong to the system. A specification may not name them,
 `ltl` names them first so that its trace can be read, and a run solves them
 at every step and never prints them. At step 0 they read values the system
 chose before it. Two
@@ -3896,7 +3899,7 @@ properties of its kind:
 
 | Type | What `h` keeps | Example |
 |---|---|---|
-| `hemi<A,C>` | `h(0) = 0`, `h(x \| y) = h(x) \| h(y)` | who has a report in `x`; over `bv[8]`, `x << 1` |
+| `hemi<A,C>` | `h(0) = 0`, `h(x \| y) = h(x) \| h(y)` | who has a report in `x`; over `bv[8]`, `x << {1}` |
 | `hom<A,C>` | all operations: `h(1) = 1` and `h(x') = h(x)'` as well | a renaming; over `bv[8]`, a rotation |
 | `xhemi<A,C>` | `h(0) = 0`, `h(x ^ y) = h(x) ^ h(y)` | over `bv[8]`, a parity or a CRC |
 | `gh<A,C>` | on functions: all operations and the constants | putting functions in the place of the arguments |
@@ -3955,13 +3958,13 @@ An update is a value at its own depth until it is applied. Its operator
 must then agree with every choice the run has already made at that name.
 
 A definition can apply a constant operator on one element algebra.
-A predicate can also use images from a finite word domain in a
+A predicate can also use images from `bv[n]` in a
 different element algebra. After
 `J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = x`, the question `sat J({p}:sbf)`
 gives `T`. The identity fixes every element.
 
 Calls at different indices of a recurrence use the same operator.
-Fixed arguments reuse their images. On a word domain the images of
+Fixed arguments reuse their images. On `bv[n]` the images of
 the individual bits determine the operator, so Tau can compare rounds
 for each choice of those images. On an infinite domain a step that
 applies the operator to the previous result can need new images forever.
@@ -4162,7 +4165,7 @@ act on the bits and are the same in all. The table gives the new operators for
 | `min(x, y)`       | unsigned minimum of two bitvectors                     |
 | `max(x, y)`       | unsigned maximum of two bitvectors                     |
 | `-x`              | the opposite, `0 - x`                                  |
-| `abs(x)`          | the magnitude of a signed value, of type `int[n]` only |
+| `abs(x)`          | the magnitude of a signed or floating-point value; refused on `bv[n]` |
 | `(int[n])`        | cast of a term to a signed integer of width `n`        |
 
 ### Quantifiers over bitvectors
@@ -4243,7 +4246,7 @@ i1[2] : bv[8] := 255
 o1[2] := 255
 ```
 
-An input takes every form a formula takes, `{ 300 }`, `{ #x12c }`, each with
+An input takes `{ 300 }` and `{ #x12c }`, each with
 or without its type, `{ 300 }:bv[24]`, and the bare `300`, `#x12c` and `#b101`
 besides. A formula takes a bare `300` too, but bits in braces only, `{ #x12c }`. An
 input with a type needs the braces, so `300:bv[24]` is refused there. A value too
@@ -4515,7 +4518,7 @@ the value of a quotient or remainder at zero. See
 
 Under `overflow on`, Tau warns about reachable operations with no exact
 result. After `realizable` or `unrealizable` in the
-REPL, and after the string `realizable` and `unrealizable` of the C++ API,
+REPL, and after `realizable` and `unrealizable` of the C++ API called with a text,
 Tau warns once per operation of the specification that a run reaches
 without an exact value (the Python bindings give no overflow warning):
 
@@ -4694,7 +4697,7 @@ syntax:
 | `a % b`                                 | `W(b)`                                                  |
 | `min(a, b)`, `max(a, b)`                | `max(W(a), W(b))`                                       |
 | `a'`, `a & b`, `a \| b`, `a ^ b`, `!&`, `!\|`, `!^` | the operands' width, which must be one; a sum or a product counts at its own width: `(x:bv[8] + y:bv[8]) & {15}:bv[9]` has 9 bits, and `(x:bv[8] + y:bv[8]) & z:bv[8]` is refused |
-| `(bv[n]) a`                             | `n`: narrowing drops the high bits, widening zero-extends |
+| `(bv[n]) a`                             | `n`: narrowing drops the high bits, widening extends `a` by its own type (an `int` by copies of its top bit) |
 | `(bv) a`                                | `W(a)`, also beside a side of another width: `(bv) y:bv[8] = x:bv[4]` is refused (write the width, `(bv[4]) y:bv[8] = x:bv[4]`; under `overflow on` it narrows `y` to 4 bits) |
 | `fall x t`, `fex x t`                   | `W(t)`, which must be the width of `x`                  |
 | a call `f(a1, ...)`                     | the width of the result of `f`. Each argument must match its parameter. |
@@ -4911,15 +4914,16 @@ parse runs none of its commands.
 
 ### Exact (widened) arithmetic mode
 
-Everything above is *modular*: intermediate results wrap silently at the
+Under `overflow on` arithmetic is *modular*: intermediate results wrap silently at the
 operands' declared width, so a computation that must not overflow has to be
-reasoned about with the guard patterns above, or, for addition and
-subtraction only, with the `min`/`max` idiom that closes this section. Tau
+reasoned about with the guard patterns of
+[checked and saturating arithmetic](#overflow-checked-and-saturating-arithmetic), or, for addition and
+subtraction only, with its `min`/`max` idiom. Tau
 also offers an opt-in **exact (widened) arithmetic mode** that instead
 computes each atomic formula's arithmetic exactly, as over the naturals, at
 whatever width is needed to avoid any overflow, and truncates only once, at
 the point where a result is actually stored. Under this mode the
-checked-multiplication gap admitted just above disappears: `min(i1*i2, K)`
+checked-multiplication gap admitted there disappears: `min(i1*i2, K)`
 becomes a correct, guard-free saturating multiplication.
 
 The mode is about `bv[n]`: the arithmetic of `int[n]` stays modular under it,
@@ -4935,8 +4939,7 @@ with:
   whether Tau is run as a REPL or given a specification file directly.
 * the matching REPL options `bv-widening` (on/off, `set bv-widening on`) and
   the retired `bv-max-width` (numeric, `set bv-max-width <n>`, no effect; `0`
-  sets the default 65535 again) — like `bv-case-split`, a BA-declared option with no
-  dedicated `api<node>` setter of its own.
+  sets the default 65535 again); the C++ API sets them by name, like `bv-case-split`.
 
 **Semantics.** For every bitvector atomic formula (an equality, a
 comparison, an interval), the mode computes, bottom-up, the minimum width
@@ -4944,7 +4947,7 @@ comparison, an interval), the mode computes, bottom-up, the minimum width
 
 | Node                                     | Needed width                                               |
 |------------------------------------------|------------------------------------------------------------|
-| variable, io_var, constant               | the atom's own declared or inferred width `w` (a leaf's own type is not consulted separately) |
+| variable, stream, constant               | the atom's own declared or inferred width `w` (a leaf's own type is not consulted separately) |
 | a cast `(bv[n]) a`                       | `n`: what stands under it is computed as without the mode   |
 | `a + b`                                  | `max(width(a), width(b)) + 1`                               |
 | `a - b`                                  | `max(width(a), width(b))`                                   |
@@ -5173,7 +5176,7 @@ and keep it for the whole run rather than switching it between steps.
   `!^`) act at `W`, not at the operand's own declared width, because every
   operator in the atom runs at the atom's computed width. So `x'` means
   `2^W - 1 - x`, not the base-width complement zero-extended — meaning the
-  saturating idiom `min(i2, i1')` from the previous section does not mean
+  saturating idiom `min(i2, i1')` of [checked and saturating arithmetic](#overflow-checked-and-saturating-arithmetic) does not mean
   "clamp against `i1`'s own maximum" once `i1'` is computed at some wider
   `W`:
 
@@ -5256,7 +5259,7 @@ expensive. For example, in
 `valid all x all y ((x:bv[64]*y:bv[64])/y = x || y = {0}:bv[64])`
 the product grows to 128 bits. The width cap also applies under quantifiers.
 
-The guard idioms from the previous section are for the default mode. With the
+The guard idioms of [checked and saturating arithmetic](#overflow-checked-and-saturating-arithmetic) are for the default mode. With the
 exact mode on, the constant threshold and the two forms of the subtraction stay
 correct. The two forms of the saturating addition and the round-trip test
 `(a * b) / b = a` do not: they look for a wrap that the exact computation no
@@ -5580,7 +5583,7 @@ reach a less specific rule that moves only one index. Passing equal
 arguments to the outer fixpoint call alone does not restrict its rounds.
 If Tau cannot establish a bound for all the calls it follows, it refuses
 the fixpoint call. In that case write the index, as in `r[8]()`.
-A call with a `fallback` clause and no empty place in its index is refused, and so is a
+A call with a `fallback` clause whose indexes are all written is refused, and so is a
 fixpoint call of a relation with initial conditions only, or one whose steps need a
 call that comes back to itself.
 
@@ -5737,9 +5740,7 @@ The values need no order.
   would have to be tested by a repeated parameter in a head, as in
   `h(x, x)`. See [Finite traces (LTLf)](#finite-traces-ltlf).
 - **An uninterpreted constant as an index**: with `g[0](x:sbf) := F` and
-  `g[n](x:sbf) := T` the call `g[<:c>](0:sbf)` is refused. The proposed reading
-  gives `<:c>` one index for the whole query. Then `sat` would ask whether
-  the call holds at some index and `valid` whether it holds at every index.
+  `g[n](x:sbf) := T` the call `g[<:c>](0:sbf)` is refused.
 - **Comparing values that read calls no rule resolves**: the fixpoint
   enumeration, and the equalities and equivalences the normalizer decides,
   compare two values for every meaning of the calls that no rule resolves
@@ -5877,12 +5878,12 @@ communication with the outside world, so to speak.
 We currently have two kinds of them: input streams and output streams.
 The syntax is given by
 
-`stream_variable => name "[" (index | variable "+" number) ["*"] "]"`
+`stream_variable => name "[" (index | variable ("+" | "-") number) ["*"] "]"`
 
 where `name` is a sequence of letters, numbers and `_` starting with a letter, and
 `index` is defined in subsection
 [Functions and predicates](#functions-and-predicates); `variable "+" number`
-reads ahead. Hence, `o1[t]`, `i1[t]`, `sensor[t]`, `log_out[t-1]` and `o1[t+1]`
+reads ahead and `variable "-" number` back. Hence, `o1[t]`, `i1[t]`, `sensor[t]`, `log_out[t-1]` and `o1[t+1]`
 are all valid stream variables. A negative position, `o1[-1]`, is refused
 outside an update and the text of a `:tau` constant (see
 [Pointwise revision details](#pointwise-revision-details)).
@@ -5890,7 +5891,8 @@ outside an update and the text of a `:tau` constant (see
 A `*` after a fixed position or a shifted index (`o1[3*]`, `o1[t+1*]`,
 `o1[t-1*]`, not `o1[t*]`) marks a weak read. It matters only where the read falls
 outside the trace: past the end of a finite trace or before step 0. Over finite
-traces a plain read makes its comparison false there, and a starred one true (see
+traces a plain read makes `=`, `<` and `>` false there and their negations (`!=`, and on a total
+order `<=` and `>=`) true, and a starred read the other way round (see
 [Finite traces (LTLf)](#finite-traces-ltlf)). On infinite traces a read ahead or
 at a fixed step has a value, starred or not.
 
@@ -6566,16 +6568,16 @@ gives `x := { 0 }:qlt` and `b := { 0 }:sbf`. If the only solutions are
 Beside a variable of another type, several variables of one type also follow
 the product order: `solve --max (x:bv[4] + y:bv[4] = {5}:bv[4] && b:sbf = 0)`
 has no greatest solution, since `(14, 7)` is not below `(15, 6)`, while
-without `b` the answer is `x := 15`, `y := 6`.
+without `b` the answer is `x := { 15 }:bv[4]`, `y := { 6 }:bv[4]`.
 Values that an atom relates across types, as a cast relates two widths of
 bitvectors, are solved together and follow the same order:
-`solve --max ((bv[8]) x:bv[4] = y:bv[8])` gives `x := 15` and `y := 15`.
+`solve --max ((bv[8]) x:bv[4] = y:bv[8])` gives `x := { 15 }:bv[4]` and `y := { 15 }:bv[8]`.
 A formula that folds to `T` constrains no variable, in any type: plain `solve`
 prints an empty solution block, and every value is a solution. With `--min`
 or `--max`, a variable of a Boolean algebra or a bitvector type that the
 simplified formula does not constrain takes the least or greatest value of its type:
 `solve --max (b:sbf = b)` gives `b := { 1 }:sbf`.
-`always o1[t]:qlt != o2[t]:qlt` runs as `o1 := 0`, `o2 := 1`.  When no
+`always o1[t]:qlt != o2[t]:qlt` runs with `o1[0] := 0`, `o2[0] := 1`.  When no
 strategy exists, `run` refuses the specification: as unrealizable when the
 game decides it, and with `Tau specification is unsat` when its `always` part
 alone does, as for `always i1[t]:qlt < {1}:qlt`.
@@ -6669,7 +6671,7 @@ is shorter. If it matters which one is taken, say it in the specification
 On a stream a string is typed with its quotes, or by its bytes as `#x00ff`, one to a line and
 without the braces and the type. It is printed the same way. The empty string is a string
 like any other, so a program that has nothing to say at a step says so on a `bv[1]` output
-beside the text, as `shown` does in the example below.
+beside the text, as `shown` does in `examples/ask_check_again`. For example:
 
 ```
 tau> run always (o1[t]:str = i1[t]:str)
@@ -6739,8 +6741,7 @@ The canonical halfspace H_{w,b} is:
 2. **No equalities**: for any v ≠ 0, exactly one of {⟨v,x⟩ ≤ c} and
    {⟨v,x⟩ ≥ c} is canonical, so {⟨v,x⟩ = c} is never expressible.
 3. **Atomless**: every non-empty element has non-empty interior (because no
-   equalities → full-dimensional cells).  This is the defining property of an
-   atomless Boolean algebra.
+   equalities → full-dimensional cells), so it has a non-empty proper part.
 4. **1D reduction**: when d = 1, H_{w,b} gives exactly the half-open intervals
    `[a, b)` of `qint`.
 
@@ -6771,7 +6772,7 @@ past 4096) and `hsb-max-dnf-clauses` (UNKNOWN past 1048576 cells), which used
 to cap them, are retired: they stay settable (`--hsb-max-dimension`, `set
 hsb-max-dnf-clauses`, `TAU_HSB_MAX_DIMENSION`) but have no effect.
 
-**Parsed constant syntax.** The `parse_hsb` function accepts:
+**Constants.** A constant is written as:
 
 | Input | Meaning |
 |-------|---------|
@@ -7314,8 +7315,8 @@ operand is read at earlier steps: write the guard inside it, as in
 `&&` is false: `F ([t > 0] -> o1[t-1] = 1)` holds at step 0 already, while
 `F ([t > 0] && o1[t-1] = 1)` needs a step whose value is 1. Fixed positions
 (`o1[3]`), reads at `t`
-and forward reads (`o1[t+1]`) need no cover. All time variables name the
-same step, so `[s > 0]` covers `o1[t-1]` too. The formula `φ` of a semantic
+and forward reads (`o1[t+1]`) need no cover. All time variables except `run` (see
+[Pointwise revision details](#pointwise-revision-details)) name the same step, so `[s > 0]` covers `o1[t-1]` too. The formula `φ` of a semantic
 negation `-φ` is a specification of its own: its reads are covered only by
 a guard inside it, and they do not move the start of the statement around
 it. On infinite traces `explicit -φ` writes the starts of `φ` into it as guards
@@ -8285,7 +8286,7 @@ the Mealy semantics of TLSF says,
 `INITIALLY -> (PRESET && ((G REQUIRE) -> (ASSUME -> ((G ASSERT) && GUARANTEE))))`,
 with an empty section left out. Strict and Moore semantics are refused, and so is a `TARGET` other than Mealy. The
 result can be decided with `realizable` or given to `tau gen --aiger`. As in
-SyFCo, a name is read whole, so `Go` and `grantRead` are signals, and an
+SyFCo, a name is read whole, so `grantRead` is a signal, and an
 operator letter `U`, `R` or `W` that touches a name on one side only, as in
 `aU b` or `a Ub`, is refused with its line and column. TLSF basic asks for
 parentheses around each binary operator. Where they are left out and the
@@ -8392,11 +8393,14 @@ algebras of its pack, as `tau --version` does.
 * `reset`: returns the session to the state it started in. It stops a run in
   progress, clears the history, the definitions, the input/output streams and
   the caches, and frees the memory nothing uses any more. The arithmetic returns
-  to `overflow on`. Options keep their values.
+  to `overflow on` and `rounding even`. Options keep their values.
 
 * `overflow on|off`: selects the bitvector arithmetic of what follows, until
   the next `overflow` directive: `on` wraps at the declared width (the
-  default for now), `off` types widths (see [Typed widths](#typed-widths-overflow-off)).
+  default), `off` types widths (see [Typed widths](#typed-widths-overflow-off)).
+
+* `rounding even|away|up|down|zero`: selects the [rounding](#floating-point) of
+  floating-point arithmetic, `even` by default.
 
 ## **REPL options**
 
@@ -8735,8 +8739,7 @@ verdict. Zero never carries a table.
 
 * `compile-build-timeout`: no effect. The cmake build of `tau compile` has no
 timeout of its own: only the `time-limit` or `memory-limit` of the command
-stops it. 0 by default. (It used to stop the build after 3600 seconds, whatever
-limits the user had set.)
+stops it. 0 by default.
 
 * `bf-dependence-max-nodes`: cap on the BDD nodes the syntactic variable
 simplification builds to tell whether a Boolean function depends on a
@@ -8828,13 +8831,13 @@ recurrence relations. See the Tau Language section
 the Tau Language section [Abstract data types](#abstract-data-types) for more
 information.
 
-* `<name> [: <type>] := in console | in file(<filename>)`: defines an input stream
+* `<name> [: <type>] := in console | in file("<filename>")`: defines an input stream
 variable. The input variable can read values from the console or from a provided
 file. A value is written bare (`3`, `#x01`) or as a specification writes a
 constant (`{ 3 }:qlt`, `{ #x01 }:bv`); the type after the braces must be the
 stream's type or its family.
 
-* `<name> [: <type>] := out console | out file(<filename>)`: defines an output
+* `<name> [: <type>] := out console | out file("<filename>")`: defines an output
 stream variable. The output variable can write values to the console or into a
 file.
 
@@ -8888,23 +8891,19 @@ When you copy a result, keep the signs, parentheses and types Tau prints.
 They distinguish the following readings.
 
 * In `1 <= o1[0]:sbf S&i1[0]:sbf <= 1`, `S` is a factor. A space in
-  place of `&` would make it *since*. Keeping the sign costs one character
-  in `yS&z` and none when it replaces a space. The same rule covers words
+  place of `&` would make it *since*. The same rule covers words
   such as `until` spelled by several factors and calls that can be formulas.
 * In `x <= (fall b1 Sy) <= z` with `charvar` off, the parentheses keep
-  `Sy` together. They add two characters.
+  `Sy` together.
 * In `f(x)fallback&g(z)` the letters of `fallback` are factors. In
-  `n&o1[0]:sbf = 0` the `n` is a factor too. Each sign replaces a space.
-* In `(p() fallback first) U z = 0`, the call ends before `U`. The
-  parentheses add two characters. This also applies to `last`.
+  `n&o1[0]:sbf = 0` the `n` is a factor too.
+* In `(p() fallback first) U z = 0`, the call ends before `U`. This also applies to `last`.
 * In `g((fex b2, b1 b2 b1))`, the two binders belong to one argument.
-  One pair of parentheses adds two characters for the whole list.
-* A quantifier inside a call or a fallback starts a new list. For example,
-  `f(fex b1 b1)` needs `fex ` where a stray comma and space would leave
-  the binder missing. The extra length is the keyword length minus one.
+* A quantifier inside a call or a fallback starts a new list, as `fex` does in
+  `f(fex b1 b1)`.
 * A term printed as the main expression of a specification keeps its type
-  just as it does on its own. For example, `1:sbf` adds four characters
-  to distinguish it from the default `1` of type `tau`.
+  just as it does on its own. For example, `1:sbf` is not the default `1` of
+  type `tau`.
 
 The same rule applies beside temporal operators. `F` can stand alone for
 false, and `U`, `R`, `W` and `S` can be factors. For example, without the
@@ -8974,7 +8973,7 @@ matched context (e.g. `s x:sbf & y:sbf = 0 [x:sbf / z:bv[16]]`, or mismatched
 bitvector widths) is rejected at substitution time instead of storing an
 ill-typed expression. Untyped expressions carry the default type (`tau`) and
 an unannotated replacement adopts the matched context's type
-(`s x:sbf & y:sbf = 0 [x:sbf / z]` yields `zy = 0` with `z` typed `sbf`).
+(`s x:sbf & y:sbf = 0 [x:sbf / z]` yields `z:sbf y = 0`).
 A pair whose match pattern does not occur in the input is reported with a
 warning instead of silently leaving the input unchanged. An input that cannot
 be type-inferred at all (e.g. bitvector arithmetic without width annotations)
@@ -9074,8 +9073,8 @@ variables and its free functions, the applied names that have no definition (see
   `o1[0]:str = { "" }:str`. The printed solution can be used as a value
   in another command.
 
-* `lgrs <repl_memory|tau>`: computes a least general reproductive
-solution (LGRS) for the given equation. An equation, or any formula, that
+* `lgrs <repl_memory|tau>`: computes Löwenheim's general reproductive
+solution (LGRS) of the given equation. An equation, or any formula, that
 simplifies to `T` (`lgrs x:sbf = x:sbf`) gets the identity on its free
 variables, `x := x`, and one that simplifies to `F`
 (`lgrs (z:sbf ^ z:sbf) = 1:sbf`) gets `no solution`, as any other
@@ -9092,13 +9091,13 @@ of `<:c>` are at different depths, so the solution assigns the whole block
 to the outer `<:c>`. Use `solve` to ask for a particular solution.
 
 * `normalize|n <repl_memory|rr|ref|tau|term>`: normalizes the given expression. See
-the TABA book for details.
+the [TABA book](#the-theory-behind-the-tau-language) for details.
 
 * `qelim <repl_memory|tau>`: eliminates the non-temporal quantifiers in the given
 expression.
 
-* `realizable <repl_memory|tau|rr>`: checks whether a winning system strategy
-exists for every input sequence and prints `T` or `F`, or an error that names
+* `realizable <repl_memory|tau|rr>`: checks whether one strategy of the
+system meets it for every input sequence and prints `T` or `F`, or an error that names
 why there is no verdict: a refusal with its reason, the user's error, an
 internal or configuration error (for example a missing `ltlsynt`), or a
 limit (`time-limit`, `memory-limit`, `bv-solve-timeout`), or one of the cases
@@ -9217,7 +9216,7 @@ stream reads `q` as the variable `q`, and there `quit.` ends the run.
   each, the lines must stand in that order. An input that is read only under
   `[t > 0]` has no line for step 0, and one that is read in
   `o1[t] = i1[t] || ([t > 0] && o2[t-1] = 1)` has none for the step after an
-  `o2 = 1`. An input with a file of its own (`in file(<filename>)`) does not
+  `o2 = 1`. An input with a file of its own (`in file("<filename>")`) does not
   depend on the order. The first line of the file belongs to step 0, and every
   step after it has a line of its own, also one that does not read the stream:
   its line is skipped.
@@ -9544,7 +9543,7 @@ Generated code can be inserted at cursor or replace the editor content with one
 click.
 
 
-# **Developer infrastructure for ω-categorical synthesis**
+# **Developer infrastructure**
 
 For readers of the code: some headers and what they are for. How a
 specification is decided is described under
