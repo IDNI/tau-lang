@@ -732,12 +732,14 @@ result<tref> normalize_temporal_quantifiers(tref fm, asked_for what) {
 	auto unit = [&](tref n) {
 		const bool st = is_child<node>(n, tau::wff_sometimes);
 		const tref b = tau::trim2(n);
-		const tref nb = norm(b);
+		tref nb = norm(b);
 		// Time-free, so it holds at no step or at every step.
 		if (st && !may_read_time<node>(nb))
 			return tau::build_wff_always(nb);
 		// F F a is F a, and G G a is G a.
-		if (tau::get(nb).child_is(tau::get(n)[0].get_type())) return nb;
+		const auto op = tau::get(n)[0].get_type();
+		for (tref in = nb; is_child<node>(in, op); in = tau::trim2(in)) nb = in;
+		if (is_child<node>(nb, op)) return nb;
 		if (nb == b) return n;
 		return st ? tau::build_wff_sometimes(nb)
 			: tau::build_wff_always(nb);
