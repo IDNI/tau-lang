@@ -2590,14 +2590,25 @@ private:
 
 // A condition on a parameter needs a typed variable. A forwarded read
 // also needs its clock until the selected text has its captures back.
+// The inner search compares the whole relation. An argument that still
+// needs the outer index can wait with the other actual parameters.
 template <NodeType node>
-static auto parameter_names(const trefs& params, const subtree_map<node, tref>& passed = {}) {
+static auto parameter_names(trefs params, const subtree_map<node, tref>& passed = {},
+	tref round = nullptr) {
 	using tau = tree<node>;
 	subtree_map<node, tref> names, back;
+	if (round)
+		for (tref a : second_order::call_arguments<node>(unwrap_to_ref<node>(round)))
+			for (tref at : tau::get(a).select_top(is<node, tau::offsets>))
+				if (tau::get(at).find_top(is<node, tau::capture>)) {
+					params.push_back(a);
+					break;
+				}
 	for (tref b : params) {
 		const auto& t = tau::get(b);
-		if (!t.is(tau::bf) || !t.child_is(tau::capture) || names.contains(b)) continue;
-		const auto it = passed.find(t.first());
+		if (!t.is(tau::bf) || names.contains(b)) continue;
+		if (!round && !t.child_is(tau::capture)) continue;
+		const auto it = t.child_is(tau::capture) ? passed.find(t.first()) : passed.end();
 		const std::string name = "parameter " + std::to_string(names.size());
 		const tref read = it == passed.end() ? nullptr : furthest_read_back<node>(it->second);
 		const tref v = read ? tau::build_out_var_at_t_minus(name,
@@ -2623,12 +2634,13 @@ static result<tref> with_fixed_points(tref n, const rr<node>& original,
 	if (fixed_point_transformer<node>(original).reaches_circular_value(n))
 		return r.with_value(nullptr);
 	const auto [names, back] = parameter_names<node>(
-		tau::get(n).select_top(is_child<node, tau::capture>), passed);
+		tau::get(n).select_top(is_child<node, tau::capture>), passed, finite_rule ? n : nullptr);
 	const tref named = rewriter::replace<node>(n, names);
 	tref text;
 	if (finite_rule) {
 		if (tau::get(named).find_top(is<node, tau::capture>)) return r.with_value(nullptr);
-		const auto inner = rules_reached<node>(calls_in<node>(named), original.rec_relations);
+		// Check the original edges, including calls inside the named arguments.
+		const auto inner = rules_reached<node>(calls_in<node>(n), original.rec_relations);
 		// Calls back into this family are part of the state the outer
 		// search compares. Otherwise the inner search has fewer rules.
 		for (const auto& [head, _] : inner)

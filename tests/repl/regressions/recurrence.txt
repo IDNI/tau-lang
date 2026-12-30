@@ -2478,3 +2478,28 @@ written_fallback_reads_a_parameter_in_a_round
 	> r[1]() := F
 	> r[n]() := r[n-2]() || q[n](o1[t-1]:sbf) || [t > 0]
 	> sat G r()
+
+# Finite traces and Recurrence relations, README. h alternates 0 and 1
+# for every argument, so the value of g is its fallback. At index 1
+# the argument of g reads the preceding step. The first step has none.
+# Even and odd rounds of r therefore differ. The loop defaults to F.
+function_fallback_keeps_the_read_of_a_forwarded_parameter
+	right F
+	> set ltl-semantics finite
+	> h[0](x:sbf):sbf := 0. h[n](x:sbf):sbf := h[n-1](x)'
+	> k[n](x:sbf):sbf := x
+	> g[n](y:sbf):sbf := (h(k[n](0:sbf)):sbf fallback (y | y'))
+	> r[0]() := T. r[1]() := g[1](o1[t-1]:sbf) = 1. r[n]() := r[n-2]()
+	> sat sometimes r()
+
+# This time the fallback reads the step itself. A star makes its
+# impossible equality true at the last step. The rounds still differ,
+# and the written fallback of r now supplies T.
+star_in_a_function_fallback_can_change_the_round
+	right T
+	> set ltl-semantics finite
+	> h[0](x:sbf):sbf := 0. h[n](x:sbf):sbf := h[n-1](x)'
+	> k[n](x:sbf):sbf := x
+	> q[n]() := (h(k[n](0:sbf)):sbf fallback (o1[t+1*]:sbf & o1[t+1*]')) = 1
+	> r[0]() := F. r[1]() := q[1](). r[n]() := r[n-2]()
+	> sat (always (r() fallback T)) && (sometimes [t = 1])
