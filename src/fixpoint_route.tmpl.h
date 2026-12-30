@@ -3012,6 +3012,88 @@ tref temporal_binders<node>::question_without_time(tref fm, bool& exact) {
 	return one_value_for_all_steps<node>(fm);
 }
 
+namespace quantifiers_over_time_detail {
+
+// What @p test, `all` (or `ex`) over one or two places, says at their corners: a part of
+// what it says (dually one of its ways), enough to name a value. A block of more places
+// is read by parts_reader::at_step.
+template <NodeType node>
+trefs corners_of_few(tref test) {
+	using tau = tree<node>;
+	const auto kind = tau::get(test)[0].get_type();
+	size_t places = 0;
+	for (tref b = test; tau::get(b).child_is(kind); b = tau::get(b)[0].second()) {
+		const size_t type = tau::get(b)[0].first_tree().get_ba_type();
+		if (++places > 2 || is_untyped<node>(type)
+			|| pack_type_is_non_aba_omcat<node>(type)
+			|| pack_type_is_equality_only<node>(type)) return {};
+	}
+	const use_hooks_guard<node> fold(true);
+	trefs rows{ test };
+	for (; places > 0; --places) {
+		trefs next;
+		for (tref row : rows) {
+			// a place that nothing reads any more has gone
+			if (!tau::get(row).child_is(kind)) {
+				next.push_back(row);
+				continue;
+			}
+			const tref place = tau::get(row)[0].first();
+			const tref body = tau::get(row)[0].second();
+			const size_t type = tau::get(place).get_ba_type();
+			for (tref corner : { tau::_0(type), tau::_1(type) })
+				next.push_back(put_value<node>(body, place, tau::trim(corner)));
+		}
+		rows = std::move(next);
+	}
+	return rows;
+}
+
+// The one value that @p tests, which hold together, leave @p var, nullptr where they
+// leave a choice. Boolean equations say e(var) = 0 for one term e, so var lies between
+// e(0) and e(1)'. These two are one value exactly when e(0) | e(1) = 1, whatever the
+// writing. With @p differs the tests are `!=`, one of which holds, and var is the value
+// for which all fail. A value that reads what @p scope binds cannot go there.
+template <NodeType node>
+tref only_value_left(const trefs& tests, tref var, bool differs, tref scope) {
+	using tau = tree<node>;
+	const size_t type = tau::get(var).get_ba_type();
+	const use_hooks_guard<node> fold(true);
+	// the members of a union that do not read var say nothing of it
+	const joins_fn by_var = [var](tref v) {
+		return joining{ tau::subtree_equals(v, var) ? size_t{1} : size_t{0}, 0 }; };
+	tref e = nullptr;
+	for (tref test : tests) {
+		const bool no = tau::get(test).child_is(tau::wff_neg);
+		const tau& atom = no ? tau::get(test)[0][0] : tau::get(test);
+		if (!atom.child_is(differs != no ? tau::bf_neq : tau::bf_eq)
+			|| !occurs_free<node>(var, atom.get())
+			|| find_ba_type<node>(atom[0].first()) != type) continue;
+		const tref eq = tau::build_bf_eq(atom[0].first(), atom[0].second());
+		if (!tau::get(eq).child_is(tau::bf_eq)
+			|| !independent_parts_detail::has_parts<node>(eq, type)) continue;
+		for (tref p : equation_parts<node>(eq, by_var)) {
+			if (!occurs_free<node>(var, p)) continue;
+			const auto& sides = tau::get(p)[0];
+			const tref apart = tau::build_bf_xor(sides.first(), sides.second());
+			e = e ? tau::build_bf_or(e, apart) : apart;
+		}
+	}
+	// e is a Boolean polynomial of var where only Boolean operations stand above it
+	if (!e || occurs_below<node>(var, e, [](tref n) {
+		const tau& t = tau::get(n);
+		return t.is(tau::bf) && t.has_child() && !t.child_is(tau::variable)
+			&& !t.child_is(tau::bf_parenthesis)
+			&& !is_boolean_operation<node>(t.first()); })) return nullptr;
+	const tref least = put_value<node>(e, var, tau::trim(tau::_0(type)));
+	const auto same = term_boole_decomposition<node>(tau::build_bf_or(least,
+		put_value<node>(e, var, tau::trim(tau::_1(type)))));
+	return same.has_value() && tau::get(same.value()).equals_1()
+		&& can_replace<node>(least, var, scope) ? least : nullptr;
+}
+
+} // namespace quantifiers_over_time_detail
+
 // A decision or a program reads the started formula. Only at the root
 // of an infinite trace does a clock name an unconditional witness step.
 // Keep the original test too: it may require the same value at other steps.
@@ -3026,43 +3108,60 @@ result<temporal_binders<node>> temporal_binders<node>::prepare(tref fm, bool at_
 		const auto& q = tau::get(n)[0];
 		const bool all = q.is(tau::wff_all);
 		const tref var = q.first(), body = q.second();
-		trefs parts;
-		chain_operands<node>(body, all ? tau::wff_or : tau::wff_and, parts);
+		const size_t together = all ? tau::wff_or : tau::wff_and;
+		trefs parts, asked;
+		chain_operands<node>(body, together, parts);
 		for (tref part : parts) {
 			if (!tau::get(part).child_is(all ? tau::wff_sometimes
 				: tau::wff_always)) continue;
 			for (tref p : operands_at_every_step<node>(tau::trim2(part), all)) {
 				if (has_temporal<node>(p) || !occurs_free<node>(var, p)) continue;
 				const value_reads<node> reads(p);
-				if (reads.shifted || reads.call || reads.plain || reads.weak) continue;
-				// Clocks are constant between changes. A data guard left
-				// by zero_at still guards the equation, so value_of fails.
-				for (int64_t k : fixpoint_route_detail::constraint_steps<node>(
-					std::array{ p })) {
-					check_limits();
-					if (k > last_time_point) break;
-					const auto x = zero_at<node>(p, static_cast<int_t>(k));
-					if (x.kind != zero_value::formula_v) continue;
-					trefs tests;
-					chain_operands<node>(x.fm, all ? tau::wff_or : tau::wff_and, tests);
-					for (size_t i = 0; i < tests.size(); ++i) {
-						const tref test = tests[i];
-						// A value can be forced by one row of a
-						// universally addressed equation (dually a
-						// disjunction for all). Only use this to find
-						// the witness. Keep the entire original scope.
-						if (tau::get(test).child_is(all ? tau::wff_ex : tau::wff_all)) {
-							independent_parts_detail::corner_parts<node> corners;
-							independent_parts_detail::parts_reader<node>::at_step(test, corners);
-							tests.insert(tests.end(), corners.rows.begin(), corners.rows.end());
-							continue;
-						}
-						if (tref v = value_of<node>(test, var, all, body);
-							v && !value_reads<node>(v).changes())
-							return put_value<node>(body, var, tau::trim(v));
-					}
-				}
+				if (!reads.shifted && !reads.call && !reads.plain && !reads.weak)
+					asked.push_back(p);
 			}
+		}
+		// The conditions of p at step k. A value can be forced by one row of a
+		// universally addressed equation (dually a disjunction for all). Only
+		// use this to find the witness. Keep the entire original scope.
+		auto tests_at = [&](tref p, int64_t k, trefs& tests) {
+			check_limits();
+			const auto x = zero_at<node>(p, static_cast<int_t>(k));
+			if (x.kind != zero_value::formula_v) return;
+			size_t i = tests.size();
+			chain_operands<node>(x.fm, together, tests);
+			for (; i < tests.size(); ++i) {
+				const tref test = tests[i];
+				if (!tau::get(test).child_is(all ? tau::wff_ex : tau::wff_all)) continue;
+				independent_parts_detail::corner_parts<node> corners;
+				independent_parts_detail::parts_reader<node>::at_step(test, corners);
+				if (corners.rows.empty()) corners.rows = corners_of_few<node>(test);
+				for (tref row : corners.rows) chain_operands<node>(row, together, tests);
+			}
+		};
+		auto put = [&](tref v) {
+			return v && !value_reads<node>(v).changes()
+				? put_value<node>(body, var, tau::trim(v)) : nullptr;
+		};
+		// Clocks are constant between changes. A data guard left by zero_at still
+		// guards the equation, so no value is read from it.
+		for (tref p : asked) for (int64_t k
+			: fixpoint_route_detail::constraint_steps<node>(std::array{ p }))
+		{
+			if (k > last_time_point) break;
+			trefs tests;
+			tests_at(p, k, tests);
+			for (tref test : tests)
+				if (tref out = put(value_of<node>(test, var, all, body))) return out;
+		}
+		// Where no condition alone says `var = s`, all of one step together can.
+		if (!asked.empty()) for (int64_t k
+			: fixpoint_route_detail::constraint_steps<node>(asked))
+		{
+			if (k > last_time_point) break;
+			trefs tests;
+			for (tref p : asked) tests_at(p, k, tests);
+			if (tref out = put(only_value_left<node>(tests, var, all, body))) return out;
 		}
 		return n;
 	};

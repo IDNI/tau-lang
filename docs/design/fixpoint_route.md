@@ -587,8 +587,12 @@ What the route leaves to the pipeline of [temporal_decisions.md](temporal_decisi
 - a temporal operator under a quantifier over infinitely many values, unless the
   formula names the value at the step that chooses it, as `ex x G(o1[t] = x)` does
   (then `x` is `o1[t]` there, and `o1` keeps it), or it is one value for all steps
-  that are played alone (above). The value is looked for with every
-  negation moved inward and `<->`, `^^` and `? :` written as the cases they are
+  that are played alone (above). The equation need not be written `o1[t] = x`: all
+  Boolean equations that hold together at one step say `e(x) = 0` for one term `e`, so
+  `x` lies between `e(0)` and `e(1)'`, and these are one value exactly when
+  `e(0) | e(1) = 1`. A comparison of tables says so for each entry. A guard over data
+  names nothing: its equation holds only where the guard does. The value is looked for
+  with every negation moved inward and `<->`, `^^` and `? :` written as the cases they are
   (`commute_quantifiers_over_time`), so it does not hang on the writing: before,
   `all x (F(o1[t] != x) || G(o2[t] = x))` had an answer and the same with
   `G(o1[t] = x) -> G(o2[t] = x)` had none. In general `x` may be chosen after
