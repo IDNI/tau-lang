@@ -2383,7 +2383,9 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 	}
 	const auto asked = run_bounded([&]() -> uint8_t {
 		const auto met = ask();
-		return met ? *met ? 1 : 0 : 2;
+		// what decides nothing does not end the game here
+		if (!told(met)) throw no_bounded_answer{};
+		return *met;
 	}, no_bound_ms, [&](const std::function<bool()>& ended) {
 		try {
 			const question_answered_scope stop(ended);
@@ -2392,8 +2394,7 @@ result<fixpoint_verdict> play(tref fm, int_t start_time,
 		return won();
 	});
 	if (won()) return std::move(*game);
-	if (asked.status == bounded_outcome::done && asked.value < 2
-		&& told(asked.value == 1)) return verdict(asked.value == 1);
+	if (asked.status == bounded_outcome::done) return verdict(asked.value);
 	return game ? std::move(*game) : by_game();
 }
 
