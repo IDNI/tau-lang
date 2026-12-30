@@ -12201,7 +12201,9 @@ void interpreter<node>::update_after_step(const assignment<node>& output,
 	const tref rule = read.has_value() ? read.value() : nullptr;
 	if constexpr (!prompt) r.append(std::move(read).report());
 	if (!rule) {
-		if constexpr (prompt) hand_over(std::move(read).report());
+		// a step without an update has the one report of its own
+		if constexpr (prompt) if (!read.report().nodes().empty())
+			hand_over(std::move(read).report());
 		if constexpr (!prompt) explain(nullptr);
 		// The zero test here runs outside the update's limits, so never
 		// repeat one that ran out of time.
