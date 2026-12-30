@@ -1778,7 +1778,13 @@ result<std::vector<std::pair<htref, htref>>> choose_constant_values(
 	for (const trefs& cs : { constants, constants_of<node>(cond) })
 		for (tref c : cs) if (!subtree_vec_contains<node>(order, c))
 			order.push_back(c);
-	std::ranges::stable_sort(order, {}, get_var_name<node>);
+	// What an update keeps hidden chooses among the programs that the values of the
+	// user's constants leave: a side of a union first, then the predicted inputs.
+	std::ranges::stable_sort(order, {}, [](tref c) {
+		const std::string& name = get_var_name<node>(c);
+		const bool hidden = has_hidden_choice_constant<node>(c);
+		return std::tuple{ hidden, is_hidden_prediction_constant_name(name),
+			hidden ? std::string{} : name }; });
 	TAU_TRY(auto model, values_nearest_to_0<node>(cond, order,
 		"an uninterpreted constant"));
 	std::vector<std::pair<htref, htref>> chosen;
@@ -8550,26 +8556,43 @@ struct interpreter<node>::revision_steps {
 	}
 	// The values of the constants of @p fm that its game from here is won for. The sides of
 	// an update are chosen once, before its first input, so each way to choose them has a
-	// game of its own, and one that is won is enough. One game of them all would follow
-	// what every way asks, at the same time.
+	// game of its own. One game of them all would follow what every way asks, at the same
+	// time. A way that is won for every value of the user's constants is the last one asked:
+	// these are chosen before the sides (choose_constant_values), and a later way allows
+	// them no smaller values.
 	result<tref> values_won(tref fm) {
 		const tref c = choice_in<node>(fm);
 		if (!c) return from_here(fm, [&] {
 			return ltl_constants_condition<node>(fm); });
 		const size_t type = tau::get(c).get_ba_type();
-		result<tref> r{ tau::_F() };
+		result<tref> r;
+		std::optional<result<tref>> open;
+		tref values = tau::_F();
 		for (tref x : { tau::_0(type), tau::_1(type) }) {
 			const tref way = with_choice<node>(fm, c, x);
 			if (tau::get(way).equals_F()) continue;
 			auto won = values_won(way);
-			const tref values = won.has_value() ? won.value() : nullptr;
-			if (values && tau::get(values).equals_F()) continue;
-			if (values) return std::move(won).with_value(
-				tau::build_wff_and(tau::build_bf_eq(c, x), values));
-			// not decided: this is said where no other way is won
-			r = std::move(won);
+			if (!won.has_value()) {
+				// with more time the same question can choose this way
+				if (!time_budget_exhausted().empty()) return won;
+				open = std::move(won);
+				continue;
+			}
+			const tref v = won.value();
+			if (tau::get(v).equals_F()) continue;
+			r.append(std::move(won).report());
+			values = tau::build_wff_or(values,
+				tau::build_wff_and(tau::build_bf_eq(c, x), v));
+			if (std::ranges::all_of(constants_of<node>(v),
+				has_hidden_choice_constant<node>)) break;
 		}
-		return r;
+		if (open) {
+			if (tau::get(values).equals_F()) return std::move(*open);
+			append_as_warnings(r, std::move(*open).report());
+			r.warning("a way to choose the sides of the update is left out, "
+				"as its game is not decided");
+		}
+		return r.with_value(values);
 	}
 	// Only a candidate we may install tries to eliminate an unread input.
 	// A goal probe gives up if it cannot play the formula directly.
