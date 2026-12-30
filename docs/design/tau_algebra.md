@@ -207,6 +207,13 @@ every `S(v)` is empty. One program and one assignment disprove each of
 these. The reader gives an unknown sample a constant named by stream and
 date (`comparison_reading`), shared between both sides and every path.
 This works for discarded outputs and for words of any width.
+A read of a stream that the run never had stays a read of its own past.
+A past operator that hangs on such a step has no value there. The
+assignment fixes its truth at the last step played, between the two
+bounds that the history gives (`past_truth`). `O` of `o9 = 0` and `O`
+of `o9 = 1` can both be false then. Each place in a text has its own
+truth, and the same operator in another text the same one, so a value
+equals itself and a value that repeats a statement stays below it.
 
 An update is taken with one program for all assignments, so with a
 program in the intersection of all `S(v)` (`for_every_unread_set`).

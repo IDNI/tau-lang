@@ -5436,7 +5436,7 @@ static tref growing_with_comparisons(tref fm) {
 /** @internal @copydoc interpreter::steps_before_ @endinternal */
 template <NodeType node>
 unplayed_steps<node> interpreter<node>::steps_before_(
-	const std::function<tref(tref)>& current, bool free_outputs) const {
+	const std::function<tref(tref)>& current) const {
 	using tau = tree<node>;
 	using steps = unplayed_steps<node>;
 	using found = typename steps::found;
@@ -5463,7 +5463,7 @@ unplayed_steps<node> interpreter<node>::steps_before_(
 		return x ? typename steps::sample{ found::played, x }
 			: typename steps::sample{ found::lost, here };
 	};
-	ask.past = [this, start, read = ask.read, free_outputs](tref op) -> typename steps::said {
+	ask.past = [this, start, read = ask.read](tref op) -> typename steps::said {
 		if (!start) return {};
 		typename steps::said s{ found::nothing, tau::_F(), tau::_T() };
 		tref on_run = growing_with_comparisons<node>(op);
@@ -5484,11 +5484,6 @@ unplayed_steps<node> interpreter<node>::steps_before_(
 				if (!s.discarded) s.discarded = read_at_step<node>(v, pos - start);
 				return x.value;
 			}
-			// A value comparison can leave an absent stream open.
-			// Keep its date through the fold, alongside any input at
-			// that date. Revision itself still tests the written truth.
-			if (free_outputs && pos >= 0 && x.kind == found::nothing
-				&& tau::get(v).is_output_variable()) return read_at_step<node>(v, pos);
 			return x.kind == found::played ? tau::trim(x.value) : nullptr;
 		};
 		for (const bool most : { false, true }) {
@@ -5865,30 +5860,15 @@ tref interpreter<node>::update_literal_at_step(tref fm,
 	// below shows that there is no one program.
 	if (needs_history) *needs_history = true;
 	// What hangs on it is not compared before an update is taken: that
-	// is asked of its programs (update_specification).
-	if (!current) return tau::_F();
-	// A sample nobody has is one parameter of the counterexample, shared
-	// by all the sets compared.
-	const bool unknown = ask.unread_input || ask.dropped;
-	if (unknown && !ask.unresolved && open.empty()) return here;
-	// F in the upper bound rules out every completion. Otherwise an
-	// unresolved reading leaves the leaf for the set decision.
-	if (tau::get(here).equals_F()) return tau::_F();
+	// is asked of its programs (update_specification). F in the upper
+	// bound rules out every completion.
+	if (!current || tau::get(here).equals_F()) return tau::_F();
 	if (ask.unresolved) return nullptr;
-	bool free_outputs = unknown;
-	if (!unknown) {
-		const auto hangs = ask.hangs_on(fm, here, open.empty());
-		if (!hangs.has_value()) return nullptr;
-		// A value can still refer to the free past of a stream
-		// the run never had. Leave just those reads open. Dropping
-		// the entire reading would reopen the played samples too,
-		// and leave the clock of the run beside literals that are
-		// read on the clock of the update.
-		if (hangs.value() && !past) return ask.with_some_values(fm, false, true);
-		free_outputs = hangs.value().has_value();
-	}
-	if (free_outputs) ask = steps_before_(current, true);
-	here = ask.with_some_values(fm, true, free_outputs);
+	// What nobody knows is a parameter of the counterexample, shared by all
+	// the sets compared: a sample, and a read of a stream that the run never
+	// had. The values played stay, and so does the clock of the run.
+	if (open.empty()) return here;
+	here = ask.with_some_values(fm, true, true);
 	return ask.unresolved ? nullptr : run_clock_as_own<node>(here, ask.start, true);
 }
 

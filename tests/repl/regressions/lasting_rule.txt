@@ -1574,3 +1574,43 @@ value_with_a_past_operator_that_looks_back_before_the_run_is_not_empty
 	> i1:tau := in console
 	> run 1 steps always (o2[t]:bv[1] = 0 && ((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (O (o2[t-1]:bv[1] = 1))
+
+# README, The time of an update. Step 0 witnesses once if the bit
+# before the run is 1. Then every program is on the left, including
+# the one that always writes 1 on o6. Inclusion must hold for both bits.
+value_comparison_sees_before_step_0_through_once
+	right o3 0
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] <= i3[t]) <-> o3[t]:bv[1] = 1))
+	> O ([run = 0] && o9[t-1]:bv[1] = 1)
+	> G (o6[t]:bv[1] = 0)
+
+# The same counterexample takes the unread i2 at step 0 to be 0,
+# and o9 at step -1 to be 1. Neither value constrains the other.
+unread_input_does_not_close_a_read_before_step_0
+	right o3 0
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] <= i3[t]) <-> o3[t]:bv[1] = 1))
+	> O ([run = 0] && i2[t]:bv[1] = 0 && o9[t-1]:bv[1] = 1)
+	> G (o6[t]:bv[1] = 0)
+
+# No o9 was played at run step 0. Both written comparisons may be
+# false. That reading gives the empty set, disproving universality.
+two_missing_comparisons_do_not_exhaust_one_bit
+	right o3 0
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = 1) <-> o3[t]:bv[1] = 1))
+	> O ([run = 0] && o9[t]:bv[1] = 0) || O ([run = 0] && o9[t]:bv[1] = 1)
+
+# The input is one bit shared between operators. Take i2=0 and
+# make both missing comparisons true. A program writing 1 on o6
+# belongs to the left but not the right, disproving inclusion.
+two_missing_truths_can_coexist_beside_one_unread_input
+	right o3 0
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] <= i3[t]) <-> o3[t]:bv[1] = 1))
+	> O ([run = 0] && i2[t]:bv[1] = 0 && o9[t]:bv[1] = 0) && O ([run = 0] && i2[t]:bv[1] = 0 && o9[t]:bv[1] = 1)
+	> G (o6[t]:bv[1] = 0)

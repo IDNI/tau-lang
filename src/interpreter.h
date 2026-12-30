@@ -1608,7 +1608,7 @@ private:
 	/// @brief What the next update finds at the steps before it. While
 	/// choosing a move, @p current supplies the step still to be played.
 	unplayed_steps<node> steps_before_(
-		const std::function<tref(tref)>& current = {}, bool free_outputs = false) const;
+		const std::function<tref(tref)>& current = {}) const;
 
 	/// The missing comparison or discarded value on which the whole
 	/// update hangs. Return its checked reading in @p decided when it
