@@ -669,6 +669,9 @@ struct run_revision {
 	/// Always read inputs that an update quoted in the spec may later
 	/// need at a negative position.
 	std::set<std::string> quoted_inputs_;
+	/// The past operators of the statements that the spec quotes: an update can be
+	/// asked about them when the steps they read are dropped.
+	std::vector<htref> quoted_past_;
 	/// A winning strategy assumes these choices. Steps and later
 	/// revisions must use the same values, keyed as the solver gave them.
 	std::vector<std::pair<htref, htref>> constants_;
@@ -858,6 +861,7 @@ private:
 	using run_revision<node>::first_steps_until_;
 	using run_revision<node>::lookback;
 	using run_revision<node>::quoted_inputs_;
+	using run_revision<node>::quoted_past_;
 	using run_revision<node>::constants_;
 	using run_revision<node>::constant_order_;
 	using run_revision<node>::quoted_spec_;

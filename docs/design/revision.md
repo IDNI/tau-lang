@@ -744,7 +744,9 @@ An update written at step s holds from step s+1, which is its own step 0.
   and to the running rule. Once it is gone, an update that depends on its
   value is refused. Past operators of the running specification are
   carried along as values and need no old steps, except those over a
-  future operator.
+  future operator. So are those of the statements that it quotes, from step 0
+  on: `i1 <= { G (O (o2[t] = 1) -> o1[t] = 0) }` asks an offer about `o2 = 1`
+  at any step, whichever rules run by then (`quoted_past_operators`).
 
 ## Other choices
 

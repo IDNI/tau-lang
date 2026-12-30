@@ -1490,3 +1490,45 @@ running_rule_with_a_past_operator_beside_an_update_after_its_steps_were_dropped
 rule_with_a_written_update_and_a_constant_has_a_program
 	right o2 1
 	> run 1 steps G (o2[t]:bv[1] = 1 && o1[t]:bv[8] = <:c>:bv[8] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0 && o4[t]:tau = u[t]) && F (o3[t]:bv[1] = 1)
+# No rule but the quoted statement has the operator. The run carries its value all the same.
+lasting_rule_alone_reads_a_past_operator_after_its_step_was_dropped
+	right o1 0 0 0 0 0 0
+	> set revision-history-steps 2
+	> i1:tau := in console
+	> run 6 steps o2[0]:bv[1] = 1 && G ([t > 0] -> o2[t]:bv[1] = 0) && G (o1[t]:bv[1] = 0) && G ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> F
+	> F
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
+	> F
+
+lasting_rule_alone_reads_historically_after_its_step_was_dropped
+	right o1 0 0 0 0 0 0
+	> set revision-history-steps 2
+	> i1:tau := in console
+	> run 6 steps o2[0]:bv[1] = 1 && G ([t > 0] -> o2[t]:bv[1] = 0) && G (o1[t]:bv[1] = 0) && G ((i1[t] <= { G (!(H (o2[t]:bv[1] = 0)) -> o1[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> F
+	> F
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
+	> F
+
+# The first update makes O (o2 = 1) -> o1 = 0 the rule o1 = 0, which has no operator. The second is
+# below the statement and the third is not.
+lasting_rule_reads_a_past_operator_beside_a_rule_that_began_later
+	right o1 0 0 0 0 0 0 0 0 0
+	right o3 x x x x x x 1 1 1
+	> set revision-history-steps 2
+	> i1:tau := in console
+	> run 9 steps o2[0]:bv[1] = 1 && G ([t > 0] -> o2[t]:bv[1] = 0) && G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) && G ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> F
+	> G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) && G (o4[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) && G (o3[t]:bv[1] = 1)
+	> F
+	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
+	> F

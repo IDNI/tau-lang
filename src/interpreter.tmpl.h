@@ -6295,6 +6295,51 @@ void quoted_update_input_reads(tref fm, trefs& reads) {
 	}
 }
 
+// The past operators in @p fm with no other temporal operator inside. The value of one with
+// such an operator at a step before the one a revision reads from depends on that step.
+template <NodeType node>
+static trefs past_operators_to_carry(tref fm) {
+	using tau = tree<node>;
+	trefs ops = tau::get(fm).select_all(is_child_past_quantifier<node>);
+	std::erase_if(ops, has_future_op<node>);
+	// one is the same whatever stands beside it
+	for (tref& op : ops) op = tau::trim_right_sibling(op);
+	return ops;
+}
+
+// Those in the statements that @p fm quotes, as they are typed and as an update asks them
+// (steps_before_). One with a clock or a fixed step asks something else at each step.
+template <NodeType node>
+static std::vector<htref> quoted_past_operators(const io_context<node>& ctx, tref fm) {
+	using tau = tree<node>;
+	std::set<tref> read, ops;
+	for (trefs todo{ fm }; !todo.empty(); ) {
+		const tref text = todo.back();
+		todo.pop_back();
+		for (tref b : tau::get(text).select_all([](tref n) {
+			const auto& t = tau::get(n);
+			return t.is(tau::bf) && t.has_child() && t[0].is_ba_constant(); }))
+		{
+			if (!read.insert(b).second) continue;
+			if (const tref term = tau_expression_term<node>(b)) {
+				todo.push_back(term);
+				continue;
+			}
+			const tref main = unpack_tau_constant<node>(b);
+			if (!main) continue;
+			todo.push_back(main);
+			for (tref op : past_operators_to_carry<node>(resolve_io_vars<node>(ctx, main)))
+				if (!any_read<node>(op, is_io_initial<node>)
+					&& !tau::get(op).find_top(is<node, tau::constraint>))
+						ops.insert({ op, tau::trim_right_sibling(
+							growing_with_comparisons<node>(op)) });
+		}
+	}
+	std::vector<htref> out;
+	for (tref op : ops) out.push_back(tau::geth(op));
+	return out;
+}
+
 /** @internal @copydoc interpreter::compute_lookback_and_initial @endinternal */
 template <NodeType node>
 void interpreter<node>::compute_lookback_and_initial() {
@@ -6302,6 +6347,7 @@ void interpreter<node>::compute_lookback_and_initial() {
 	formula_time_point = run_reach(time_point, lookback);
 	highest_initial_pos = provider_ ? provider_->highest_fixed_step() : 0;
 	quoted_inputs_.clear();
+	quoted_past_.clear();
 	const tref fm = provider_spec_fm<node>(provider_);
 	if (time_point == 0) {
 		// the first step from which on every time constraint says the same
@@ -6315,6 +6361,7 @@ void interpreter<node>::compute_lookback_and_initial() {
 		trefs reads;
 		quoted_update_input_reads<node>(fm, reads);
 		for (tref v : reads) quoted_inputs_.insert(get_var_name<node>(v));
+		quoted_past_ = quoted_past_operators<node>(ctx, fm);
 	}
 }
 
@@ -8148,40 +8195,31 @@ fold_run_history<node> interpreter<node>::history_reader(int_t anchor,
 
 template <NodeType node>
 void interpreter<node>::carry_past_operators(int_t step) {
-	// a temporal operator other than S and T: its value at a step before
-	// the one a revision reads from depends on that step
-	auto other_temporal = [](tref n) {
-		const auto& t = tau::get(n);
-		if (!t.is(tau::wff) || !t.has_child()) return false;
-		switch (t[0].get_type()) {
-		case tau::wff_always: case tau::wff_sometimes:
-		case tau::wff_until: case tau::wff_release:
-		case tau::wff_weak_until:
-		case tau::wff_once: case tau::wff_historically:
-			return true;
-		default: return false;
-		}
-	};
-	// the past operators in a formula; one is the same whatever stands beside it
-	auto past_in = [](tref fm) {
-		trefs ops = tau::get(fm).select_all([](tref n) {
-			const auto& t = tau::get(n);
-			return t.is(tau::wff) && t.has_child()
-				&& (t[0].get_type() == tau::wff_since
-					|| t[0].get_type() == tau::wff_trigger); });
-		for (tref& op : ops) op = tau::trim_right_sibling(op);
-		return ops;
-	};
 	decltype(past_carry_) next;
+	auto truth = [](tref v) { return !v ? -1 : tau::get(v).equals_T() ? 1
+		: tau::get(v).equals_F() ? 0 : -1; };
+	auto certain = [&next](tref op, int_t anchor, bool open_way) -> std::optional<carried_past> {
+		auto it = next.find({ tau::trim_right_sibling(op), anchor, open_way });
+		if (it == next.end()) return std::nullopt;
+		const carried_past& c = it->second.second;
+		return carried_past{ c.step, c.certain, {}, c.certain };
+	};
+	// The step with what nobody knows left open. A value that hung on it before is
+	// unknown here, so no step is read again.
+	auto unfilled_from = [&](int_t anchor, bool open_way) {
+		return fold_run_history<node>(anchor, step + 1, [this](tref v, int_t pos) -> tref {
+			const tref x = history_.value(v, pos);
+			return x ? tau::trim(x) : nullptr;
+		}, history_.kept_from(), [=](tref op) { return certain(op, anchor, open_way); },
+			[](tref, int_t) { return std::optional<bool>{}; }, true);
+	};
 	for (const auto& part : parts_read_by_revision()) {
 		const tref fm = part.fm;
 		const int_t anchor = part.anchor;
 		const bool open_way = part.open_way;
 		if (!fm || step < anchor || !has_past_operators<node>(fm))
 			continue;
-		trefs ops;
-		for (tref op : past_in(fm))
-			if (!tau::get(op).find_top(other_temporal)) ops.push_back(op);
+		const trefs ops = past_operators_to_carry<node>(fm);
 		if (ops.empty()) continue;
 		// what was carried before stays, for an operator not carried
 		// further now: a revision reads the steps after it that the run
@@ -8194,25 +8232,11 @@ void interpreter<node>::carry_past_operators(int_t step) {
 		// A later read can set dropped or failure for the whole fold.
 		std::vector<std::pair<tref, tref>> values;
 		for (tref op : ops) values.emplace_back(op, fold.value_at(op, step));
-		auto truth = [](tref v) { return !v ? -1 : tau::get(v).equals_T() ? 1
-			: tau::get(v).equals_F() ? 0 : -1; };
-		auto certain = [&](tref op) -> std::optional<carried_past> {
-			auto it = next.find({ tau::trim_right_sibling(op), anchor, open_way });
-			if (it == next.end()) return std::nullopt;
-			const carried_past& c = it->second.second;
-			return carried_past{ c.step, c.certain, {}, c.certain };
-		};
-		// The same step with the unread inputs left open, where there are any. A
-		// value that hung on one before is unknown here, so no step is read again.
 		std::optional<fold_run_history<node>> unfilled;
 		if (fold.took_value || std::ranges::any_of(ops, [&](tref op) {
-			const auto c = certain(op);
+			const auto c = certain(op, anchor, open_way);
 			return c && c->certain < 0;
-		})) unfilled.emplace(anchor, step + 1, [this](tref v, int_t pos) -> tref {
-			const tref x = history_.value(v, pos);
-			return x ? tau::trim(x) : nullptr;
-		}, history_.kept_from(), certain,
-			typename fold_run_history<node>::guess_fn{}, true);
+		})) unfilled.emplace(unfilled_from(anchor, open_way));
 		std::map<tref, int> whatever;
 		if (unfilled) for (tref op : ops) whatever[op] = truth(unfilled->value_at(op, step));
 		for (const auto& [op, v] : values) {
@@ -8231,6 +8255,25 @@ void interpreter<node>::carry_past_operators(int_t step) {
 			else c.failure = fold.failure;
 			next.insert_or_assign({ op, anchor, open_way },
 				std::make_pair(tau::geth(op), std::move(c)));
+		}
+	}
+	// A quoted statement is asked of an update, so its past counts from step 0 of the run,
+	// also beside a rule that began later.
+	trefs quoted;
+	for (const htref& op : quoted_past_) {
+		const auto key = std::make_tuple(op->get(), int_t{ 0 }, false);
+		if (const auto it = next.find(key); it != next.end() && it->second.second.step == step)
+			continue;
+		quoted.push_back(op->get());
+		if (const auto it = past_carry_.find(key); it != past_carry_.end())
+			next.insert_or_assign(key, it->second);
+	}
+	if (!quoted.empty()) {
+		auto fold = unfilled_from(0, false);
+		for (tref op : quoted) {
+			const int says = truth(fold.value_at(op, step));
+			next.insert_or_assign({ op, 0, false },
+				std::make_pair(tau::geth(op), carried_past{ step, says, {}, says }));
 		}
 	}
 	past_carry_ = std::move(next);
