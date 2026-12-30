@@ -860,16 +860,16 @@ operator_between_two_algebras_below_always_in_a_predicate
 	> p(x:sbf) := G (x = 0)
 	> valid always (p(hemi({#b1}:bv[1] -> 1:sbf)(o1[t]:bv[1])) <-> (o1[t] = 0))
 
-# x = x is false where o1[t+1] is not there, and the fixed point has folded it.
+# x = x is false at the last step, where o1[t+1] is not there. The fixed point must not fold it.
 recurrence_of_an_operator_value_at_another_step
-	right refused
+	right F
 	> set ltl-semantics finite
 	> r[0](x:sbf) := x = x
 	> r[n](x:sbf) := r[n-1](x)
 	> sat always r(hemi(1:sbf -> 1:sbf)(o1[t+1]:sbf))
 
 recurrence_of_a_quantified_operator_value_at_another_step
-	right refused
+	right F
 	> set ltl-semantics finite
 	> r[0](x:sbf) := x = x
 	> r[n](x:sbf) := r[n-1](x)
