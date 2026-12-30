@@ -241,10 +241,18 @@ a_condition_beside_the_value_can_stay_false
 	right T
 	> realizable (all x:sbf F (i1[t]:sbf = x || o1[t]:bv[1] = 0)) <-> (all x:sbf F (i1[t]:sbf = x))
 
-# The same where the condition reads the step before. At step 0 there is none.
+# README: "On infinite traces a comparison that reads a step before step 0 is true or false
+# there on its own", and Tau refuses a text "where the choice changes its truth on some trace".
+# Let i1 stand still and o1 never be 0. The right side is false, and the left side is what
+# the comparison is at step 0.
 a_condition_on_the_step_before_can_stay_false
-	right T
+	right refused
 	> realizable (all x:sbf F (i1[t]:sbf = x || o1[t-1]:bv[1] = 0)) <-> (all x:sbf F (i1[t]:sbf = x))
+
+# With the guard no step is missing, and o1 never 0 makes both sides one formula.
+a_guarded_condition_on_the_step_before_can_stay_false
+	right T
+	> realizable (all x:sbf F (i1[t]:sbf = x || ([t > 0] && o1[t-1]:bv[1] = 0))) <-> (all x:sbf F (i1[t]:sbf = x))
 
 # With o1 always 0 the left side holds, and an input that stands still breaks the right one.
 a_condition_beside_the_value_that_has_to_hold
