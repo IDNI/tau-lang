@@ -212,3 +212,12 @@ push_a_forced_empty_update_allows_one_moving_hemi
 	right o1 1 1
 	> run 2 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 0) && G (u[t] = 0:tau)
 	> q
+
+# The update speaks of o2 alone, so it cannot ask for another image. The zero hemi serves
+# every step, and the rule of o2 is the only one that gives way.
+push_an_update_that_names_no_map_allows_one_moving_hemi
+	needs ltlsynt
+	right o1 1 1 1
+	right o2 1 0 0
+	> run 3 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 0) && G (o2[t]:bv[1] = 1) && G (u[t] = { G (o2[t]:bv[1] = 0) }:tau)
+	> q

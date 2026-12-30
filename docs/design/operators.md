@@ -223,9 +223,11 @@ used for an extremum keeps the reads of its argument.
 A round or quotation can still be negated or combined with another
 operand. An earlier named image of the same operator is invisible to
 the direction test. A revision can require a further image. There is
-one useful proof that no revision can occur. In a witness question,
-if the equality guards force the current `u` to zero on every step,
-the whole trace can use one extremum. The guard must hold on every
+one useful proof that none does. In a witness question, if the equality
+guards give the current `u` on every step zero or a quotation that names
+no constant and calls no rule, the whole trace can use one extremum: the
+operator stands in one direction, so its extremum leaves the most programs
+beside whatever such an update asks. The guard must hold on every
 alternative and throughout time. A test at step zero alone leaves
 later steps open.
 
