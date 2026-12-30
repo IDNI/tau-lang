@@ -660,7 +660,7 @@ add_raw_repl_test(cli-evaluate_after_double_dash_is_not_counted
 # as a bundle ending in e, and was refused as a second -e.
 add_raw_repl_test(cli-evaluate_after_a_mistyped_option_reports_the_option
 	"out=$(${TAU_RUN} -c false -license on -e 'sat T' 2>&1); echo \"exit=$? $out\""
-	"exit=1 .*Unknown option \\(name=-l" FAIL_REGEX "may be given only once")
+	"exit=1 .*Unknown option \\(name=-i\\)" FAIL_REGEX "may be given only once")
 add_raw_repl_test(cli-evaluate_several_commands_in_one
 	"${TAU_RUN} -c false -e 'sat T. sat F'"
 	"%1: T.*%2: F")
