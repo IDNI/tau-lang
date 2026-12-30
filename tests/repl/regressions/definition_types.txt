@@ -6,6 +6,160 @@
 # ../check_regressions.cmake says how a question is written and asked. A result that is the
 # same as the one before it has the same number.
 
+# ---- arithmetic belongs to the rule, the type to the recurrence ----
+
+# README, Overflow and Constants. p[0] tests zero. The session's p[n]
+# still takes index 1. It doubles 2 in two bits, giving 0.
+stored_index_wraps_beside_a_local_index
+	right T
+	> p[n](x) := x + x = 0
+	> overflow off
+	> sat p[0](x) := x = 0. p[0](0:bv[2]) && p[1]({2}:bv[2])
+
+stored_index_wraps_beside_a_local_index_in_a_set
+	right T
+	> p[n](x) := x + x = 0
+	> overflow off
+	> sat p[0](x) := x = 0. { p[0](0:bv[2]) && p[1]({2}:bv[2]) }:tau != 0
+
+# Reverse the modes. The stored addition now gives 4. The local case
+# can still double 2 to 0 at the very same parameter type.
+stored_index_keeps_its_carry_beside_a_wrapping_index
+	right F
+	> overflow off
+	> p[n](x) := x + x = 0
+	> overflow on
+	> sat p[0](x) := x + x = 0. p[0]({2}:bv[2]) && p[1]({2}:bv[2])
+
+stored_index_keeps_its_carry_in_a_set
+	right F
+	> overflow off
+	> p[n](x) := x + x = 0
+	> overflow on
+	> sat p[0](x) := x + x = 0. { p[0]({2}:bv[2]) && p[1]({2}:bv[2]) }:tau != 0
+
+# Doubling 4 in three bits gives 0 at index 0 and 8 at index 1.
+# The two calls pass through the same two enclosing texts.
+two_indices_keep_opposite_modes_two_sets_down
+	right T
+	> overflow off
+	> p[n](x) := x + x = 0
+	> overflow on
+	> realizable p[0](x) := x + x = 0. { { p[0]({4}:bv[3]) && !p[1]({4}:bv[3]) }:tau != 0 }:tau != 0
+
+# The same head written anew takes the new mode even with the same
+# body. The stored rule for the other index still wraps.
+restated_index_uses_the_new_mode_and_its_sibling_keeps_the_old
+	right T
+	> p[0](x) := x + x = 0
+	> p[n](x) := x + x = 0
+	> overflow off
+	> valid p[0](x) := x + x = 0. { !p[0]({2}:bv[2]) && p[1]({2}:bv[2]) }:tau != 0
+
+# With no change of mode both sums wrap.
+both_indices_wrap_without_a_directive
+	right T
+	> p[n](x) := x + x = 0
+	> sat p[0](x) := x + x = 0. { p[0]({2}:bv[2]) && p[1]({2}:bv[2]) }:tau != 0
+
+# The local test succeeds at 0. The stored addition wraps at 1.
+# The result of that closed comparison fixes the output on every move.
+run_uses_the_stored_arithmetic_in_a_set
+	right o1 1 1
+	> p[n](x) := x + x = 0
+	> overflow off
+	> run 2 steps p[0](x) := x = 0. G (o1[t]:bv[1] = 1 <-> { p[0](0:bv[2]) && p[1]({2}:bv[2]) }:tau != 0)
+
+# Both indices require one parameter type even in separate rules.
+different_modes_do_not_give_two_parameter_types
+	right refused
+	> p[n](x:bv[2]) := x + x = 0
+	> overflow off
+	> sat p[0](x:bv[2]) := x = 0. { p[0](0:bv[2]) && p[1]({2}:bv[3]) }:tau != 0
+
+# ---- a constant operator takes both algebras from its declaration ----
+
+# README, An operator that is a constant. The one-bit domain has
+# one atom. Its image can be 1 in sbf. Writing the type on either
+# application is enough, including when one is in a predicate.
+operator_typed_on_its_call_in_a_rule
+	right T
+	> sat J(x:bv[1]) := <:r>:hemi<bv[1],sbf>(x) = 1:sbf. J(1) && <:r>(1:bv[1]) = 1:sbf
+
+operator_typed_on_its_call_beside_a_rule
+	right T
+	> sat J(x:bv[1]) := <:r>(x) = 1:sbf. J(1) && <:r>:hemi<bv[1],sbf>(1:bv[1]) = 1:sbf
+
+# Two rules ask about the same column. It cannot be both 0 and 1.
+operator_typed_in_both_rules_has_one_image
+	right F
+	> sat J(x:bv[1]) := <:r>:hemi<bv[1],sbf>(x) = 0:sbf. K(x:bv[1]) := <:r>:hemi<bv[1],sbf>(x) = 1:sbf. J(1) && K(1)
+
+operator_typed_in_the_second_rule_has_one_image
+	right F
+	> sat J(x:bv[1]) := <:r>(x) = 0:sbf. K(x:bv[1]) := <:r>:hemi<bv[1],sbf>(x) = 1:sbf. J(1) && K(1)
+
+# The argument of J passes through K. It is the low bit of a
+# two-bit word. Its image is contained in the image of both bits.
+operator_typed_in_a_caller_above_two_rules
+	right T
+	> unsat J(x:bv[2]) := <:r>(x) = 1:sbf. K(x:bv[2]) := (J(x)). K({1}:bv[2]) && <:r>:hemi<bv[2],sbf>(1:bv[2]) = 0:sbf
+
+# With separate operators the first can send the low bit to 1
+# and the second can be constantly zero.
+different_operators_above_two_rules_can_disagree
+	right F
+	> unsat J(x:bv[2]) := <:r>:hemi<bv[2],sbf>(x) = 1:sbf. K(x:bv[2]) := (J(x)). K({1}:bv[2]) && <:s>:hemi<bv[2],sbf>(1:bv[2]) = 0:sbf
+
+# In a stored rule too, a declaration in another reached rule can
+# supply the two algebras. The image of zero is always zero.
+stored_operator_call_uses_the_domain_of_a_second_rule
+	right T
+	> J(x:bv[1]) := <:r>(x) = 0:sbf
+	> K(x:bv[1]) := <:r>:hemi<bv[1],sbf>(x) = 0:sbf
+	> valid J(0) && K(0)
+
+# The choice 1 for the image of the atom works inside the set as
+# well. No choice gives different images of the same word.
+mixed_operator_in_a_quoted_predicate
+	right T
+	> realizable { J(x:bv[1]) := <:r>(x) = 1:sbf. J(1) && <:r>:hemi<bv[1],sbf>(1:bv[1]) = 1:sbf }:tau != 0
+
+mixed_operator_in_a_twice_quoted_predicate
+	right F
+	> sat { { J(x:bv[1]) := <:r>(x) = 0:sbf. J(1) && <:r>:hemi<bv[1],sbf>(1:bv[1]) = 1:sbf }:tau != 0 }:tau != 0
+
+# One signature at depth one, even across two blocks. Separate
+# witnesses can choose different images. An intersection cannot.
+operator_typed_in_another_set_has_separate_witnesses
+	right T
+	> sat { J(x:bv[1]) := <:r>(x) = 0:sbf. J(1) }:tau != 0 && { <:r>:hemi<bv[1],sbf>(1) = 1:sbf }:tau != 0
+
+operator_typed_in_another_set_has_one_image_in_an_intersection
+	right F
+	> sat { J(x:bv[1]) := <:r>(x) = 0:sbf. J(1) }:tau & { <:r>:hemi<bv[1],sbf>(1) = 1:sbf }:tau != 0
+
+# K is not called. Its two-bit declaration imposes no condition on J.
+unused_rule_does_not_change_the_domain_of_a_called_operator
+	right T
+	> sat J(x:bv[1]) := <:r>(x) = 1:sbf. K(x:bv[2]) := <:r>:hemi<bv[2],sbf>(x) = 0:sbf. J(1) && <:r>:hemi<bv[1],sbf>(1) = 1:sbf
+
+# The declaration fixes the sole column to 1. J therefore forces
+# the output to 1 at each step.
+run_uses_the_same_operator_in_the_rule_and_its_caller
+	right o1 1 1
+	> run 2 steps J(x:bv[1]) := <:r>(x) = 1:sbf. <:r>:hemi<bv[1],sbf>(1:bv[1]) = 1:sbf && G (J(1) <-> o1[t]:bv[1] = 1)
+
+# The domain and range coincide here. A hemi still preserves zero.
+same_algebra_operator_in_a_rule_still_preserves_zero
+	right T
+	> valid J(x:sbf) := <:r>(x) = 0:sbf. J(0) && <:r>:hemi<sbf,sbf>(0) = 0:sbf
+
+# Two declarations that disagree on the domain are still incompatible.
+operator_domains_must_agree_across_rules
+	right refused
+	> sat J(x:bv[1]) := <:r>:hemi<bv[1],sbf>(x) = 1:sbf. J(1) && <:r>:hemi<bv[2],sbf>(1:bv[2]) = 1:sbf
+
 # ---- the type of the call of a function inside a value ----
 
 # Complement changes all eight ones to zeros. The head gives f its

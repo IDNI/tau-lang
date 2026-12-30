@@ -2114,7 +2114,8 @@ std::set<tref> definitions_outside_program(tref n) {
 // The rules that @p n calls and does not state. Among earlier commands on the
 // line and in the session, a nearer rule hides only the heads it replaces.
 template <NodeType node>
-call_definitions<node> rules_called_around(const uconst_types<node>& uc, tref n) {
+call_definitions<node> rules_called_around(const uconst_types<node>& uc, tref n,
+	subtree_set<node>* session = nullptr) {
 	using tau = tree<node>;
 	const auto& defs = definitions<node>::instance();
 	if (defs.size() == 0 && uc.line_rules.empty()) return {};
@@ -2131,7 +2132,13 @@ call_definitions<node> rules_called_around(const uconst_types<node>& uc, tref n)
 		const auto [head, body] = defs[i];
 		if (!here.replaces(head->get())) earlier.emplace_back(head->get(), body->get());
 	}
-	return called_definitions<node>(n, earlier);
+	auto called = called_definitions<node>(n, earlier);
+	// Only the reached heads need their modes. The heads of the line
+	// are already in here and retain the mode of their own text.
+	if (const auto* stored = session_arithmetic<node>; session && stored && !stored->empty())
+		for (const auto& [head, _] : called)
+			if (stored->contains(head) && !here.replaces(head)) session->insert(head);
+	return called;
 }
 
 // A constant gets its type from the rules a command calls. Its own rules
@@ -2505,6 +2512,20 @@ std::pair<tref, subtree_map<node, size_t>> lower_inferred(
 	return { nullptr, {} };
 }
 
+// Where a joined text supplies the heads, use them even if a different
+// case of the same recurrence supplied the type. A command without a
+// list of imports recognizes a session rule by its text as before.
+template <NodeType node>
+bool session_rule(tref rel, const type_inference_options& options, bool joined) {
+	const auto& defs = definitions<node>::instance();
+	if (!options.called) return joined && defs.is_stated(rel);
+	const tref head = tree<node>::get(rel).first();
+	if (defs.sources && &defs.sources->owners == options.called)
+		return defs.sources->session.contains(head);
+	const auto i = options.called->find(get_rr_sig<node>(head));
+	return i != options.called->end() && !i->second;
+}
+
 // One pass of infer_ba_types, with the constant types known so far.
 template <NodeType node>
 std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
@@ -2532,13 +2553,11 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	const auto* stored = session_arithmetic<node>;
 	// Only the session's own heads keep a setting here. A nearer
 	// definition has the settings at its place in the text.
-	auto modes_of = [&](tref head) {
-		if (stored && !stored->empty()) {
-			auto owner = given.find(get_rr_sig<node>(head));
-			if (owner != given.end() && !owner->second)
-				if (auto i = stored->find(head); i != stored->end())
-					return i->second;
-		}
+	const bool joined = n && !options.called && tau::get(n).is(tau::spec);
+	subtree_set<node> session;
+	auto modes_of = [&](tref rel) {
+		const tref head = tau::get(rel).first();
+		if (session.contains(head)) return stored->at(head);
 		return arithmetic_modes{};
 	};
 	bool separate_modes = false;
@@ -2550,22 +2569,40 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		// A replacement can get its type solely from its body.
 		// Other heads of the same signature still constrain it.
 		nearer_heads<node> own;
-		// Only a joined specification without provenance needs to
-		// recognize a session definition by its text.
-		const bool joined = !options.called && tau::get(n).is(tau::spec);
 		auto origin = [&](const rr_sig& sig) -> std::optional<size_t> {
 			if (options.called)
 				if (auto it = options.called->find(sig); it != options.called->end())
 					return it->second;
 			return std::nullopt;
 		};
-		for (tref rel : tau::get(n).select_all(is<node, tau::rec_relation>)) {
+		const auto rules = tau::get(n).select_all(is<node, tau::rec_relation>);
+		for (tref rel : rules) {
 			const tref head = tau::get(rel).first();
 			own.add(head);
 			const auto sig = get_rr_sig<node>(head);
 			if (auto text = origin(sig)) given[sig] = *text;
 			else if (joined && definitions<node>::instance().is_stated(rel)) given[sig] = 0;
-			if (modes_of(head) != arithmetic_modes{}) separate_modes = true;
+			if (stored && stored->contains(head) && session_rule<node>(rel, options, joined))
+				session.insert(head);
+			if (modes_of(rel) != arithmetic_modes{}) separate_modes = true;
+		}
+		// Resolve pending applications after identifying the rules as
+		// written. Each specification in a stream-typing region has
+		// its own reached definitions.
+		if (!rules.empty() && !options.declaration) {
+			use_hooks_guard<node> hooks_off(false);
+			subtree_map<node, tref> changes;
+			for (tref spec : tau::get(n).select_top(is<node, tau::spec>)) {
+				second_order::detail::constant_operator_pass<node> p;
+				const tref typed = p.type_rule_calls(spec);
+				if (p.error) {
+					emit_inference_error(options.diagnostics, *p.error);
+					return { nullptr, {} };
+				}
+				if (spec == n) n = typed;
+				else if (typed != spec) changes.emplace(spec, typed);
+			}
+			if (!changes.empty()) n = rewriter::replace<node>(n, changes);
 		}
 		if (definition_heads) for (const auto& h : *definition_heads) {
 			const tref head = h->get();
@@ -2586,12 +2623,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		std::vector<arithmetic_modes> settings;
 		if (definition_heads && ((stored && !stored->empty()) || !uc.line_rules.empty())) {
 			use_hooks_guard<node> hooks_off(false);
-			for (const auto& [head, body] : rules_called_around<node>(uc, n)) {
+			for (const auto& [head, body] : rules_called_around<node>(uc, n, &session)) {
 				if (!given.contains(get_rr_sig<node>(head))) continue;
 				const tref d = tau::get(tau::rec_relation, head, body);
 				if (!leaves_type_open<node>(d) && has_ba_type<node>(head)) continue;
 				earlier.push_back(d);
-				settings.push_back(modes_of(head));
+				settings.push_back(modes_of(d));
 			}
 		}
 		if (!earlier.empty()) {
@@ -2672,7 +2709,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 				// A stored definition is one part in its original modes.
 				// It changes neither the next definition nor the main formula.
 				settings.push_back(tau::get(d).is(tau::rec_relation)
-					? modes_of(tau::get(d).first()) : arithmetic_modes{});
+					? modes_of(d) : arithmetic_modes{});
 			}
 			plan.params = params;
 			plan.mark_results(out, functions, settings);
@@ -3062,13 +3099,15 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 	// So are the definitions of the session. A line is read, its constants with it,
 	// before it is joined with those that it calls.
 	const size_t of_text = regions.size();
+	std::map<rr_sig, size_t> called;
+	typename definitions<node>::rule_sources sources{ called, {} };
 	if (n) {
 		trefs texts{ n };
 		for (const auto& [body, _] : bodies) texts.push_back(body);
 		if (options.in_values) texts.push_back(options.in_values);
 		trefs around;
 		for (const auto& [head, body] : rules_called_around<node>(
-			uconst_types<node>::instance(), tau::get(tau::cli, texts)))
+			uconst_types<node>::instance(), tau::get(tau::cli, texts), &sources.session))
 				around.push_back(tau::get(tau::rec_relation, head, body));
 		if (!around.empty()) ask(tau::get(tau::definitions, around));
 	}
@@ -3076,7 +3115,7 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 	// text or a call in any part gives.
 	auto& defs = definitions<node>::instance();
 	std::optional<typename definitions<node>::text_scope> one_text;
-	std::map<rr_sig, size_t> called;
+	const auto* stored = session_arithmetic<node>;
 	std::set<rr_sig> open;
 	if (regions.size() > 1) {
 		const bool joined = n && tau::get(n).is(tau::spec) && !options.called;
@@ -3085,9 +3124,13 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 		for (size_t i = 0; i < regions.size(); ++i) {
 			const auto& part = tau::get(regions[i].first);
 			for (tref d : part.select_all(is<node, tau::rec_relation>)) {
-				const auto sig = get_rr_sig<node>(tau::get(d).first());
+				const tref head = tau::get(d).first();
+				const auto sig = get_rr_sig<node>(head);
 				if (leaves_type_open<node>(d)) open.insert(sig);
 				if (i < of_text) one_text->add(sig);
+				if (i < of_text && stored && stored->contains(head)
+					&& session_rule<node>(d, options, joined))
+					sources.session.insert(head);
 				called.emplace(sig, i >= of_text || (joined && defs.is_stated(d))
 					? 0 : one_text->depth());
 			}
@@ -3095,6 +3138,8 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 		options.called = &called;
 		options.open = &open;
 	}
+	const scoped_value origins{ defs.sources, options.called == &called
+		? &sources : defs.sources };
 	// the type the typed tree gives each stream, 0 for none
 	auto types_of = [&](tref typed) {
 		std::map<std::string, size_t> m;
@@ -3711,6 +3756,12 @@ struct inference_walk {
 		for (tref use : tau::get(n).select_all(term_use))
 			if (tref ref = unwrap_to_ref<node>(use)) {
 				const auto sig = get_rr_sig<node>(ref);
+				// A unary constant in a rule read for storage can
+				// still be a map between algebras. Keep its argument
+				// independent until the caller supplies the declaration.
+				if (options.declaration && sig.arg_arity == 2
+					&& second_order::is_adjacent_call(dict(sig.name)))
+					state.computed.insert(sig);
 				// A deferred map between algebras carries its own
 				// declaration in h(argument, 0:domain, 0:range).
 				if (sig.arg_arity == 3 && second_order::is_constant_operator<node>(ref)) {

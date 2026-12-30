@@ -429,6 +429,16 @@ struct definitions {
 	/// The heads that the texts around a constant state, the nearest text last.
 	std::vector<std::set<rr_sig>> texts;
 
+	// The type belongs to a signature, but the arithmetic belongs to
+	// each definition. A joined text can take p[0] from around a value
+	// and p[n] from the session. Keep the session heads alongside the
+	// type owners, for just the inference that borrows those owners.
+	struct rule_sources {
+		const std::map<rr_sig, size_t>& owners;
+		subtree_set<node> session;
+	};
+	inline static thread_local const rule_sources* sources = nullptr;
+
 	/** @brief The heads of @p rules from @p first on, which a text calls and does not state,
 	 *  each with where it stands: in the nearest text around that states it, else in the
 	 *  session (type_from_call::text). */

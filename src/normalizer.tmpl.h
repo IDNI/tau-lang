@@ -2323,6 +2323,11 @@ result<tref> apply_definitions_in_force(const rr<node>& own,
 		if (joined != text) {
 			const text_around_scope typed(joined);
 			const auto called = defs.called(in_force, of_own);
+			typename definitions<node>::rule_sources sources{ called, {} };
+			if (session_arithmetic<node> && !session_arithmetic<node>->empty())
+				for (size_t i = stated; i < in_force.size(); ++i)
+					sources.session.insert(in_force[i].first->get());
+			const scoped_value origins{ defs.sources, &sources };
 			whole = infer_ba_types<node>(joined, defs.get_global_scope(),
 				defs.get_definition_heads(), { .diagnostics = &r.report(),
 					.comparisons_wait = true,

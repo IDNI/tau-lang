@@ -159,7 +159,6 @@ last_day_a_copy_through_a_second_output_still_reads_the_input
 # under `overflow on`, and the other way round." The outer rule still applies at 1. At 0
 # the local rule tests 0 = 0. At 1 the stored rule adds 2 + 2 in two bits, giving 0.
 last_day_the_other_index_still_wraps_inside_a_set
-	open
 	right T
 	> p[n](x) := x + x = 0
 	> overflow off
@@ -169,7 +168,6 @@ last_day_the_other_index_still_wraps_inside_a_set
 # a finite word domain into a different algebra. Both calls ask for the same image. Send 0
 # to 0 and 1 to 1, which preserves zero and joins.
 last_day_a_call_in_a_rule_takes_the_domain_too
-	open
 	right T
 	> sat J(x:bv[1]) := <:r>(x) = 1:sbf. J(1) && <:r>:hemi<bv[1],sbf>(1:bv[1]) = 1:sbf
 

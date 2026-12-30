@@ -755,7 +755,7 @@ struct constant_operator_pass : operator_syntax<node> {
 		std::set<std::string> used, later;
 		for (tref c : calls) if (tau::get(c).child_is(tau::uconst_name))
 			used.insert(tau::get(c)[0].get_string());
-		if (!linked && (gathering || !used.empty())) {
+		if (gathering || (!linked && !used.empty())) {
 			for (tref c : tau::get(n).select_all(is<node, tau::ref>)) {
 				const auto* s = ref_symbol<node>(c);
 				if (!s || s->starts_with('@')) continue;
@@ -780,8 +780,15 @@ struct constant_operator_pass : operator_syntax<node> {
 				}
 			}
 		}
-		if (command && !gathering && !storing && tau_constant_body_depth) {
-			const auto at = command->find(tau_constant_body_depth);
+		// A pending call in a reached rule can also get its declaration
+		// from a sibling quotation. In the joint stream typing the body
+		// is still a separate text at its relative depth.
+		const auto* typing = tau_stream_typing_in_force;
+		const size_t depth = tau_constant_body_depth
+			+ (linked && typing && typing->typing ? typing->body_depth : 0);
+		if (command && (!gathering || linked) && !storing && depth) {
+			if (linked && gathering) used.insert(later.begin(), later.end());
+			const auto at = command->find(depth);
 			if (at != command->end()) for (const auto& name : used) {
 				auto it = at->second.find(name);
 				if (it == at->second.end()) continue;
@@ -869,9 +876,30 @@ struct constant_operator_pass : operator_syntax<node> {
 		return base::element_at(args.front(), std::span(args).subspan(1));
 	}
 
+	// Inverse of as_written. Before inference a zero has an annotation,
+	// afterwards it has a type id. A map between different algebras
+	// always needs both zeros, even if its name was originally bare.
+	static tref deferred_call(const std::string& name, const constant& k,
+		tref arg, size_t result_type = 0)
+	{
+		const bool mixed = !linker<node>::same_base(k.domain, k.range);
+		auto zero = [&](tref type) {
+			if (!result_type) return base::bit_term(false, type);
+			return tau::_0(mixed ? base::type_id(type) : result_type);
+		};
+		trefs args{ arg, zero(k.domain) };
+		if (mixed) args.push_back(zero(k.range));
+		const auto symbol = std::string(k.op) + shown(name);
+		if (!result_type) return base::call(symbol, args);
+		return tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
+			tau::build_ref(symbol, args), result_type), result_type);
+	}
+
 	// The algebra came from inference, or the caller of a stored rule
-	// supplied a function or operator declaration.
-	tref resolve_adjacent(tref n) {
+	// supplied a function or operator declaration. Give declared maps
+	// between elements their types before inference. Leave the other
+	// applications for expansion, when their types are known.
+	tref resolve_adjacent(tref n, bool before_inference = false) {
 		const auto& t = tau::get(n);
 		if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)) return n;
 		tref ref = t[0].first();
@@ -881,6 +909,17 @@ struct constant_operator_pass : operator_syntax<node> {
 		const auto& name = tau::get(args[0])[0][0].get_string();
 		const auto id = t.get_ba_type();
 		auto prime = [&](tref x) { return *s == adjacent ? x : tau::build_bf_neg(x); };
+		if (auto k = constants.find(name); k != constants.end()) {
+			const auto& map = k->second;
+			if (before_inference && (!map.domain || !map.range
+				|| map.input.functions || map.rows.functions)) return n;
+			if (args.size() != 2) {
+				fail("the operator " + shown(name) + " takes one argument");
+				return n;
+			}
+			return prime(deferred_call(name, map, args[1], before_inference ? 0 : id));
+		}
+		if (before_inference) return n;
 		if (auto f = functions.find(name); f != functions.end()) {
 			if (base::type_parts(f->second).first != args.size() - 1) {
 				fail(shown(name) + " is applied to " + std::to_string(args.size() - 1)
@@ -890,16 +929,26 @@ struct constant_operator_pass : operator_syntax<node> {
 			return prime(build_application<node>(tau::get(f->second).get_string() == "bf"
 				? apply_bf : apply_sbf, args, id));
 		}
-		if (auto k = constants.find(name); k != constants.end()) {
-			if (args.size() != 2) {
-				fail("the operator " + shown(name) + " takes one argument");
-				return n;
-			}
-			tref call = tau::build_ref(std::string(k->second.op) + shown(name),
-				{ args[1], tau::_0(id) });
-			return prime(tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref, call, id), id));
-		}
 		return prime(applied_constant(args));
+	}
+
+	// Before typing, a pending application still has an element in
+	// its first position. Only a declaration reached at this depth
+	// can tell us that its argument has a different algebra. Gather
+	// from the main and the rules it calls, just as for a quotation.
+	tref type_rule_calls(tref spec) {
+		using tt = typename tau::traverser;
+		const tref main = tt(spec) | tau::main | tt::ref;
+		const tref rules = tt(spec) | tau::definitions | tt::ref;
+		if (!main || !rules || !tau::get(rules).find_top([](tref x) {
+			const auto* s = ref_symbol<node>(x);
+			return s && is_adjacent_call(*s);
+		})) return spec;
+		defs.read(spec);
+		read_kinds(main, true, true);
+		if (this->error || constants.empty()) return spec;
+		auto resolve = [&](tref x) { return resolve_adjacent(x, true); };
+		return post_order<node>(spec).apply_unique(resolve);
 	}
 
 	/// @p n with each constant applied according to its declared type.
@@ -1149,9 +1198,7 @@ struct constant_operator_pass : operator_syntax<node> {
 					+ shown(name) + ":hemi<sbf,sbf>(x)");
 				return t;
 			}
-			trefs args{ arg, base::bit_term(false, k.domain) };
-			if (mixed) args.push_back(base::bit_term(false, k.range));
-			return base::call(std::string(k.op) + shown(name), args);
+			return deferred_call(name, k, arg);
 		}
 		if (k.moving) return base::call("@" + name, { arg });
 		auto finite = [&] { return "unless the arguments have a finite domain "
