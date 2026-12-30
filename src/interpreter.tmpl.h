@@ -8796,18 +8796,12 @@ struct interpreter<node>::revision_input {
 			}
 			x = std::move(ready);
 		}
-		// No side is open while a rule hangs on a constant still to be chosen. A goal,
-		// as a complement leaves one, may hold it: it is asked beside the sides.
-		auto hangs = [](const htref& way) {
-			trefs parts;
-			::idni::tau_lang::gather_top_conjuncts<node>(way->get(), parts);
-			return std::ranges::any_of(parts, [](tref c) {
-				return has_hidden_choice_constant<node>(c)
-					&& !revision_steps::is_goal(c); });
-		};
-		if (std::ranges::any_of(update_ways, [&](const rule_ways& x) {
-			return x.ways.empty() || std::ranges::any_of(x.ways, hangs); }))
-				update_ways.clear();
+		// No side is open while a rule in it hangs on a constant still to be chosen. What
+		// a complement on other outputs says is asked beside the sides (revise_ways).
+		if (std::ranges::any_of(update_ways, [](const rule_ways& x) {
+			return x.ways.empty()
+				|| (x.ways.size() > 1 && revision_steps::hangs_on_choice(x)); }))
+					update_ways.clear();
 		if (update_ways.empty()) {
 			TAU_TRY(shifted, prepared(update));
 			if (!shifted) return r;
@@ -8889,6 +8883,16 @@ struct interpreter<node>::revision_steps {
 			|| (goal_body_nests_temporal<node>(body)
 				&& !holds_past_operator<node>(body)
 				&& !t.find_top(is_child<node, tau::wff_always>));
+	}
+	// Whether a rule in a way of @p x holds a constant still to be chosen. A goal may
+	// hold one, as a complement leaves it.
+	static bool hangs_on_choice(const rule_ways& x) {
+		return std::ranges::any_of(x.ways, [](const htref& way) {
+			trefs parts;
+			::idni::tau_lang::gather_top_conjuncts<node>(way->get(), parts);
+			return std::ranges::any_of(parts, [](tref c) {
+				return has_hidden_choice_constant<node>(c) && !is_goal(c); });
+		});
 	}
 	// The samples before this step read by @p fm on the game's clock.
 	// A time constraint counts beside a read in the same operand.
@@ -9242,7 +9246,7 @@ struct interpreter<node>::revision_steps {
 				return x.ways.size() > 1; })) return r.with_value(std::nullopt);
 			by_way = input.ways_of(input.shifted);
 		}
-		// what the past operators of any way remember is asked in all of them
+		// what the past operators of any way remember is asked in all that have some
 		past_as_outputs<node> of_ways(time_point);
 		for (const auto* rules : { &older, &by_way })
 			for (const rule_ways& x : *rules)
@@ -9266,15 +9270,29 @@ struct interpreter<node>::revision_steps {
 		for (const ways_meeting& x : ways_that_meet<node>(older, by_way)) {
 			std::vector<stages> asks, by;
 			trefs ways;
+			const bool one_way = x.older.ways.size() == 1 && x.by.ways.size() == 1;
+			// A rule that hangs on a constant is asked as it is, where the run has
+			// none on its outputs.
+			if (hangs_on_choice(x.by)) {
+				if (!one_way || !tau::get(x.older.ways[0]->get()).equals_T())
+					return r.with_value(std::nullopt);
+				chosen.push_back(x.by.ways[0]->get());
+				all.as_before = false;
+				continue;
+			}
+			auto looks_back = [](const htref& way) {
+				return holds_past_operator<node>(way->get()); };
+			const bool remembers = std::ranges::any_of(x.older.ways, looks_back)
+				|| std::ranges::any_of(x.by.ways, looks_back);
 			// A goal shares no output with a choice where its own rules have none.
 			// It is asked beside the rules then, as without a choice.
-			const bool goals_beside = x.older.ways.size() == 1
-				&& x.by.ways.size() == 1 && bits.empty();
+			const bool goals_beside = one_way && !remembers;
 			auto take = [&](const rule_ways& from, auto& to, bool incoming) {
 				trefs goals;
 				for (const htref& way : from.ways) {
 					ways.push_back(way->get());
-					auto one = rule_steps(way->get(), &goals, &of_ways, false, incoming);
+					auto one = rule_steps(way->get(), &goals,
+						remembers ? &of_ways : nullptr, false, incoming);
 					if (!one || (!goals.empty() && !goals_beside)) return false;
 					to.push_back(std::move(*one));
 				}
@@ -9304,7 +9322,7 @@ struct interpreter<node>::revision_steps {
 			TAU_TRY(const trefs wishes, output_preferences_of_rule<node>(
 				build_wff_and<node>(ways)));
 			TAU_TRY(auto found, ways_revised<node>(asks, by, time_point,
-				value_at, wishes, bits));
+				value_at, wishes, remembers ? bits : bits_of_memory{}));
 			if (!found) return r.with_value(std::nullopt);
 			for (auto& way : found->ways) of_ways.say_as_operators(way);
 			chosen.push_back(x.by.ways[found->by]->get());
