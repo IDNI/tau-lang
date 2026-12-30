@@ -5894,8 +5894,10 @@ tref interpreter<node>::update_literal_at_step(tref fm,
 	if (needs_history) *needs_history = true;
 	// What hangs on it is not compared before an update is taken: that
 	// is asked of its programs (update_specification). F in the upper
-	// bound rules out every completion.
-	if (!current || tau::get(here).equals_F()) return tau::_F();
+	// bound rules out every completion, also where its clocks alone make it F:
+	// goals beside `G [run >= 2]` need no game then.
+	if (!current || tau::get(here).equals_F() || (!ltl_finite_routing()
+		&& ask.refused_by_clocks(here))) return tau::_F();
 	if (ask.unresolved) return nullptr;
 	// What nobody knows is a parameter of the counterexample, shared by all
 	// the sets compared: a sample, and a read of a stream that the run never
