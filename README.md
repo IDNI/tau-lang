@@ -7824,6 +7824,9 @@ last sentence is a choice of this implementation. So `o1[-1]:bv[1] = 1 && G (o2[
 with `o1[t]` = 0, and it is not 0 where `o1[t]` = 1. The same holds for input values, for constants in the
 specification and for constants an update itself passes to `u`, and for `=`, `<=` and each part of an intersection
 or a union. A question at the prompt has no such steps, and compares its constants for every past.
+Where an update asks for a value that no step has, as `O (o2[t] = 1)` does when the run never had an `o2`, a
+comparison holds only if it holds whatever that value was: two updates that differ after some past are not equal
+then. This too is a choice of this implementation.
 
 The steps played matter for past operators, the clock `run`, lookbacks and goals such as `F (o1[t] != o1[t-1])`
 that the first step can meet using the previous step. For example, `{ G (i2[t]:bv[1] = 1) }:tau` is 0 because the

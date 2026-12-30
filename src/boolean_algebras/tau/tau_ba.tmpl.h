@@ -887,11 +887,12 @@ static bool same_as_written(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b) {
 }
 
 // The term records the operation on sets of programs. The main combines
-// the specifications, with local definitions renamed apart.
+// the specifications, with local definitions renamed apart. @p of_values: a step
+// of a run computes it from two of its values, not from the literals of a term.
 template <typename... BAs>
 requires BAsPack<BAs...>
 static tau_ba<BAs...> combine(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b,
-	tau_parser::nonterminal op, bool of_updates = false)
+	tau_parser::nonterminal op, bool of_values = false)
 {
 	++ba_fold_effects;
 	using value = tau_ba<BAs...>;
@@ -907,7 +908,7 @@ static tau_ba<BAs...> combine(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b,
 			if (read_with_run(left) && same_as_written(left, right))
 				return value(value(tau::_F()), true);
 		}
-		return value(combine(value(a, false), value(b, false), op, true), true);
+		return value(combine(value(a, false), value(b, false), op), true);
 	}
 
 	const bool written = a.written_relative || b.written_relative;
@@ -921,8 +922,9 @@ static tau_ba<BAs...> combine(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b,
 	if (auto c = written_constant(b)) return with_constant(b, *c, a);
 	// A step compares a typed value with the normal form it committed. That
 	// form speaks of step zero: two updates without a program from there on
-	// can still differ after the steps the run has played.
-	if (op == tau::bf_xor && !of_updates && run_values_depth > 0
+	// can still differ after the steps the run has played, and a term does
+	// not say whether its literals are read as updates.
+	if (op == tau::bf_xor && of_values && run_values_depth > 0
 		&& a.written_relative == b.written_relative && same_as_written(a, b))
 			return value(tau::_F());
 
@@ -968,7 +970,7 @@ tau_ba<BAs...> tau_ba<BAs...>::operator|(const tau_ba<BAs...>& other) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...> tau_ba<BAs...>::operator+(const tau_ba<BAs...>& other) const {
-	return tau_ba_detail::combine(*this, other, tau::bf_xor);
+	return tau_ba_detail::combine(*this, other, tau::bf_xor, true);
 }
 
 template <typename... BAs>
@@ -1923,23 +1925,17 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 	using element = tau_ba<BAs...>;
 	using node = typename element::node;
 	using tau = tree<node>;
-	std::optional<element> set;
-	if (is_expression(x)) {
-		auto spelled = with_calls_expanded(x);
-		if (!spelled.has_value() || !is_expression(spelled.value())) return {};
-		const tref term = element_term_tree(spelled.value());
-		any_literal<BAs...>(term, [&updates](const element& e) {
+	auto spelled = is_expression(x) ? with_calls_expanded(x)
+		: result<element>{}.with_value(x);
+	if (!spelled.has_value()) return {};
+	if (is_expression(spelled.value()))
+		any_literal<BAs...>(element_term_tree(spelled.value()), [&updates](const element& e) {
 			updates.add(element_main(e));
 			return false;
 		}, /*check_type=*/false);
-		auto after = with_formulas<BAs...>(spelled.value(), updates);
-		if (!after.has_value()) return {};
-		set.emplace(std::move(after.value()));
-	} else {
-		const tref main = expanded_main(x);
-		updates.add(main);
-		set.emplace(updates(main));
-	}
+	else updates.add(expanded_main(spelled.value()));
+	const auto set = with_formulas<BAs...>(spelled.value(), updates);
+	if (!set.has_value()) return {};
 	auto has_program = [&](const element& y) -> result<bool> {
 		result<bool> r;
 		// after a run with just the samples @p said at 1, or after any
@@ -1993,7 +1989,7 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 	};
 	// The longer run ties every clock test to one counter. Ask the
 	// compulsory operands before building a game with all the others.
-	const element asked = one ? ~*set : *set;
+	const element asked = one ? ~set.value() : set.value();
 	if (is_expression(asked)) {
 		auto empty = emptiness_by_choices<BAs...>(element_term_tree(asked),
 			nullptr, has_program, updates.of_longer_run());

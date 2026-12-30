@@ -1396,3 +1396,60 @@ set_that_the_clock_of_the_run_lets_in_3
 	> F
 	> ({ always (([t < 1] -> (((H (o2[t]:bv[1] = 0)) && (o2[t-1]:bv[1] = 0)) <-> [t < 1]))) }:tau & { always (([t < 1] -> (((H (i2[t]:bv[1] = 1)) -> ![t < 3]) || [run < 2]))) }:tau')
 	> F
+
+# The two sets differ if o2 was 1 before and are both empty if it never was, and o2 has no
+# played step. `=` holds only where it holds whatever such a comparison says.
+sets_that_differ_after_some_past_are_not_equal
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps always (((i1[t] = { always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1)
+
+# The same with both sets typed.
+typed_sets_that_differ_after_some_past_are_not_equal
+	right o1 0
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps always (((i1[t] = i3[t]) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0)
+	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1)
+
+# The same with a lookback in both.
+sets_with_a_lookback_that_differ_after_some_past_are_not_equal
+	right o1 0
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps always (((i1[t] = i3[t]) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)))
+	> always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)) && o4[t]:bv[1] = 1)
+
+# What is in one of the two sets alone, typed as one value, is not 0 for the same reason.
+typed_difference_of_sets_is_no_zero_after_some_past
+	right o1 0
+	> i1:tau := in console
+	> run 1 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0) }:tau ^ { always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1) }:tau
+
+# Where o2 was 1, o2 or o3 was 1, so the last part of the typed set adds nothing after any past.
+sets_equal_after_every_past_are_equal
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps always (((i1[t] = { always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1))) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)) && (O (o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1)))
+
+# The same with both sets typed.
+typed_sets_equal_after_every_past_are_equal
+	right o1 1
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps always (((i1[t] = i3[t]) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)))
+	> always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)) && (O (o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1)))
+
+# q says nothing, and no past meets the rest of the typed set: an o2 that was 1 is an o2 or o3 that was.
+set_with_a_definition_is_empty_after_every_past
+	right o1 1
+	> q() := T
+	> i1:tau := in console
+	> run 1 steps always (((i1[t] & { always q() }:tau = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)) && !(O (o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1)))
