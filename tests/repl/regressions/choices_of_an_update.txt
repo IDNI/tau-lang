@@ -1,0 +1,147 @@
+# An update of several sets of programs chooses among them once, before the next input is read.
+# Each way to choose is one intersection, and one of them that has a program is enough.
+
+# A program is outside `(A ^ B) & D` when it is in both or in neither of A and B, or not in D.
+outside_a_difference_beside_a_rule
+	right o1 1 1 1 1
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> (({ G (o2[t]:bv[1] = 1) }:tau ^ { G (o4[t]:bv[1] = 0) }:tau) & { G (o3[t]:bv[1] = 0) }:tau)'
+	> F
+	> F
+	> F
+
+# D alone fixes o3 from the step of the update on. Of A and B one is kept.
+a_difference_beside_a_rule
+	right o3 x 0 0 0
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> ({ G (o2[t]:bv[1] = 1) }:tau ^ { G (o4[t]:bv[1] = 0) }:tau) & { G (o3[t]:bv[1] = 0) }:tau
+	> F
+	> F
+	> F
+
+# A program of an odd number of the three: of one alone or of all.
+a_difference_of_three
+	right o1 1 1 1 1
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G (o2[t]:bv[1] = 1) }:tau ^ { G (o4[t]:bv[1] = 0) }:tau ^ { G (o3[t]:bv[1] = 0) }:tau
+	> F
+	> F
+	> F
+
+# The same with five.
+a_difference_of_five
+	right o1 1 1 1 1
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G (o2[t]:bv[1] = 1) }:tau ^ { G (o3[t]:bv[1] = 1) }:tau ^ { G (o4[t]:bv[1] = 1) }:tau ^ { G (o5[t]:bv[1] = 1) }:tau ^ { G (o6[t]:bv[1] = 1) }:tau
+	> F
+	> F
+	> F
+
+# The difference of three written as the union of its four intersections.
+four_ways_with_complements
+	right o1 1 1 1 1
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> ({ G (o2[t]:bv[1] = 1) }:tau & { G (o4[t]:bv[1] = 0) }:tau' & { G (o3[t]:bv[1] = 0) }:tau') | ({ G (o2[t]:bv[1] = 1) }:tau' & { G (o4[t]:bv[1] = 0) }:tau & { G (o3[t]:bv[1] = 0) }:tau') | ({ G (o2[t]:bv[1] = 1) }:tau' & { G (o4[t]:bv[1] = 0) }:tau' & { G (o3[t]:bv[1] = 0) }:tau) | ({ G (o2[t]:bv[1] = 1) }:tau & { G (o4[t]:bv[1] = 0) }:tau & { G (o3[t]:bv[1] = 0) }:tau)
+	> F
+	> F
+	> F
+
+# The complement speaks of o2, the union of other outputs.
+a_complement_beside_a_union_of_4
+	right o1 1 1 1 1
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G (o2[t]:bv[1] = 1) }:tau' & ({ G (o3[t]:bv[1] = 0) }:tau | { G (o4[t]:bv[1] = 0) }:tau | { G (o5[t]:bv[1] = 0) }:tau | { G (o6[t]:bv[1] = 0) }:tau)
+	> F
+	> F
+	> F
+
+# The list of the sides of a union grows with their number, and not with that of their sets.
+a_complement_beside_a_union_of_16
+	right o1 1 1 1 1
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G (o2[t]:bv[1] = 1) }:tau' & ({ G (o3[t]:bv[1] = 0) }:tau | { G (o4[t]:bv[1] = 0) }:tau | { G (o5[t]:bv[1] = 0) }:tau | { G (o6[t]:bv[1] = 0) }:tau | { G (o7[t]:bv[1] = 0) }:tau | { G (o8[t]:bv[1] = 0) }:tau | { G (o9[t]:bv[1] = 0) }:tau | { G (o10[t]:bv[1] = 0) }:tau | { G (o11[t]:bv[1] = 0) }:tau | { G (o12[t]:bv[1] = 0) }:tau | { G (o13[t]:bv[1] = 0) }:tau | { G (o14[t]:bv[1] = 0) }:tau | { G (o15[t]:bv[1] = 0) }:tau | { G (o16[t]:bv[1] = 0) }:tau | { G (o17[t]:bv[1] = 0) }:tau | { G (o18[t]:bv[1] = 0) }:tau)
+	> F
+	> F
+	> F
+
+# Eight choices that have nothing to do with each other.
+a_complement_beside_8_unions
+	right o11 x 1 1 1
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G (o2[t]:bv[1] = 1) }:tau' & ({ G (o3[t]:bv[1] = 0) }:tau | { G (o3[t]:bv[1] = 1) }:tau) & ({ G (o4[t]:bv[1] = 0) }:tau | { G (o4[t]:bv[1] = 1) }:tau) & ({ G (o5[t]:bv[1] = 0) }:tau | { G (o5[t]:bv[1] = 1) }:tau) & ({ G (o6[t]:bv[1] = 0) }:tau | { G (o6[t]:bv[1] = 1) }:tau) & ({ G (o7[t]:bv[1] = 0) }:tau | { G (o7[t]:bv[1] = 1) }:tau) & ({ G (o8[t]:bv[1] = 0) }:tau | { G (o8[t]:bv[1] = 1) }:tau) & ({ G (o9[t]:bv[1] = 0) }:tau | { G (o9[t]:bv[1] = 1) }:tau) & ({ G (o10[t]:bv[1] = 0) }:tau | { G (o10[t]:bv[1] = 1) }:tau) & { G (o11[t]:bv[1] = 1) }:tau
+	> F
+	> F
+	> F
+
+# Each asks for an input path of its own on which the program leaves the set.
+twelve_complements
+	right o1 1 1 1 1
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G (o2[t]:bv[1] = 1) }:tau' & { G (o3[t]:bv[1] = 1) }:tau' & { G (o4[t]:bv[1] = 1) }:tau' & { G (o5[t]:bv[1] = 1) }:tau' & { G (o6[t]:bv[1] = 1) }:tau' & { G (o7[t]:bv[1] = 1) }:tau' & { G (o8[t]:bv[1] = 1) }:tau' & { G (o9[t]:bv[1] = 1) }:tau' & { G (o10[t]:bv[1] = 1) }:tau' & { G (o11[t]:bv[1] = 1) }:tau' & { G (o12[t]:bv[1] = 1) }:tau' & { G (o13[t]:bv[1] = 1) }:tau'
+	> F
+	> F
+	> F
+
+# The first side breaks the running rule for o2, the second one keeps it.
+the_side_that_the_running_rule_allows_second
+	right o2 1 1 1 1
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1 && u[t] = i1[t])
+	> ({ G (o2[t]:bv[1] = 0) }:tau | { G (o2[t]:bv[1] = 1) }:tau) & { G (o4[t]:bv[1] = 1) }:tau'
+	> F
+	> F
+	> F
+
+# The same with the sides changed over in the running rule.
+the_side_that_the_running_rule_allows_first
+	right o2 0 0 0 0
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0 && u[t] = i1[t])
+	> ({ G (o2[t]:bv[1] = 0) }:tau | { G (o2[t]:bv[1] = 1) }:tau) & { G (o4[t]:bv[1] = 1) }:tau'
+	> F
+	> F
+	> F
+
+# Each side takes o2 to 0, so the running rule for it goes and the one for o1 stays.
+no_side_keeps_the_running_rule
+	right o1 1 1 1 1
+	right o2 1 0 0 0
+	right text Updated specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1 && u[t] = i1[t])
+	> ({ G (o2[t]:bv[1] = 0) }:tau | { G (o2[t]:bv[1] = 0 && o3[t]:bv[1] = 1) }:tau) & { G (o4[t]:bv[1] = 1) }:tau'
+	> F
+	> F
+	> F
