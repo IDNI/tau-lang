@@ -1550,6 +1550,37 @@ const adt_stream_layout<node>* find_adt_stream_for_member(
 }
 
 template <NodeType node>
+void add_other_entries(const io_context<node>& ctx, trefs& vars) {
+	if (ctx.adt_streams.empty()) return;
+	subtree_map<node, size_t> named;
+	for (tref v : vars) named.emplace(canonize<node>(v),
+		tree<node>::get(v).get_ba_type());
+	// The entries of one function follow each other in a layout. Their
+	// paths differ in the last name alone.
+	auto beside = [](const auto& a, const auto& b) {
+		return a.entry && b.entry && a.path.size() == b.path.size()
+			&& std::equal(a.path.begin(), a.path.end() - 1, b.path.begin());
+	};
+	for (const auto& [_, layout] : ctx.adt_streams) {
+		if (layout.is_input) continue;
+		const auto end = layout.components.end();
+		for (auto at = layout.components.begin(); at != end; ) {
+			const auto first = at++;
+			at = std::find_if_not(at, end,
+				[&](const auto& c) { return beside(*first, c); });
+			const auto known = std::find_if(first, at, [&](const auto& c) {
+				return named.contains(c.io_var->get()); });
+			if (known == at) continue;
+			const size_t type = named.at(known->io_var->get());
+			for (auto c = first; c != at; ++c)
+				if (tref v = c->io_var->get(); !named.contains(v))
+					vars.push_back(build_out_var_at_n<node>(
+						get_var_name<node>(v), 0, type));
+		}
+	}
+}
+
+template <NodeType node>
 std::string adt_wire_hint(const adt_stream_layout<node>& layout) {
 	adt_fmt_node root;
 	for (const auto& c : layout.components)

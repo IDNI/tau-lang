@@ -56,6 +56,7 @@ template <NodeType node>
 struct adt_member {
 	std::vector<size_t> path; ///< Member-name dict ids, outer -> inner.
 	tref base_type;           ///< Leaf's base BA type tree.
+	bool entry = false;       ///< Value of a function at zeros and ones (`adt_stream_rows`).
 };
 
 /**

@@ -1239,7 +1239,7 @@ result<std::vector<adt_member<node>>> adt_stream_rows(const adt_member<node>& m,
 	const tref base = get_ba_type_tree<node>(get_ba_type_id<node>(f->typed));
 	for (second_order::point p(tables.points(f->dims)); p; ++p) {
 		poll_limits();
-		rows.push_back({ m.path, base });
+		rows.push_back({ m.path, base, true });
 		rows.back().path.push_back(dict(tables.stream_row(p)));
 	}
 	return r.with_value(std::move(rows));
@@ -1307,7 +1307,8 @@ result<tref> adt_flatten_rewrite_io_def(tref n,
 		layout.type_sid = declared->tuple;
 		for (const auto& m : parts) {
 			auto member = build_canonized_io_var<node>(adt_member_name(name, m.path));
-			layout.components.push_back({ m.path, tau::geth(member), m.base_type });
+			layout.components.push_back({ m.path, tau::geth(member),
+				m.base_type, m.entry });
 		}
 	} else layout = std::move(old->second);
 	layout.is_input = input;

@@ -570,6 +570,7 @@ struct adt_stream_component {
 	std::vector<size_t> path;        ///< Member-name dict ids, outer -> inner.
 	htref io_var = nullptr;          ///< Canonized handle of this member's own io var.
 	tref  base_type = nullptr;       ///< Member's base BA type tree.
+	bool  entry = false;             ///< The last name of `path` is an entry of a function.
 };
 
 /**
@@ -999,6 +1000,21 @@ private:
 template <NodeType node>
 const adt_stream_layout<node>* find_adt_stream_for_member(
 	const io_context<node>& ctx, tref var);
+
+/**
+ * @brief Add to @p vars the other entries of every function that an output
+ * among them is an entry of.
+ *
+ * A declared stream writes the entries of a function in one line, so naming
+ * one of them (`stock[t].m(0)`) makes each of them an output, and the run
+ * plays 0 for one that nothing names. A member of a tuple that @p vars does
+ * not name stays out: a tuple without it is never written.
+ * @param ctx IO context whose `adt_streams` to search.
+ * @param vars Variables that hold streams. An added one has the type of the
+ * entry named.
+ */
+template <NodeType node>
+void add_other_entries(const io_context<node>& ctx, trefs& vars);
 
 /**
  * @brief A wire-format-shaped hint for @p layout, with placeholder (empty)

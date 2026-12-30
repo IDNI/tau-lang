@@ -210,6 +210,7 @@ tref resolve_io_vars(const io_context<node>& ctx, tref fm) {
  * @brief The streams the main formula of the specification @p written names,
  * as written: each `variable` node that holds one, with its direction
  * (resolve_io_vars). A stream inside a constant (`{ ... }`) is none of them.
+ * Beside an entry of a declared function stand its others (add_other_entries).
  *
  * Normalization drops an atom that is true for every value, and its stream
  * with it, which is still a stream of the specification. The hooks are off
@@ -225,8 +226,10 @@ trefs streams_as_written(const io_context<node>& ctx, tref written) {
 		written = tt(written) | tau::main | tt::ref;
 	if (!written) return {};
 	use_hooks_guard<node> hooks_off(false);
-	return tau::get(resolve_io_vars<node>(ctx, written)).select_all_until(
+	trefs streams = tau::get(resolve_io_vars<node>(ctx, written)).select_all_until(
 		stream_occurrence<node>, is<node, tau::ba_constant>);
+	add_other_entries<node>(ctx, streams);
+	return streams;
 }
 
 /** @internal @copydoc get_rec_relations(io_context<node>&, tref) @endinternal */

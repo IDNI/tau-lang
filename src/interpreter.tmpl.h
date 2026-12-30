@@ -13739,6 +13739,7 @@ result<bool> interpreter<node>::collect_streams(tref fm,
 			&& io_var_direction<node>(v.child(0)) == (input ? 1u : 2u);
 	});
 	if (input) quoted_update_input_reads<node>(fm, vars);
+	else add_other_entries<node>(ctx, vars);
 	const auto& registered = input ? ctx.inputs : ctx.outputs;
 	for (tref v : vars) {
 		// Registering a hidden output here would have the step

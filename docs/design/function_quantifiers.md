@@ -465,7 +465,9 @@ tuple that is a function has its rows below its own name, `o1.price.b1`,
 and the stream layout keeps the member whole for the reads. `adt_stream_rows`
 in `adt_flatten.tmpl.h` is the one place that lists the rows for a
 declaration. Listing all 2^n is the way for small n only. A fixed
-application needs only the reachable rows. An equality of whole
+application needs only the reachable rows. A declared output still writes
+the function whole, so `add_other_entries` in `io_context.tmpl.h` makes the
+other rows outputs of the run, which plays 0 for them. An equality of whole
 tables includes all rows, even against 0 or 1. It must be expanded
 before a split into independent parts can separate those rows.
 

@@ -3813,6 +3813,13 @@ The two entries start at 0. At step 1 only `o1.b0` is 1. At steps
 2 and 3 both are 1. For a function with two arguments `o1.b01` is the
 entry at (0, 1).
 
+A stream declared with a function type writes its entries in one line, as
+in `o1[0] := { b0: "1", b1: "0" }`. As soon as the specification or an
+update names one entry, all of them are outputs, and one that nothing
+names is 0 at every step. An update can read that 0. Without the
+declaration an entry that nothing names is no output. The run does not
+print it, and an update finds [no value](#steps-without-a-value) there.
+
 A function with n arguments has 2^n such streams, so this is a way for
 small functions, of about four arguments. With more, a question can take
 very long.
@@ -7187,7 +7194,9 @@ the member at 0. In the wire format such a member is written by its
 values at zeros and ones, in braces of its own, as in
 `{ m: { b0: "0", b1: "1" }, a: "7" }`. Each of them is a stream, here
 `stock.m.b0` and `stock.m.b1`, as for a [stream of
-functions](#streams-of-functions).
+functions](#streams-of-functions). One call mentions the whole member:
+`run 2 steps G (stock[t].m(0) = 1 && stock[t].a = 7)` writes
+`{ m: { b0: "1", b1: "0" }, a: "7" }` at both steps.
 
 Many worked examples can be found in
 [`demos/demo_4.1-abstract_data_types.tau`](demos/demo_4.1-abstract_data_types.tau).

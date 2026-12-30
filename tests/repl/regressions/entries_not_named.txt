@@ -1,0 +1,125 @@
+# A declared stream writes a function whole. A call mentions the function, and the entries
+# that nothing names are 0, as a member of a tuple that a step does not copy.
+
+# m(1) is never named, and the line of stock needs it.
+entry_not_named_in_a_tuple
+	right text stock\[0\] := \{ m: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \}, a: "[^"0-9]*7[^"0-9]*" \}
+	right text stock\[1\] := \{ m: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \}, a: "[^"0-9]*7[^"0-9]*" \}
+	> type Stock = {m:bf<bv[1]>[1->1], a:bv[8]}
+	> stock : Stock := out console
+	> run 2 steps G (stock[t].m(0) = 1 && stock[t].a = 7)
+
+entry_not_named_in_a_stream_of_functions
+	right o1.b0 1 1
+	right o1.b1 0 0
+	> o1 : bf<bv[1]>[1->1] := out console
+	> run 2 steps G (o1[t](0) = 1)
+
+entry_not_named_beside_an_inequality
+	right o1.b0 0 0
+	right o1.b1 1 1
+	> o1 : bf<bv[1]>[1->1] := out console
+	> run 2 steps G (o1[t](1) != 0)
+
+entries_not_named_of_two_arguments
+	right o1.b00 0 0
+	right o1.b01 1 1
+	right o1.b10 0 0
+	right o1.b11 0 0
+	> o1 : bf<bv[1]>[2->1] := out console
+	> run 2 steps G (o1[t](0, 1) = 1)
+
+entry_named_at_one_step_alone
+	right o1.b0 x 1 x
+	right o1.b1 0 0 0
+	> o1 : bf<bv[1]>[1->1] := out console
+	> run 3 steps o1[1](0) = 1
+
+# Each function of the tuple is mentioned, the first by m(1) and the second by p(0).
+entries_not_named_of_two_functions
+	right text stock\[1\] := \{ m: \{ b0: "[^"0-9]*0[^"0-9]*", b1: "[^"0-9]*1[^"0-9]*" \}, p: \{ b0: "[^"0-9]*9[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \} \}
+	> type Stock = {m:bf<bv[1]>[1->1], p:bf<bv[8]>[1->1]}
+	> stock : Stock := out console
+	> run 2 steps G (stock[t].m(1) = 1 && stock[t].p(0) = 9)
+
+entries_not_named_in_a_tuple_in_a_tuple
+	right text stock\[1\] := \{ p: \{ n: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \}, a: "[^"0-9]*1[^"0-9]*" \}, q: \{ n: \{ b0: "[^"0-9]*0[^"0-9]*", b1: "[^"0-9]*1[^"0-9]*" \}, a: "[^"0-9]*1[^"0-9]*" \} \}
+	> type Part = {n:bf<bv[1]>[1->1], a:bv[1]}
+	> type Stock = {p:Part, q:Part}
+	> stock : Stock := out console
+	> run 2 steps G (stock[t].p.n(0) = 1 && stock[t].p.a = 1 && stock[t].q.n(1) = 1 && stock[t].q.a = 1)
+
+# Every value of one bit is at most 1, so nothing is left of the condition on m(0).
+entry_named_where_every_value_fits
+	right text stock\[0\] := \{ m: \{ b0: "[^"0-9]*0[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \}, a: "[^"0-9]*7[^"0-9]*" \}
+	right text stock\[1\] := \{ m: \{ b0: "[^"0-9]*0[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \}, a: "[^"0-9]*7[^"0-9]*" \}
+	> type Stock = {m:bf<bv[1]>[1->1], a:bv[8]}
+	> stock : Stock := out console
+	> run 2 steps G (stock[t].m(0) <= 1 && stock[t].a = 7)
+
+# The member a is not mentioned at any step, and a tuple without it is never written.
+member_not_mentioned_beside_a_function
+	right oMark 1 1
+	right no stock\[[01]\] :=
+	> type Stock = {m:bf<bv[1]>[1->1], a:bv[8]}
+	> stock : Stock := out console
+	> run 2 steps G (stock[t].m(0) = 1 && oMark[t]:bv[1] = 1)
+
+# These are two members with the names of entries, and not a function.
+members_with_the_names_of_entries
+	right oMark 1 1
+	right no stock\[[01]\] :=
+	> type Stock = {b0:bv[1], b1:bv[1]}
+	> stock : Stock := out console
+	> run 2 steps G (stock[t].b0 = 1 && oMark[t]:bv[1] = 1)
+
+# Without a declaration each entry is a stream alone, and nothing asks for the other.
+entry_not_named_of_a_stream_without_a_declaration
+	right o1.b0 1 1
+	right no o1\.b1
+	> run 2 steps G (o1[t]:bf<bv[1]>[1->1](0) = 1)
+
+# The update of step 0 holds from step 1 on.
+entry_not_named_by_the_update_that_brings_the_function
+	right o1 0 0 0
+	right o2.b0 x 1 1
+	right o2.b1 x 0 0
+	> i1:tau := in console
+	> o2 : bf<bv[1]>[1->1] := out console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o2[t]:bf<bv[1]>[1->1](0) = 1)
+	> F
+	> F
+
+entry_not_named_by_the_update_that_brings_the_tuple
+	right o1 0 0 0
+	right no stock\[0\] :=
+	right text stock\[1\] := \{ m: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \}, a: "[^"0-9]*7[^"0-9]*" \}
+	right text stock\[2\] := \{ m: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \}, a: "[^"0-9]*7[^"0-9]*" \}
+	> i1:tau := in console
+	> type Stock = {m:bf<bv[1]>[1->1], a:bv[8]}
+	> stock : Stock := out console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (stock[t].m(0) = 1 && stock[t].a = 7)
+	> F
+	> F
+
+# The run names o9(0) alone and an update o9(1): until then it is 0.
+entry_that_only_an_update_names
+	right o9.b0 1 1 1
+	right o9.b1 0 1 1
+	> i1:tau := in console
+	> o9 : bf<bv[1]>[1->1] := out console
+	> run 3 steps G (u[t] = i1[t] && o9[t](0) = 1)
+	> G (o9[t]:bf<bv[1]>[1->1](1) = 1)
+	> F
+	> F
+
+# Step 0 played o9(1) = 0, so the condition of the update holds.
+update_reads_an_entry_that_was_not_named
+	right o1 0 1
+	> i1:tau := in console
+	> o9 : bf<bv[1]>[1->1] := out console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t](0) = 1)
+	> G (o1[t]:bv[1] = 1) && o9[-1]:bf<bv[1]>[1->1](1) = 0
+	> F
