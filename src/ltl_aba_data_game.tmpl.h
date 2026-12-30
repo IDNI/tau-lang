@@ -4742,6 +4742,21 @@ struct data_game_strategy {
 		return names;
 	}
 
+	// All winning moves at the very position step() will play. Keep
+	// the output slots together, before projecting onto any one of
+	// them. The caller can intersect this with a condition on several
+	// outputs, then let step() play a witness. Queries leave p alone.
+	result<tref> moves_at(place p, const value_fn& get, int_t t,
+		const solver_fn& solve)
+	{
+		[[maybe_unused]] pack_own_width_scopes<node> widths;
+		result<tref> r;
+		TAU_TRY(window w, known_at(p, get, t, solve));
+		if (v[p.at].picks != 1) return r.with_value(tau::_T());
+		TAU_TRY(tref moves, values_left(p.at, w, SIZE_MAX, nullptr));
+		return r.with_value(moves);
+	}
+
 	// The outputs of absolute step `t`, keyed like the solver keys them,
 	// played from `p`, which moves on. After an error `p` can be anywhere
 	// between: the player goes back to a copy. `wishes` are values for
@@ -4749,7 +4764,8 @@ struct data_game_strategy {
 	// with those before it.
 	result<values> step(place& p, const value_fn& get, int_t t,
 		const solver_fn& solve,
-		const std::vector<std::pair<std::string, tref>>& wishes = {})
+		const std::vector<std::pair<std::string, tref>>& wishes = {},
+		const values* required = nullptr)
 	{
 		// The game's atoms already have their widths. Keep them through
 		// the choice of each value and the check of the resulting move.
@@ -4757,9 +4773,15 @@ struct data_game_strategy {
 		result<values> r;
 		TAU_TRY(window w, known_at(p, get, t, solve));
 		size_t& at = p.at;
-		if (v[at].picks == 0) TAU_TRY_VOID(take_edge(at, w));
 		// at a sink the play is decided and every value keeps it won
 		const bool sink = v[at].picks != 1;
+		// Coordinates of a witness of moves_at() are already joint
+		// choices. Complete the move around them, including own bits.
+		if (required) for (size_t s : outputs_in_order()) {
+			if (streams[s].own) continue;
+			if (auto it = required->find(asked_output(s)); it != required->end())
+				w[s][0] = it->second;
+		}
 		// what a move leaves to output `s` beside the values `w` has, and to the
 		// outputs after it, `wish` for s where that is no nullptr
 		auto left = [&](size_t s, tref wish) -> result<std::optional<values>> {
@@ -4775,7 +4797,9 @@ struct data_game_strategy {
 			const size_t s = it->second;
 			if (streams[s].input || streams[s].own || w[s][0]) continue;
 			if (!sink) {
-				TAU_TRY(const auto kept, left(s, x));
+				auto trial = left(s, x);
+				if (update_at_step<node> && !trial.has_value()) continue;
+				TAU_TRY(const auto kept, std::move(trial));
 				if (!kept) continue;
 			}
 			w[s][0] = x;
@@ -4785,7 +4809,7 @@ struct data_game_strategy {
 		// a wish and a rule that reads the number of the step (own_rule). So what
 		// was chosen there is not asked for again.
 		choice now{ at, {}, {} };
-		const bool same = !sink && !update_at_step<node> && wishes.empty()
+		const bool same = !sink && !required && !update_at_step<node> && wishes.empty()
 			&& std::ranges::none_of(outputs,
 			[&](size_t s) { return own_rule(s); });
 		if (same) {
@@ -4993,6 +5017,9 @@ protected:
 			else if (unknown) unknown->push_back(s);
 			else return r.with_error(code::internal_error, missing(s, 0));
 		}
+		// admissible() still has to choose the missing inputs. Otherwise
+		// both a query and a play start at the same system vertex.
+		if (!unknown && v[p.at].picks == 0) TAU_TRY_VOID(take_edge(p.at, w));
 		return r.with_value(std::move(w));
 	}
 
@@ -5045,7 +5072,8 @@ protected:
 	// said of `x`, asked_output(s): some move is left for just these,
 	// the values `w` has, and some values of the outputs it has none for. Where
 	// the strategy speaks of the outputs `together`, the formula names the
-	// others too, and its solutions are the moves.
+	// others too, and its solutions are the moves. With s == SIZE_MAX
+	// every strategy keeps all outputs, named by asked_output.
 	virtual result<tref> values_left(size_t i, const window& w, size_t s,
 		tref x) = 0;
 	virtual bool together() const { return true; }
@@ -5243,11 +5271,13 @@ protected:
 		return build_out_var_at_n<node>("o__dg_before" + std::to_string(s)
 			+ "_" + std::to_string(k), 0, tid);
 	}
+public:
 	// An unspecified output of an ordered type still has to be a point.
 	static tref output_value(const values& sol, tref var, size_t tid) {
 		auto it = sol.find(var);
 		return it != sol.end() ? it->second : free_output_value<node>(tid);
 	}
+protected:
 	// The auxiliary variables before step zero default to bottom.
 	static tref value_before_start(const values& sol, tref var, size_t tid) {
 		auto it = sol.find(var);
@@ -6078,6 +6108,10 @@ protected:
 		equalities.mark(gone);
 		f = bdd.quantify(equalities.separate(bdd, w, f), gone, true);
 		for (auto [cells, v] : partial) f = cells->for_some(bdd, f, v);
+		// With several symbolic outputs even a deferred equality can
+		// read two unknown codes. Translate its definition with them.
+		if (s == SIZE_MAX && !equalities.tests.empty() && !bdd.full)
+			f = equalities.expand(bdd, w.vars(), f);
 		if (bdd.full) regions_left.erase(it);
 		else it->second = f;
 		return f;
@@ -6095,8 +6129,23 @@ protected:
 		auto value = [&](size_t s2, size_t k) {
 			return s2 == s && !k ? x : win[s2][k]; };
 		if (v < w.code_vars()) {
+			if (s == SIZE_MAX) {
+				s = w.slot(v).first;
+				x = win[s][0];
+			}
 			size_t b = 0;
 			while (w.var(s, 0, b) != v) ++b;
+			const auto& ws = w.streams[s];
+			if (ws.two) return r.with_value(tau::build_bf_neq_0(x));
+			if (!ws.modular && !ws.table.rows.empty()) {
+				// The row predicates already partition the values. Use
+				// the first code of each row for its bits.
+				tref bit = tau::_F();
+				for (size_t j = 0; j < ws.table.rows.size(); ++j)
+					if (j >> b & 1) bit = tau::build_wff_or(bit,
+						ws.table.template test<node>(j, x));
+				return r.with_value(bit);
+			}
 			tref one = pack_value_constant<node>(streams[s].tid, size_t{1} << b);
 			return r.with_value(one ? tau::build_bf_neq_0(
 				tau::build_bf_and(x, one)) : tau::_F());
@@ -6259,7 +6308,7 @@ protected:
 				said.emplace(v, part ? tau::build_bf_neq_0(part) : tau::_F());
 			}
 		}
-		for (uint32_t v : read) if (!codes(v)) {
+		for (uint32_t v : read) if (s == SIZE_MAX || !codes(v)) {
 			TAU_TRY(tref what, says(v, win, s, x));
 			said.emplace(v, what);
 		}
@@ -6268,7 +6317,8 @@ protected:
 	// The values the moves of vertex i leave to output `s` of the step, said of
 	// `x` alone: some move is left for just these and some values of the
 	// outputs that `all` has no value for. A stream that the moves read bit by
-	// bit is said bit by bit.
+	// bit is said bit by bit. For moves_at (SIZE_MAX) all the output
+	// variables stay in the same relation.
 	bool together() const override { return false; }
 	result<tref> values_left(size_t i, const window& all, size_t s, tref x)
 		override
@@ -6277,21 +6327,49 @@ protected:
 		const window win = values_read(with_unread_sets(all), i);
 		TAU_TRY(auto known, encode(win));
 		if (!known) return not_compared(std::move(r), win);
-		const auto& ws = w.streams[s];
-		if (ws.modular || !ws.individual())
-			return left_in_words(i, win, s, x, *known);
+		// A slot containing its own variable stays in left_to. Encode
+		// only the known values, then read the relation with these
+		// variables in place. Words, order relations, set cells and
+		// predicate tables translate directly. Only equality codes
+		// depend on how the other slots are named.
+		window named;
+		std::vector<std::tuple<size_t, size_t, tref>> slots;
+		if (s == SIZE_MAX) {
+			named = win;
+			const auto& read = this->slots_at(i);
+			for (size_t j = 0; j < streams.size(); ++j) {
+				if (streams[j].input) continue;
+				named[j][0] = this->asked_output(j);
+				if (w.streams[j].numbered() && read[j * (w.depth + 1)])
+					slots.emplace_back(j, 0, named[j][0]);
+			}
+		} else if (!w.streams[s].modular && w.streams[s].individual())
+			slots.emplace_back(s, 0, x);
+		const auto& beside = s == SIZE_MAX ? named : win;
+		if (slots.empty()) return left_in_words(i, beside, s, x, *known);
 		tref any = tau::_F();
 		subtree_set<node> seen;
-		for (size_t c = 0; c < ws.patterns(); ++c) {
-			set_code(*known, s, 0, c);
+		auto visit = [&](auto&& self, size_t at) -> result<void> {
+			result<void> r;
+			if (at < slots.size()) {
+				const size_t of = std::get<0>(slots[at]);
+				for (size_t c = 0; c < w.streams[of].patterns(); ++c) {
+					poll_limits();
+					set_code(*known, of, 0, c);
+					TAU_TRY_VOID(self(self, at + 1));
+				}
+				return r.with_value();
+			}
 			read_equalities(*known);
-			TAU_TRY(const tref when, left_in_words(i, win, s, x, *known));
-			if (tau::get(when).equals_F()) continue;
-			TAU_TRY(const tref is, decode(*known, win, {{ s, 0, x }}));
+			TAU_TRY(const tref when, left_in_words(i, beside, s, x, *known));
+			if (tau::get(when).equals_F()) return r.with_value();
+			TAU_TRY(const tref is, decode(*known, win, slots));
 			// all codes that no value of the window has say the same
 			tref one = tau::build_wff_and(when, is);
 			if (seen.insert(one).second) any = tau::build_wff_or(any, one);
-		}
+			return r.with_value();
+		};
+		TAU_TRY_VOID(visit(visit, 0));
 		return r.with_value(any);
 	}
 

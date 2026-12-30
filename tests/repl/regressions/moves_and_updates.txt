@@ -201,3 +201,132 @@ an_agreeing_move_beats_a_preference_for_an_open_answer
 	> run 2 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 0 -> u[t] != 0) && ([t = 0] -> (u[t] != 0 -> o1[t] = 0)))
 	> o1[-1]:bv[1] = 1
 	> o1[-1]:bv[1] = 1
+
+# Zero contradicts the implication at its own offer. One and three
+# would exclude the future two forever. The nonzero part still has
+# a winning move, two, and the offer holds there.
+the_second_nonzero_word_keeps_the_goal_and_accepts_the_offer
+	right o1 2
+	right no no update was performed
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[2] != 0)) && G ((o1[t]:bv[2] = {1}:bv[2] || o1[t] = {3}:bv[2]) -> G (o1[t] != {2}:bv[2])) && F ([t > 5] && o1[t] = {2}:bv[2])
+	> o1[-1]:bv[2] != 0
+
+# This time one and two would both bar the required three. The
+# preference for one cannot make the player leave the nonzero part.
+the_third_nonzero_word_is_the_only_move_that_keeps_the_goal
+	right o1 3
+	right no no update was performed
+	> set output-prefer "o1=1"
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[2] != 0)) && G ((o1[t] = {1}:bv[2] || o1[t] = {2}:bv[2]) -> G (o1[t] != {3}:bv[2])) && F ([t > 5] && o1[t] = {3}:bv[2])
+	> o1[-1]:bv[2] != 0
+
+# Every value of either output occurs in a winning equal pair.
+# Equality makes the offer empty and the rule then requires different
+# values. Of the unequal pairs only (2,3) leaves the goal possible.
+the_goal_keeps_one_unequal_pair_among_the_winning_moves
+	right o1 2
+	right o2 3
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[2] != o2[t]:bv[2])) && G ((o1[t] != o2[t] && !(o1[t] = {2}:bv[2] && o2[t] = {3}:bv[2])) -> G (o1[t] != {2}:bv[2])) && F ([t > 5] && o1[t] = {2}:bv[2])
+	> o1[-1]:bv[2] != o2[-1]:bv[2]
+
+# At zero the offer is empty and o2 must be zero. At a nonzero
+# word o2 can be one. Only the middle word keeps the goal possible.
+a_wish_only_the_middle_winning_move_can_keep
+	right o1 2
+	right o2 1
+	> set output-prefer "o2=1"
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (u[t] != 0 <-> o2[t]:bv[1] = 1)) && G ((o1[t]:bv[2] = {1}:bv[2] || o1[t] = {3}:bv[2]) -> G (o1[t] != {2}:bv[2])) && F ([t > 5] && o1[t] = {2}:bv[2])
+	> o1[-1]:bv[2] != 0
+
+# Every nonzero rational except seven would bar seven forever.
+# Zero is possible for the goal alone but contradicts its own offer.
+an_infinite_part_has_just_one_winning_rational
+	right o1 7
+	> set output-prefer "o1=0,o1=1"
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:qlt != {0}:qlt)) && G ((o1[t] != {0}:qlt && o1[t] != {7}:qlt) -> G (o1[t] != {7}:qlt)) && F ([t > 5] && o1[t] = {7}:qlt)
+	> o1[-1]:qlt != {0}:qlt
+
+# The first offer changes o5 and leaves the goal for o1 outstanding.
+# Zero is still possible at the first move. At the second move the
+# offer excludes zero while the outstanding goal excludes one and three.
+a_goal_left_after_revision_still_restricts_the_next_move
+	right o1 0 2
+	right o5 0 1
+	> set output-prefer "o1=0"
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o5[t]:bv[1] = 0 && (u[t] = 0 -> o1[t]:bv[2] != 0)) && G ((o1[t] = {1}:bv[2] || o1[t] = {3}:bv[2]) -> G (o1[t] != {2}:bv[2])) && F ([t > 5] && o1[t] = {2}:bv[2])
+	> G (o5[t]:bv[1] = 1)
+	> o1[-1]:bv[2] != 0
+
+# The rule can copy the quantified text without solving it. Whether
+# that copy equals F is a wish only. The next wish still picks one.
+a_wish_on_an_undecided_program_does_not_cost_a_move
+	right o1 1
+	> set output-prefer "o3=F,o1=1"
+	> i0:tau := in console
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i0[t] && o3[t]:tau = i1[t] && (o1[t]:bv[1] = 1 -> u[t] != 0))
+	> o1[-1]:bv[1] = 1
+	> G (all x:sbf F (o4[t]:sbf = x))
+
+# On the actual move two the copied offer is T. At the initial
+# sample zero it is F. The first wish outranks the wish for zero.
+a_wish_on_the_carrier_reads_the_played_move
+	right o1 2
+	> set output-prefer "o3=T,o1=0"
+	> i0:tau := in console
+	> run 1 steps G (u[t] = o3[t]:tau && o3[t] = i0[t] && (u[t] != 0 -> o1[t]:bv[2] != 0)) && G ((o1[t] = {1}:bv[2] || o1[t] = {3}:bv[2]) -> G (o1[t] != {2}:bv[2])) && F ([t > 5] && o1[t] = {2}:bv[2])
+	> o1[-1]:bv[2] != 0
+
+# With zero put in, the quantified demand on the input is vacuous.
+# With one put in, i5 can stay one and i4 can avoid the requested x.
+# No formula for the winning values is needed to decide either case.
+a_closed_temporal_test_can_decide_the_offered_value
+	right o1 1
+	right o2 1
+	> set output-prefer "o1=1"
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 <-> o2[t]:bv[1] = 1) && (o1[t]:bv[1] = 1 -> o2[t] = 1))
+	> G (all x:sbf F (i4[t]:sbf = x || o1[-1]:bv[1] & i5[t]:bv[1] = 0))
+
+# The first preference can be kept and excludes the second. Even
+# when the offer reads twelve independent comparisons, no answer in
+# another part can improve that rank.
+opposite_wishes_need_no_other_part_once_the_first_is_kept
+	slow
+	right o1 0
+	right o12 0
+	right text update_move_parts: +1([^0-9]|$)
+	> set benchmarks true
+	> set output-prefer "o1=0,o1=1"
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (u[t] != 0 -> (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0 && o5[t]:bv[1] = 0 && o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0 && o8[t]:bv[1] = 0 && o9[t]:bv[1] = 0 && o10[t]:bv[1] = 0 && o11[t]:bv[1] = 0 && o12[t]:bv[1] = 0)))
+	> o1[-1]:bv[1] = 0 && o2[-1]:bv[1] = 0 && o3[-1]:bv[1] = 0 && o4[-1]:bv[1] = 0 && o5[-1]:bv[1] = 0 && o6[-1]:bv[1] = 0 && o7[-1]:bv[1] = 0 && o8[-1]:bv[1] = 0 && o9[-1]:bv[1] = 0 && o10[-1]:bv[1] = 0 && o11[-1]:bv[1] = 0 && o12[-1]:bv[1] = 0
+	> stop
+
+# Zero could defer the goal for a step, but excludes itself by
+# making the offer empty. Only two meets the goal now. The offer
+# then changes o5 and the discharged goal permits the preferred one.
+a_move_can_discharge_the_goal_and_take_its_update
+	right o1 2 1
+	right o5 0 1
+	> set output-prefer "o1=0,o1=1"
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o5[t]:bv[1] = 0 && (u[t] = 0 -> o1[t]:bv[2] != 0)) && G ((o1[t] = {1}:bv[2] || o1[t] = {3}:bv[2]) -> G (o1[t] != {2}:bv[2])) && F ([t < 2] && o1[t] = {2}:bv[2])
+	> o1[-1]:bv[2] != 0 && G (o5[t]:bv[1] = 1)
+	> F
+
+# The equality on o1 asks nothing of the player. The offer still
+# reads the output of this step. Only one lets o2 keep its wish.
+a_winning_move_can_fix_an_output_simplified_out_of_the_game
+	right o1 1
+	right o2 1
+	> set output-prefer "o2=1"
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = o1[t] && (u[t] != 0 <-> o2[t]:bv[1] = 1))
+	> o1[-1]:bv[1] = 1

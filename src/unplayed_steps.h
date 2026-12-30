@@ -42,7 +42,13 @@ namespace idni::tau_lang {
 template <NodeType node>
 struct move_tests {
 	subtree_map<node, tref> outputs; // parameter variable -> output term (bind_parameters)
-	std::function<result<bool>(tref)> empty;
+	// If there is no condition on the parameters, the ordinary set
+	// decision can still answer with their values put in.
+	using closed_test = std::function<result<bool>(const subtree_map<node, tref>&)>;
+	std::function<result<bool>(tref, const closed_test&)> empty;
+	// The coordinates fixed by a witness of the player's winning
+	// relation, keyed by asked_output, at step zero of its query.
+	const subtree_map<node, tref>* required = nullptr;
 	static inline thread_local const move_tests* active = nullptr;
 };
 

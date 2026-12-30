@@ -1976,7 +1976,7 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 					const auto vars = tau::get(a).select_top(is<node, tau::variable>);
 					if (vars.empty() || !std::ranges::all_of(vars,
 						[&](tref v) { return tests->outputs.contains(v); })) continue;
-					auto empty = r.merge_take(tests->empty(a));
+					auto empty = r.merge_take(tests->empty(a, {}));
 					if (!empty) break;
 					known.emplace(a, *empty ? tau::_F() : tau::_T());
 				}
@@ -1996,6 +1996,14 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 				};
 				const tref main = tau_ba_detail::element_main(after);
 				const tref term = tau_ba_detail::element_term_tree(after);
+				// Closing the whole element retains the ordinary decision
+				// routes, including those for unions and kept quantifiers.
+				auto closed = [after, one](const subtree_map<node, tref>& values) {
+					result<bool> r;
+					TAU_TRY(const auto fixed, tau_ba_detail::with_formulas(after,
+						[&](tref f) { return bind_parameters<node>(f, values); }));
+					return fixed.decide(one);
+				};
 				if (tau_ba_detail::has_input_term(after) &&
 					tau_ba_detail::any_literal<BAs...>(term, [&](const auto& e) {
 						return reads(tau_ba_detail::element_main(e)); }))
@@ -2005,14 +2013,14 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 					const tau_ba_detail::literal_stream_types_scope<node> own_types(set);
 					tau_ba_detail::floating_literals_scope floating;
 					TAU_TRY(auto compiled, compile_program_set_to_decide<node>(set));
-					return tests->empty(compiled.formula);
+					return tests->empty(compiled.formula, closed);
 				}
 				if (reads(main)) {
 					TAU_TRY(tref fm, decided_constant<node>(after.nso_rr));
 					TAU_TRY(fm, second_order::operator_domain<node>(fm, one));
 					TAU_TRY(fm, constant_at_step_zero<node>(fm));
 					return tests->empty(one ? inputs_as_outputs<node>(
-						negation_decided<node>(fm)) : fm);
+						negation_decided<node>(fm)) : fm, closed);
 				}
 			}
 			// With the step reader but no trial, an output parameter

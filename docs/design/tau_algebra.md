@@ -152,6 +152,18 @@ decision leaves the output parameters free in the entire comparison.
 For `u <= A` it seeks a witness in `u & A'` at any choice of those
 outputs. Two tests may have different witnesses, so an offer that is
 empty at zero and universal at one passes neither `u = 0` nor `u = 1`.
+
+A game can decide a test with its parameters fixed even when it
+supplies no condition on them. In that case the interpreter asks
+the ordinary set decision with the proposed values in all the
+quotations at once. A bit is determined by its zero test. For a
+dense order, comparisons to the named points and to each other give
+the positions that matter. In an atomless Boolean algebra the
+corresponding information is which cells cut out by the values and
+the constants are empty. Where those distinctions do not determine
+the answer, the search can try either truth and checks it on the
+proposed move. No unconfirmed truth can justify a move.
+
 Each skipped input has one value per step and the program must
 work for every value of that input. Only a question with the values
 substituted can be reused across steps. Where the history is still

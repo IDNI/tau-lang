@@ -435,17 +435,37 @@ An update written at step s holds from step s+1, which is its own step 0.
   the offer against the values actually played.
 - `choose_update_move_` gives each output read at step -1 a parameter.
   For a comparison of such outputs alone, its truth divides the moves
-  into two parts. Where a test also needs a future play, the game gives
-  the condition on those parameters for such a play to exist. Ask the
-  player with the answers of one part. Its move must satisfy those very
-  conditions. If it misses them, solve the step rules together with
-  the conditions and ask the player again with the resulting choices.
-  Only the player can commit a move and advance the strategy. Save the
-  best legal move and its place in the strategy while other parts can
-  improve a preference. Each further question excludes the whole part
-  just asked, even where it contains infinitely many output values.
-  For example, if the offer says `o1[-1] != 0`, one part has zero and
-  the other has every nonzero value of `o1`. The interpreter uses
+  into two parts. A test involving future play asks for the condition
+  under which the game has a program. If the game supplies no condition,
+  the ordinary decision can still answer the test with the values put
+  in (see [the tau algebra](tau_algebra.md)).
+- **When a part can go.** Ask the player with the answers of that part.
+  If its first move misses the part, intersect the part with the whole
+  relation of winning moves at the current vertex. Only an empty
+  intersection rules out the part. For example, an offer `o1[-1] != 0`
+  separates zero from all nonzero words. If playing one or three would
+  prevent a future two, the nonzero part of a two-bit word can still
+  contain two. Preferring one and getting zero back says nothing about
+  whether two is possible.
+- `moves_at` follows the inputs from a copy of the player's position,
+  including its history, layer and outstanding goals. The relation keeps
+  simultaneous outputs together. Independent players contribute one
+  relation each on the run's clock, with separate private bits. The
+  solver supplies a witness of the intersection. Fix its outputs named
+  in the part and let the player complete the move and follow the edge.
+  If another comparison comes to light, refine the part before using it.
+  Only the chosen move advances the player.
+- A preference counts as kept when the comparison succeeds on the
+  actual move. An undecided wish counts as unkept. Save the best move
+  and its place in the strategy. A further part needs a move that
+  improves the first wish where its answers differ. Starting with F
+  after the last wish, work backwards. A wish already kept must hold
+  together with an improvement later. A missed wish may hold itself
+  or leave an improvement later. Intersect the remaining parts with
+  this condition before asking the player again. For `o1=0,o1=1`,
+  once zero wins, the condition requires both equalities and no further
+  part needs a play. An uncertain bound leaves the search open.
+- The interpreter uses
   `update_literal_at_step` both while choosing the move and when reading
   the committed update. The reader lives only for that question. A window
   in the strategy can omit a step that a proposed value reads, so it

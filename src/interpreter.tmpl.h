@@ -2697,7 +2697,9 @@ result<std::optional<solution<node>>> solve_step_outputs(tref fm, int_t t,
 		offset));
 	for (tref wish : wishes) {
 		const tref with = tau::build_wff_and(fm, wish);
-		TAU_TRY(const bool left, is_non_temp_nso_satisfiable<node>(with));
+		auto tried = is_non_temp_nso_satisfiable<node>(with);
+		if (update_at_step<node> && !tried.has_value()) continue;
+		TAU_TRY(const bool left, std::move(tried));
 		if (left) fm = with;
 	}
 	TAU_TRY(auto out, nearest_step_outputs<node>(fm, t));
@@ -2804,8 +2806,9 @@ struct data_game_step_provider : step_provider<node> {
 			if (!x.input && !x.own) outs.emplace_back(x.name, x.tid);
 		TAU_TRY(const auto wishes, preferred_outputs<node>(outs,
 			(int_t)time_point, memory));
+		const auto* tests = update_at_step<node> ? move_tests<node>::active : nullptr;
 		TAU_TRY(auto out, strategy->step(at, values_of(memory), t, chosen,
-			wishes));
+			wishes, tests ? tests->required : nullptr));
 		return r.with_value(std::optional<solution<node>>(
 			at_run_step(std::move(out), time_point)));
 	}
@@ -3008,6 +3011,30 @@ struct game_players {
 		if (one) return { &one, 1 };
 		if (group) return group->parts;
 		return {};
+	}
+
+	// Move each player's query, including a revised player's, from
+	// asked_output's step zero to the step of the run. The remembered
+	// bits are local to a player even where two games use the same name.
+	result<tref> moves_at(const assignment<node>& memory, int_t step) const {
+		using tau = tree<node>;
+		result<tref> r;
+		trefs all;
+		for (const auto& p : parts()) {
+			const auto& g = *p->strategy;
+			TAU_TRY(tref f, p->strategy->moves_at(p->at, p->values_of(memory),
+				step - p->offset, game::chosen));
+			all.push_back(with_reads<node>(f, [&](tref v) {
+				const auto& name = get_var_name<node>(v);
+				auto it = g.index.find(name);
+				if (!group || it == g.index.end() || !g.streams[it->second].own)
+					return read_at_step<node>(v, step);
+				return tau::trim(build_out_var_at_n<node>("w_move_"
+					+ std::to_string(all.size()) + "_" + name, step,
+					find_ba_type<node>(v)));
+			}));
+		}
+		return r.with_value(build_wff_and<node>(all));
 	}
 
 	// The first player of the right type can supply values from before
@@ -3306,11 +3333,23 @@ template <NodeType node>
 result<std::optional<solution<node>>> interpreter<node>::choose_update_move_() {
 	using answer = std::optional<solution<node>>;
 	result<answer> r;
-	const auto& preferences = *step_preferences<node>;
+	const game_players<node> players(provider_);
+	TAU_TRY(const auto wishes, output_preference_atoms<node>(
+		current_spec_fm(), time_point, memory, 0, true));
+	// Once there is a move, a later one must improve the first wish
+	// at which they differ. T is a safe upper bound for a wish which
+	// itself needs a decision of a program at the eventual move.
+	tref better = tau::_T();
+	const solution<node>* actual = nullptr;
+	auto value_of = [](tref v, const solution<node>& values) {
+		return data_game_strategy<node>::output_value(values,
+			tau::get(tau::bf, v), tau::get(v).get_ba_type());
+	};
 	move_tests<node> tests;
 	const std::function<tref(tref)> current = [&](tref v) -> tref {
 		if (tau::get(v).is_input_variable()) return played_value_(v);
 		if (!outputs.contains(canonize<node>(v))) return nullptr;
+		if (actual) return value_of(v, *actual);
 		// The brackets distinguish these parameters from written names.
 		const tref c = tau::build_bf_uconst("", get_var_name<node>(v) + "[-1]",
 			tau::get(v).get_ba_type());
@@ -3325,9 +3364,7 @@ result<std::optional<solution<node>>> interpreter<node>::choose_update_move_() {
 		if (tau::get(f).equals_T() || tau::get(f).equals_F())
 			return r.with_value(tau::get(f).equals_T());
 		const tref given = with_reads<node>(f, [&](tref v) {
-			const auto it = values.find(tau::get(tau::bf, v));
-			return tau::trim(it == values.end()
-				? free_output_value<node>(tau::get(v).get_ba_type()) : it->second);
+			return tau::trim(value_of(v, values));
 		});
 		if (auto yes = normalized_truth<node>(given, r, true)) return r.with_value(*yes);
 		return r.with_error(code::solver_error,
@@ -3335,7 +3372,16 @@ result<std::optional<solution<node>>> interpreter<node>::choose_update_move_() {
 	};
 
 	tref left = tau::_T();
-	subtree_map<node, tref> conditions;
+	subtree_map<node, tref> conditions, questions;
+	using closed_test = typename move_tests<node>::closed_test;
+	// Supply the very same value to every occurrence of an output,
+	// including occurrences in different quotations of a single test.
+	auto bound = [&](const solution<node>& values) {
+		subtree_map<node, tref> bindings;
+		for (const auto& [key, output] : tests.outputs)
+			bindings.emplace(key, value_of(tau::trim(output), values));
+		return bindings;
+	};
 	const std::function<tref(tref)> literal = [&](tref f) {
 		return update_literal_at_step(f, current); };
 	const scoped_value asking{ update_at_step<node>, &literal };
@@ -3345,11 +3391,15 @@ result<std::optional<solution<node>>> interpreter<node>::choose_update_move_() {
 	answer best;
 	std::vector<bool> kept;
 	std::function<void()> resume;
+	size_t trials = 0;
 	for (;;) {
 		poll_limits();
+		++trials;
 		tref part = tau::_T();
 		subtree_map<node, bool> answers;
-		tests.empty = [&](tref question) -> result<bool> {
+		tref signs = tau::_T();
+		std::vector<std::pair<closed_test, bool>> checks;
+		tests.empty = [&](tref question, const closed_test& closed) -> result<bool> {
 			result<bool> r;
 			if (auto it = answers.find(question); it != answers.end())
 				return r.with_value(it->second);
@@ -3359,78 +3409,183 @@ result<std::optional<solution<node>>> interpreter<node>::choose_update_move_() {
 			if (auto it = conditions.find(question); it != conditions.end())
 				f = it->second;
 			else {
-				if (has_temporal<node>(f) || tau::get(f).find_top(
-					is_child<node, tau::io_var>)) {
-					TAU_TRY(f, ltl_constants_condition<node>(f));
-					if (!f) return r.with_error(code::solver_error,
-						"the game of the update gave no condition on the outputs");
+				if (has_temporal<node>(f) || has_io_var<node>(f)) {
+					auto condition = ltl_constants_condition<node>(question);
+					f = condition.has_value() ? condition.value() : nullptr;
+					if (!f && !keeps_quantifier_over_time<node>(question)) {
+						auto normal = normalizer<node>(question);
+						if (normal.has_value() && normal.value()
+							&& !tau::subtree_equals(question, normal.value())) {
+							auto again = ltl_constants_condition<node>(normal.value());
+							if (again.has_value()) f = again.value();
+						}
+					}
 				}
-				f = close_over_constants<node>(bind_parameters<node>(f, tests.outputs), true);
+				if (f) f = close_over_constants<node>(
+					bind_parameters<node>(f, tests.outputs), true);
 				conditions.emplace(question, f);
 			}
-			TAU_TRY(const bool some, holds(f, sample));
-			part = tau::build_wff_and(part, some ? f : tau::build_wff_neg(f));
-			answers.emplace(question, !some);
-			return r.with_value(!some);
+			if (f) {
+				TAU_TRY(const bool some, holds(f, sample));
+				part = tau::build_wff_and(part, some ? f : tau::build_wff_neg(f));
+				answers.emplace(question, !some);
+				return r.with_value(!some);
+			}
+
+			// The game may have no formula for this test even though
+			// the ordinary decision with the outputs put in succeeds.
+			// Keep the distinctions the question can make between
+			// points. An order can tell their places among the named
+			// points, an atomless algebra the emptiness of each cell
+			// they cut out together. A bit is known by its zero test.
+			const trefs names = names_of<node>(question);
+			std::set<size_t> seen;
+			bool determined = true;
+			auto distinguish = [&](tref test) {
+				auto yes = holds(test, sample);
+				if (!yes.has_value()) { determined = false; return; }
+				part = tau::build_wff_and(part, yes.value()
+					? test : tau::build_wff_neg(test));
+			};
+			for (tref name : names) {
+				if (!tests.outputs.contains(tau::trim(name))) continue;
+				const size_t tid = find_ba_type<node>(name);
+				if (!seen.insert(tid).second) continue;
+				if (is_tau_type<node>(tid)) { determined = false; continue; }
+				if (!pack_type_is_two_element<node>(tid)
+					&& pack_modular_width<node>(tid) != 1
+					&& !pack_type_is_atomless<node>(tid)
+					&& !pack_type_is_dense_order<node>(tid)
+					&& !pack_type_is_equality_only<node>(tid)) determined = false;
+				trefs points;
+				for (tref c : tau::get(question).select_top(is_step_value<node>))
+					if (find_ba_type<node>(c) == tid) points.push_back(c);
+				const size_t fixed = points.size();
+				for (tref b : names)
+					if (auto it = tests.outputs.find(tau::trim(b));
+						it != tests.outputs.end() && find_ba_type<node>(b) == tid)
+							points.push_back(it->second);
+				if (pack_type_is_atomless<node>(tid)) {
+					trefs cells{ build_bf_t_type<node>(tid) };
+					for (tref x : points) {
+						poll_limits();
+						trefs next;
+						for (tref c : cells) for (tref y : { x, tau::build_bf_neg(x) }) {
+							tref cell = tau::build_bf_and(c, y);
+							if (!tau::get(cell).equals_0()) next.push_back(cell);
+						}
+						cells = std::move(next);
+					}
+					for (tref cell : cells) distinguish(tau::build_bf_eq_0(cell));
+				} else for (size_t j = fixed; j < points.size(); ++j) {
+					const tref x = points[j];
+					distinguish(tau::build_bf_eq(x, free_output_value<node>(tid)));
+					for (size_t k = 0; k < j; ++k) {
+						distinguish(tau::build_bf_eq(x, points[k]));
+						if (pack_type_is_dense_order<node>(tid))
+							distinguish(tau::build_bf_lt(x, points[k]));
+					}
+				}
+			}
+			if (determined) {
+				TAU_TRY(const bool empty, closed(bound(sample)));
+				answers.emplace(question, empty);
+				return r.with_value(empty);
+			}
+			// Search the two answers, never the values of an output.
+			// A sign is private to the search and has to be confirmed
+			// at the proposed move before it can count.
+			auto [it, fresh] = questions.try_emplace(question, nullptr);
+			if (fresh) {
+				const tref bit = build_out_var_at_n<node>("w_truth"
+					+ std::to_string(questions.size()), time_point, bool_carrier_);
+				it->second = tau::build_bf_eq_0(bit);
+			}
+			TAU_TRY(const bool empty, holds(it->second, sample));
+			signs = tau::build_wff_and(signs, empty ? it->second
+				: tau::build_wff_neg(it->second));
+			answers.emplace(question, empty);
+			checks.emplace_back(closed, empty);
+			return r.with_value(empty);
 		};
 
 		auto back = provider_->place();
-		TAU_TRY(auto move, play());
-		if (tests.outputs.empty()) return r.with_value(std::move(move));
+		auto first = play();
+		if (tests.outputs.empty()) return first;
+		// Inconsistent trial answers may have left no edge. Let the
+		// relation decide that, just as when the first move misses.
+		answer move;
+		if (first.has_value()) { TAU_TRY(move, std::move(first)); }
 		bool fits = false;
 		if (move) { TAU_TRY(fits, holds(part, *move)); }
-		if (!fits) {
+		while (!fits) {
 			if (back) back();
 			back = provider_->place();
-			// A strategy can project its choices onto one output at a
-			// time. Join the rules of the step before that projection.
-			// The player still checks the winning continuation, including
-			// the obligations of goals and its own hidden streams.
-			trefs statements, now;
-			visit_written_clauses<node>(current_spec_fm(), true,
-				[&](tref s, bool, const auto&) {
-					if (!has_temporal<node>(s)) statements.push_back(s);
-					return true;
-				});
-			for (tref s : statements) {
-				s = constraints_at<node>(s, time_point);
-				TAU_TRY(tref at, fm_at_time_point<node>(s,
-					tau::get(s).select_top(is_child<node, tau::io_var>), time_point));
-				at = with_played_values(at);
-				if (!any_read<node>(at, [&](tref v) {
-					return tau::get(v).is_input_variable()
-						|| get_io_time_point<node>(v) != time_point; })) now.push_back(at);
+			// Projecting a move onto one output can lose dependencies
+			// on other outputs. Intersect the actual winning moves,
+			// including the obligations still outstanding, with the
+			// answers of this trial before any projection.
+			TAU_TRY(const tref winning, players.moves_at(memory, time_point));
+			const size_t asked = answers.size();
+			TAU_TRY(auto together, solve_step_outputs<node>(
+				tau::build_wff_and(winning, part), time_point, memory, 0));
+			if (!together) break;
+			// Solving can expose a comparison that playing one edge
+			// did not ask. Refine the part before fixing its outputs.
+			if (answers.size() != asked) continue;
+			solution<node> required;
+			for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>))
+				required.emplace(tau::get(tau::bf, read_at_step<node>(v, 0)),
+					value_of(v, *together));
+			const scoped_value fix{ tests.required, &required };
+			TAU_TRY(move, play());
+			if (move) {
+				// keep_written_outputs also retains outputs the game
+				// simplified away. A comparison can constrain one now.
+				for (const auto& [key, value] : required)
+					move->try_emplace(tau::get(tau::bf,
+						read_at_step<node>(tau::trim(key), time_point)), value);
+				TAU_TRY(fits, holds(part, *move));
 			}
-			now.push_back(part);
-			TAU_TRY(auto together, solve_step_outputs<node>(build_wff_and<node>(now),
-				time_point, memory, 0));
-			if (together) {
-				std::vector<run_preference> choices;
-				for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>)) {
-					const auto it = together->find(tau::get(tau::bf, v));
-					const size_t tid = tau::get(v).get_ba_type();
-					choices.push_back({ { get_var_name<node>(v), {} }, tid, nullptr,
-						it == together->end() ? free_output_value<node>(tid) : it->second });
-				}
-				choices.insert(choices.end(), preferences.begin(), preferences.end());
-				const scoped_value trying{ step_preferences<node>, &choices };
-				TAU_TRY(move, play());
-				if (move) { TAU_TRY(fits, holds(part, *move)); }
+			if (!fits && answers.size() == asked)
+				return r.with_error(code::internal_error,
+					"the player did not play its joint winning move");
+		}
+		if (fits && !checks.empty()) {
+			const scoped_value outside{ move_tests<node>::active, nullptr };
+			const scoped_value reading{ update_at_step<node>, nullptr };
+			const auto values = bound(*move);
+			for (const auto& [closed, expected] : checks) {
+				TAU_TRY(const bool empty, closed(values));
+				if (empty != expected) { fits = false; break; }
 			}
 		}
 		if (fits) {
-			// A preference the player could not keep in this part
-			// can still be met in another. Compare in option order.
-			TAU_TRY(const auto wishes, output_preference_atoms<node>(
-				current_spec_fm(), time_point, memory, 0, true));
+			// A soft preference is kept only if the actual move shows
+			// that it is. A comparison here cannot refine the trial or
+			// borrow the truth of a test at its sample.
+			const scoped_value outside{ move_tests<node>::active, nullptr };
+			const scoped_value at_move{ actual, &*move };
+			const scoped_value waiting{ pending_report(), report{} };
 			std::vector<bool> rank;
 			for (tref wish : wishes) {
-				TAU_TRY(bool met, holds(wish, *move));
-				rank.push_back(met);
+				auto met = holds(wish, *move);
+				rank.push_back(met.has_value() && met.value());
 			}
-			if (std::ranges::find(rank, false) == rank.end())
+			if (std::ranges::find(rank, false) == rank.end()) {
+				r.report().count("update_move_parts", trials);
 				return r.with_value(std::move(move));
+			}
 			if (!best || rank > kept) {
+				better = tau::_F();
+				for (size_t j = wishes.size(); j-- > 0; ) {
+					tref wish = wishes[j];
+					if (any_read<node>(wish, [](tref v) {
+						return is_tau_type<node>(find_ba_type<node>(v));
+					})) wish = tau::_T();
+					better = rank[j] ? tau::build_wff_and(wish, better)
+						: tau::build_wff_or(wish, better);
+				}
 				best = std::move(move);
 				kept = std::move(rank);
 				resume = provider_->place();
@@ -3439,15 +3594,23 @@ result<std::optional<solution<node>>> interpreter<node>::choose_update_move_() {
 		if (back) back();
 		// Remove all moves giving those answers, including every word
 		// between two named points. Never advance a value of a type.
-		left = tau::build_wff_and(left, tau::build_wff_neg(part));
+		left = tau::build_wff_and(left,
+			tau::build_wff_neg(tau::build_wff_and(part, signs)));
 		if (tau::get(left).equals_F()) break;
-		TAU_TRY(auto next, solve_step_outputs<node>(left, time_point, memory, 0));
+		// Choose a sample only in a part that could still improve the
+		// result. An undecided bound removes nothing from the search.
+		const tref remaining = tau::build_wff_and(left, better);
+		auto choice = solve_step_outputs<node>(remaining, time_point, memory, 0);
+		if (!choice.has_value() && remaining != left)
+			choice = solve_step_outputs<node>(left, time_point, memory, 0);
+		TAU_TRY(auto next, std::move(choice));
 		if (!next) break;
 		TAU_TRY(bool inside, holds(left, *next));
 		if (!inside) return r.with_error(code::solver_error,
 			"the chosen outputs do not satisfy the remaining update conditions");
 		sample = std::move(*next);
 	}
+	r.report().count("update_move_parts", trials);
 	if (best) {
 		if (resume) resume();
 	} else {
