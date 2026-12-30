@@ -11994,7 +11994,7 @@ result<assignment<node>> solution_with_max_update(tref spec, int_t time_point)
 			|| tau::get(differ).equals_1())) continue;
 
 		// Here we know that f is wide
-		tref max_u = build_bf_neg<node>(f1);
+		tref max_u = as_step_binding<node>(build_bf_neg<node>(f1));
 		tref max_u_spec = rewriter::replace<node>(path, u, max_u);
 		// A path with no solution is not terminal -- another path of
 		// spec may still admit a maximal update, so its report rides

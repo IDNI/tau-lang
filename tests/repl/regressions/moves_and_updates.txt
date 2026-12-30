@@ -752,3 +752,11 @@ a_wide_unread_guard_rejects_an_unconstrained_reply
 	> i2:bv[8] := in file("i2")
 	> run 1 steps G (u[t] = i1[t] && (o4[t]:bv[1] = 1 <-> i1[t] <= { G (o3[t]:bv[8] >= i2[t-1]:bv[8]) }:tau))
 	> G (o1[t]:bv[1] = 0)
+
+# The rule leaves the choice between o1 and o2, and either way u is the offer. It needs a one
+# that i2 may not have had, so u is 0 whichever of the two is chosen.
+an_offer_on_each_side_of_a_choice_of_outputs_needs_one_program
+	right o3 1
+	> i0:tau := in console
+	> run 1 steps G (((o1[t]:bv[1] = 1 && u[t] = i0[t]) || (o2[t]:bv[1] = 1 && u[t] = i0[t])) && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> i2[-1]:bv[1] = 1 && G (o4[t]:bv[1] = 1)
