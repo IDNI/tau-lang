@@ -6472,8 +6472,24 @@ static trefs past_operators_to_carry(tref fm) {
 	return ops;
 }
 
+// @p op with one order in each conjunction and disjunction: a value has been normalized
+// when it is asked, the statement that quotes it stands as it was typed.
+template <NodeType node>
+static tref in_one_order(tref op) {
+	using tau = tree<node>;
+	const use_hooks_guard<node> hooks_off(false);
+	auto sorted = [](tref n) {
+		const bool all = tau::get(n).child_is(tau::wff_and);
+		if (!all && !tau::get(n).child_is(tau::wff_or)) return n;
+		trefs parts = get_leaves<node>(n, all ? tau::wff_and : tau::wff_or);
+		std::ranges::sort(parts, tau::subtree_less);
+		return all ? build_wff_and<node>(parts) : build_wff_or<node>(parts);
+	};
+	return tau::trim_right_sibling(post_order<node>(op).apply_unique(sorted));
+}
+
 // Those in the statements that @p fm quotes, as they are typed and as an update asks them
-// (steps_before_). A run clock has one origin. A local clock or a
+// (steps_before_), each in one order. A run clock has one origin. A local clock or a
 // fixed step moves with the start of the offer and needs a fresh fold.
 template <NodeType node>
 static std::vector<htref> quoted_past_operators(const io_context<node>& ctx, tref fm) {
@@ -6506,7 +6522,7 @@ static std::vector<htref> quoted_past_operators(const io_context<node>& ctx, tre
 					})) continue;
 				const use_hooks_guard<node> hooks_off(false);
 				for (tref form : { op, growing_with_comparisons<node>(op) })
-					ops.insert(tau::trim_right_sibling(
+					ops.insert(in_one_order<node>(
 						shift_time_constraints<node>(form, 0, true)));
 			}
 		}
@@ -8385,6 +8401,8 @@ fold_run_history<node> interpreter<node>::history_reader(int_t anchor,
 		[this, anchor, open_way, of_update](tref op) -> std::optional<carried_past> {
 			auto it = past_carry_.find({ tau::trim_right_sibling(op), anchor,
 				open_way });
+			if (of_update && it == past_carry_.end())
+				it = past_carry_.find({ in_one_order<node>(op), anchor, open_way });
 			if (it == past_carry_.end()) return std::nullopt;
 			const carried_past& c = it->second.second;
 			if (!of_update) return c;
