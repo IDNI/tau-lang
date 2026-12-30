@@ -10627,3 +10627,23 @@ a_set_that_asks_for_an_input_is_empty_and_its_complement_is_not
 	> i1:tau := in console
 	> run 1 steps always ((o3[t]:bv[1] = 1 <-> i1[t] = 0) && (o4[t]:bv[1] = 1 <-> i1[t]' = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (o2[t]:bv[1] = 1 && i2[t]:bv[1] = 1)
+
+# Steps without a value, README. At run step 0 the written comparison
+# has one truth B for all x,y. Choose x=1 for T and x=0 for F.
+# The same x works for both y. No other step can witness once.
+missing_truth_comes_before_a_witness_outside_once
+	open
+	right T
+	> realizable ex x:bv[1] (O ([run = 0] && (all y:bv[1] ((o9[t]:bv[1] = (x ^ y)) <-> x = 1)))) after o1[0]:bv[1] = 0
+
+# With b the unread input, choose x=b when B holds and x=b' otherwise.
+# All four pairs (B,b) leave exactly the same new rule on o1.
+missing_truth_and_an_unread_bit_both_come_before_the_witness
+	open
+	right o1 0 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && (ex x:bv[1] (O ([run = 0] && (all y:bv[1] ((o9[t]:bv[1] = (x ^ y)) <-> x = i2[t]:bv[1])))))
+	> F
+	> F
