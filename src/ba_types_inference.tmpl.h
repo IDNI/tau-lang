@@ -2275,11 +2275,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	st.wrapping = !arith_overflow_off;
 	st.params = std::move(params);
 	// What a part of a text has from the whole of it.
-	if (options.term_state) {
-		const auto& whole = *static_cast<const term_typing_state<node>*>(options.term_state);
-		st.computed = whole.computed;
-		st.one_type = whole.one_type;
-	}
+	auto* whole = static_cast<term_typing_state<node>*>(options.term_state);
+	if (whole) st.computed = whole->computed, st.last = whole->last;
 	for (const auto& [sig, text] : given)
 		st.owners.emplace_hint(st.owners.end(), sig, text);
 	auto o = options;
@@ -2352,6 +2349,10 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 		if (!st.pending && !*taken
 			&& !(progress && std::ranges::any_of(st.heads, open_function))) break;
 		st.round = progress || *taken ? st.retry : *st.pending;
+		if (st.round > st.last) {
+			whole->ask(st.round);
+			break;
+		}
 		if (st.round == st.finish) break;
 		if (!round) max_rounds += 3 * tau::get(n).select_all([](tref x) {
 			poll_limits();
@@ -2626,13 +2627,21 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	// across a directive. Settle them before a part applies defaults.
 	if (!how.open->empty() || looks_ahead<node>(written)) {
 		how.learning = true;
-		plan.one_type = how.open->empty();
+		plan.last = plan.retry;
 		for (bool more = true; more;) {
 			const auto before = std::tuple(functions, params, global);
+			plan.pending.reset();
 			if (!walk(how)) return failed;
 			more = before != std::tie(functions, params, global);
-			if (!more && !plan.one_type) plan.one_type = more = true;
+			// Only a walk without news allows the next guess, in all the parts, and
+			// what it brings goes round before another one.
+			if (more) plan.last = plan.retry;
+			else if (plan.pending && *plan.pending != plan.finish) {
+				plan.last = *plan.pending;
+				more = true;
+			}
 		}
+		plan.last = plan.finish;
 		how.learning = false;
 	}
 	const tref typed = walk(how);
@@ -3831,7 +3840,6 @@ struct inference_walk {
 			state.ask(state.common);
 			return;
 		}
-		if (!state.one_type) return;
 		const size_t type = is_untyped<node>(*shared)
 			? declared_function_type(functions, get_rr_sig<node>(head)) : *shared;
 		if (!type || is_untyped<node>(type)) return;

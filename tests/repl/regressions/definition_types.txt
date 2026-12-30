@@ -1559,6 +1559,22 @@ later_equality_gives_a_stream_its_width
 	right T
 	> sat { overflow off. f(x:bv[8]) := x + o1[t]. a(y:bv[12]) := o1[t] = y. always (a({4095}) && f({1}) = {4096}:bv[13]) }:tau != 0
 
+# README, Type inference. A stream has one type throughout a command, and q gives o1 eight bits.
+# Beside the signed x they count as nine, so the sum has ten: 1 + 4 = 5.
+later_equality_gives_a_stream_beside_a_signed_number_its_width
+	right T
+	> sat { overflow off. p(x:int[8]) := x + o1[t] = {5}:int[10]. q(y:bv[8]) := o1[t] = y. always (p({1}) && q({4})) }:tau != 0
+
+# The same with q first.
+earlier_equality_gives_a_stream_beside_a_signed_number_its_width
+	right T
+	> sat { overflow off. q(y:bv[8]) := o1[t] = y. p(x:int[8]) := x + o1[t] = {5}:int[10]. always (p({1}) && q({4})) }:tau != 0
+
+# a gives o1 eight bits, so g has nine, and the number in f, too: 9 & (9 + 3) = 8.
+bare_number_beside_a_call_waits_for_a_later_part
+	right T
+	> sat { overflow off. h(x:bv[4]) := f(x) = {8}:bv[9]. g(x:bv[4]) := x + o1[t]. f(x:bv[4]) := max(x, {9}) & g(x). a(x:bv[8]) := o1[t] = x. always (a({3}) && h({9})) }:tau != 0
+
 # The call in h gives x the four bits of z, and y has them, too. The lesser of 3 and 5 is 3.
 minimum_without_types_takes_them_from_a_later_part
 	right T

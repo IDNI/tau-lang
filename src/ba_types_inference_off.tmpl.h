@@ -305,6 +305,9 @@ struct term_typing_state {
 	/// the first phase that one of them asks for.
 	std::optional<phase> pending;
 	void ask(phase p) { if (!pending || p < *pending) pending = p; }
+	/// The last phase that the region goes through. The parts of a text first tell each
+	/// other all that is known without a guess.
+	phase last = finish;
 	/// The parameter types of the definitions known so far.
 	definition_parameter_types params;
 	/// The heads of the definitions in the text that is typed.
@@ -332,9 +335,6 @@ struct term_typing_state {
 	/// What the calls of this round say of the places that a computed function leaves
 	/// open, also calls in a term that waits for a type itself (types_from_calls).
 	std::vector<type_from_call> said;
-	/// Whether a parameter that no call has typed takes the one type of its function.
-	/// The parts of a text wait with that until they know all that their calls say.
-	bool one_type = true;
 
 	void set_heads(std::set<rr_sig> here) {
 		if (heads == here) return;
