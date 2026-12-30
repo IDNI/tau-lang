@@ -4488,34 +4488,30 @@ judged_update_bound_04
 	> i1 : bv[1] := in file("i1")
 	> run 4 steps (<:c>:bf<bv[1]>[1->1](0) = 0 && <:c>(1) = 0 && G (o1[t]:bv[1] = <:c>(i1[t]:bv[1]))) && u[0] = { ex h:bf<bv[1]>[1->1] (h(0) = 1 && h(1) = 1 && G (o1[t]:bv[1] = h(i1[t]:bv[1]))) }:tau && G ([t > 0] -> u[t] = 0)
 
-# Use (1, 1) at step 0. The update forces (0, 0) at steps 1 through 3.
+# Use (1, 1) at step 0. The run keeps it, so the update that asks for (0, 0) stays unapplied.
 judged_update_constant_01
-	right o1 1 0 0 0
-	open
+	right o1 1 1 1 1
 	input i1 0 1 0 1
 	> i1 : bv[1] := in file("i1")
 	> run 4 steps (<:c>:bf<bv[1]>[1->1](0) = 1 && <:c>(1) = 1 && G (o1[t]:bv[1] = <:c>(i1[t]:bv[1]))) && u[0] = { (<:c>:bf<bv[1]>[1->1](0) = 0 && <:c>(1) = 0 && G (o1[t]:bv[1] = <:c>(i1[t]:bv[1]))) }:tau && G ([t > 0] -> u[t] = 0)
 
-# Use (1, 0) at step 0. The update forces (0, 1) at steps 1 through 3.
+# Use (1, 0) at step 0. The run keeps it, so the update that asks for (0, 1) stays unapplied.
 judged_update_constant_02
-	right o1 1 0 1 1
-	open
+	right o1 1 1 0 0
 	input i1 0 0 1 1
 	> i1 : bv[1] := in file("i1")
 	> run 4 steps (<:c>:bf<bv[1]>[1->1](0) = 1 && <:c>(1) = 0 && G (o1[t]:bv[1] = <:c>(i1[t]:bv[1]))) && u[0] = { (<:c>:bf<bv[1]>[1->1](0) = 0 && <:c>(1) = 1 && G (o1[t]:bv[1] = <:c>(i1[t]:bv[1]))) }:tau && G ([t > 0] -> u[t] = 0)
 
-# Use (0, 1) at step 0. The update forces (1, 0) at steps 1 through 3.
+# Use (0, 1) at step 0. The run keeps it, so the update that asks for (1, 0) stays unapplied.
 judged_update_constant_03
-	right o1 0 0 0 1
-	open
+	right o1 0 1 1 0
 	input i1 0 1 1 0
 	> i1 : bv[1] := in file("i1")
 	> run 4 steps (<:c>:bf<bv[1]>[1->1](0) = 0 && <:c>(1) = 1 && G (o1[t]:bv[1] = <:c>(i1[t]:bv[1]))) && u[0] = { (<:c>:bf<bv[1]>[1->1](0) = 1 && <:c>(1) = 0 && G (o1[t]:bv[1] = <:c>(i1[t]:bv[1]))) }:tau && G ([t > 0] -> u[t] = 0)
 
-# Use (0, 0) at step 0. The update forces (1, 1) at steps 1 through 3.
+# Use (0, 0) at step 0. The run keeps it, so the update that asks for (1, 1) stays unapplied.
 judged_update_constant_04
-	right o1 0 1 1 1
-	open
+	right o1 0 0 0 0
 	input i1 0 1 0 1
 	> i1 : bv[1] := in file("i1")
 	> run 4 steps (<:c>:bf<bv[1]>[1->1](0) = 0 && <:c>(1) = 0 && G (o1[t]:bv[1] = <:c>(i1[t]:bv[1]))) && u[0] = { (<:c>:bf<bv[1]>[1->1](0) = 1 && <:c>(1) = 1 && G (o1[t]:bv[1] = <:c>(i1[t]:bv[1]))) }:tau && G ([t > 0] -> u[t] = 0)
