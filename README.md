@@ -7793,8 +7793,9 @@ Examples include `always o5[t]:bv[1] = o9[t-1]:bv[1]` with a new `o9`, or
 **Past operators.** A past operator in an update (`O`, `H`, `S`, `T`) reads the steps the run played before it, as a
 lookback does, and one of the running specification reads the steps since that began. After
 `i2[0] = 1`, the update `G((o2[t] = 1) <-> O(i2[t] = 1))` asks `o2 = 1` from its first step on. The run carries the
-value of each past operator of its specification from step to step, so these need no old steps; one of an
-update reads the steps kept. An update is refused
+value of each past operator of its specification from step to step, so these need no old steps. An update that has the
+same operator takes that value where it does not hang on an input at a step that did not read it; any other
+past operator of an update reads the steps kept. An update is refused
 when it depends on a past operator whose value hangs on a comparison that reads a step without a
 value. Where it hangs on an input at a step that did not read it, the update holds for every value the
 input can have had: when no step has read `i2` yet, `G(O(i2[t] = 1) -> o2[t] = 1)` asks `o2 = 1` from its

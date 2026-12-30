@@ -1453,3 +1453,34 @@ set_with_a_definition_is_empty_after_every_past
 	> i1:tau := in console
 	> run 1 steps always (((i1[t] & { always q() }:tau = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)) && !(O (o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1)))
+
+# The run has dropped step 0, where o2 was 1, and carries that O (o2 = 1) is T. So the update of
+# step 4, which wants o1 = 1, is not below the statement, and the rule keeps it out.
+lasting_rule_reads_a_past_operator_after_its_step_was_dropped
+	right o1 0 0 0 0 0 0
+	right o2 1 0 0 0 0 0
+	> set revision-history-steps 2
+	> i1:tau := in console
+	> run 6 steps o2[0]:bv[1] = 1 && G ([t > 0] -> o2[t]:bv[1] = 0) && G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) && G ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> F
+	> F
+	> F
+	> F
+	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
+	> F
+
+# Every i2 was read, so the value carried for O (i2 = 1) is the one for the update, too.
+running_rule_with_a_past_operator_beside_an_update_after_its_steps_were_dropped
+	right o1 0 0 0 0 0 0
+	right o3 x x x x x 1
+	input i2 0 0 0 0 0 0
+	> set revision-history-steps 2
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 6 steps G (o1[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1)) && G (u[t] = this[t] & i1[t])
+	> F
+	> F
+	> F
+	> F
+	> G (o3[t]:bv[1] = 1)
+	> F

@@ -7235,6 +7235,8 @@ struct fold_run_history {
 	tref missing_read = nullptr;
 	int_t missing_step = 0;
 	std::string failure;
+	// Whether an input took a value at a step that did not read it (sample_at).
+	mutable bool took_value = false;
 
 	// The value of an atom that reads a sample the run does not have, a
 	// step before 0 or one the run did not keep, where none is guessed:
@@ -7434,6 +7436,7 @@ private:
 		tref x = sample(v, pos);
 		if (x || guess || keeps_unread || pos < anchor
 			|| !tau::get(v).is_input_variable()) return x;
+		took_value = true;
 		const size_t type = tau::get(v).get_ba_type();
 		return tau::trim(input_before_start<node>(type));
 	}
@@ -7865,20 +7868,23 @@ fold_run_history<node> interpreter<node>::history_reader(int_t anchor,
 {
 	if (open_way && !guess) guess = [](tref, int_t) {
 		return std::optional<bool>{}; };
-	// A carried value has some value for each input its steps did not read. It
-	// says the same to the rule it was carried for, and need not to an update.
-	typename fold_run_history<node>::carry_fn carried;
-	if (!of_update) carried = [this, anchor, open_way](tref op) -> std::optional<carried_past> {
-		auto it = past_carry_.find({ tau::trim_right_sibling(op), anchor, open_way });
-		if (it == past_carry_.end()) return std::nullopt;
-		return it->second.second;
-	};
 	return fold_run_history<node>(anchor, start,
 		[this, sample](tref v, int_t pos) -> tref {
 			if (sample) return sample(v, pos);
 			const tref x = history_.value(v, pos);
 			return x ? tau::trim(x) : nullptr;
-		}, oldest, std::move(carried), std::move(guess), of_update);
+		}, oldest,
+		[this, anchor, open_way, of_update](tref op) -> std::optional<carried_past> {
+			auto it = past_carry_.find({ tau::trim_right_sibling(op), anchor,
+				open_way });
+			if (it == past_carry_.end()) return std::nullopt;
+			const carried_past& c = it->second.second;
+			if (!of_update) return c;
+			// The value with 0 for an input that a step did not read says
+			// the same to the rule it was carried for, and need not to an update.
+			if (c.certain < 0) return std::nullopt;
+			return carried_past{ c.step, c.certain, {}, c.certain };
+		}, std::move(guess), of_update);
 }
 
 template <NodeType node>
@@ -7929,10 +7935,30 @@ void interpreter<node>::carry_past_operators(int_t step) {
 		// A later read can set dropped or failure for the whole fold.
 		std::vector<std::pair<tref, tref>> values;
 		for (tref op : ops) values.emplace_back(op, fold.value_at(op, step));
+		auto truth = [](tref v) { return !v ? -1 : tau::get(v).equals_T() ? 1
+			: tau::get(v).equals_F() ? 0 : -1; };
+		auto certain = [&](tref op) -> std::optional<carried_past> {
+			auto it = next.find({ tau::trim_right_sibling(op), anchor, open_way });
+			if (it == next.end()) return std::nullopt;
+			const carried_past& c = it->second.second;
+			return carried_past{ c.step, c.certain, {}, c.certain };
+		};
+		// The same step with the unread inputs left open, where there are any. A
+		// value that hung on one before is unknown here, so no step is read again.
+		std::optional<fold_run_history<node>> unfilled;
+		if (fold.took_value || std::ranges::any_of(ops, [&](tref op) {
+			const auto c = certain(op);
+			return c && c->certain < 0;
+		})) unfilled.emplace(anchor, step + 1, [this](tref v, int_t pos) -> tref {
+			const tref x = history_.value(v, pos);
+			return x ? tau::trim(x) : nullptr;
+		}, history_.kept_from(), certain,
+			typename fold_run_history<node>::guess_fn{}, true);
+		std::map<tref, int> whatever;
+		if (unfilled) for (tref op : ops) whatever[op] = truth(unfilled->value_at(op, step));
 		for (const auto& [op, v] : values) {
-			carried_past c{ step, -1, {} };
-			if (v && tau::get(v).equals_T()) c.value = 1;
-			else if (v && tau::get(v).equals_F()) c.value = 0;
+			carried_past c{ step, truth(v), {} };
+			if (c.value >= 0) c.certain = !unfilled || whatever[op] == c.value ? c.value : -1;
 			// a formula over a fixed step not played yet, which a later
 			// revision reads played
 			else if (v) continue;

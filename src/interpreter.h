@@ -348,6 +348,9 @@ struct carried_past {
 	/// -1 for unknown, with the reason in failure.
 	int value = -1;
 	std::string failure;
+	/// The value where it is one for every value of the inputs that a step did not
+	/// read, else -1. `value` is the one with 0 for them.
+	int certain = -1;
 };
 
 template <NodeType node>
@@ -1661,8 +1664,9 @@ private:
 	std::vector<part_read> parts_read_by_revision();
 
 	/// Combine retained steps with carried values. An alternative may read
-	/// something the player never needed. With @p of_update so may the formula: it
-	/// gets no carried values, and an input that its step did not read stays in it.
+	/// something the player never needed. With @p of_update so may the formula: an
+	/// input that its step did not read stays in it, and it gets no carried value
+	/// that hangs on such an input.
 	fold_run_history<node> history_reader(int_t anchor, int_t start,
 		int_t oldest, std::function<std::optional<bool>(tref, int_t)> guess,
 		bool open_way, bool of_update = false,
