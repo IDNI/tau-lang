@@ -171,7 +171,7 @@ add_compile_same_test(compile_types-hsb_constant
 	EXPECT "o1[0] := x[0] < 0~o1[1] := x[0] < 0~o1[2] := x[0] < 0")
 add_compile_same_test(compile_types-tau_echo
 	"always o1[t]:tau = i1[t]:tau."
-	INPUT "{o2[t]:sbf = 0.}~{T.}")
+	INPUT "{always o2[t]:sbf = 0.}~{T.}")
 add_compile_same_test(compile_types-tau_constant
 	"always o1[t]:tau = {always o2[t]:sbf = 0}:tau.")
 # At depth zero the output is fixed to 1. o2 carries the value with its own c.
@@ -187,7 +187,7 @@ add_compile_same_test(compile_types-tau_update
 # a stream that a value names without a type is the stream of the program
 add_compile_same_test(compile_types-tau_untyped_stream_sometimes
 	"(always o1[t]:tau = i1[t]:tau) && (sometimes o2[t]:bv[8] = 1)."
-	INPUT "{o2[t] = 0.}~{o2[t] = 1.}"
+	INPUT "{always o2[t] = 0.}~{always o2[t] = 1.}"
 	EXPECT "o1[0] := always o2[t]:bv[8] = 0~o1[1] := always o2[t]:bv[8] = 1"
 	KIND TABLE)
 
@@ -285,7 +285,7 @@ add_compile_same_test(compile_types-chosen_constants_of_a_definition_sometimes
 # The echo of a tau input keeps its symbol. The run chooses the outer b.
 add_compile_same_test(compile_types-constant_named_by_an_input_sometimes
 	"(always (o1[t]:tau = i1[t]:tau && o4[t]:bv[1] = <:b>:bv[1])) && (sometimes o3[t]:bv[1] = 1) && (always <:b>:bv[1] = 1)."
-	INPUT "{o3[t]:bv[1] = <:b>:bv[1].}"
+	INPUT "{always o3[t]:bv[1] = <:b>:bv[1].}"
 	EXPECT "o1[0] := always o3[t]:bv[1] = <:b>:bv[1]~o4[0] := 1" KIND TABLE)
 # the values of c lie between X & Y and (X & Y) | X', and the least one is taken
 add_compile_same_test(compile_types-chosen_sbf_constant_sometimes
