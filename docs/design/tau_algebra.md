@@ -200,10 +200,9 @@ step. `tau_ba::decide` then reads every value of the comparison with these
 truths, and a past operator says what the steps played make of them. So
 `O` of a conjunction is below `O` of its members there too, and an operator
 agrees with a lookback to one of its steps. `O (o9 = 0)` and `O (o9 = 1)`
-can both be false. Below a quantifier that binds a name in such a comparison
-the operator has one truth, within the bounds supplied by the history. With
-a future inside, one bit does not tell what several steps leave open, and
-the value stays as written.
+can both be false. A comparison with a step to come, or with a name that a
+quantifier binds, has no one truth. There the operator speaks of the read at
+its date, as a direct read of that step does.
 
 **Taking the offer.** For skipped inputs `for_every_unread_set`
 asks for one program in the intersection of all `A(v)`. Even if

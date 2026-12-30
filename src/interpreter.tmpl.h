@@ -5505,15 +5505,11 @@ unplayed_steps<node> interpreter<node>::steps_before_(
 		// Values are compared after every past: each missing comparison is a parameter.
 		if (compares && s.read && !tau::subtree_equals(s.least, s.greatest)) {
 			auto truth = [start](tref a, int_t j) {
-				bool mixed = false;
-				const tref held = steps::truth_in_comparison(a, [&](tref v) {
-					const int_t at = is_io_initial<node>(v) ? get_io_time_point<node>(v)
-						: j + steps_ahead<node>(v);
-					if (at >= start) mixed = true;
-					return at - start; });
-				if (!mixed) return held;
-				// Keep the comparison with the continuation, as for a direct
-				// read. from_update moves these dates back to the update.
+				if (const tref held = steps::truth_in_comparison(a, [=](tref v) {
+					return (is_io_initial<node>(v) ? get_io_time_point<node>(v)
+						: j + steps_ahead<node>(v)) - start; })) return held;
+				// One with a step to come or a bound name stays a comparison,
+				// as for a direct read. from_update moves its dates back.
 				const use_hooks_guard<node> hooks_off(false);
 				return with_reads<node>(a, [j](tref v) {
 					return is_io_initial<node>(v) ? nullptr

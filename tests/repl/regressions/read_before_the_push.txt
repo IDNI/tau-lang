@@ -515,13 +515,29 @@ once_and_a_direct_mixed_read_cannot_disagree
 # A witness for even one x needs A at run step 0. The bit domain is
 # nonempty and the right side asks just for A at that same step.
 once_with_a_bound_argument_still_implies_its_other_conjunct
-	open
 	right o3 1
 	> i1:tau := in console
 	> i3:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] <= i3[t]) <-> o3[t]:bv[1] = 1))
 	> all x:bv[1] O ([run = 0] && o8[t]:bv[1] = 1 && o9[t]:bv[1] = x)
 	> o8[-1]:bv[1] = 1
+
+# The same for one value of x, and for the sample itself.
+once_with_some_bound_argument_still_implies_its_other_conjunct
+	right o3 1
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] <= i3[t]) <-> o3[t]:bv[1] = 1))
+	> ex x:bv[1] O ([run = 0] && o8[t]:bv[1] = 1 && o9[t]:bv[1] = x)
+	> o8[-1]:bv[1] = 1
+
+once_and_a_direct_read_agree_on_a_bound_name
+	right o3 1
+	> i1:tau := in console
+	> i3:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] = i3[t]) <-> o3[t]:bv[1] = 1))
+	> ex x:bv[1] (O ([run = 0] && o9[t]:bv[1] = x) && o7[0]:bv[1] = x)
+	> ex x:bv[1] (o9[-1]:bv[1] = x && o7[0]:bv[1] = x)
 
 # A future test can depend on the continuation. It cannot change
 # [run >= 2] at the start of this update, which is run step 1.
@@ -603,7 +619,6 @@ this_keeps_the_guard_when_the_other_output_had_only_a_start
 # returns four bits and gives them to x. Put 1 on o1. The complement
 # of 9 & 1 in four bits is 14, which the cast preserves.
 the_result_handed_to_another_arity_of_the_same_name_types_its_parameter
-	open
 	right T
 	> overflow off
 	> sat f(y:bv[4], z:bv[4]) := max(y, {9}) & o1[t]. f(x) := (bv[8]) (x'). always f(f({3}, {0})) = {14}:bv[8]
