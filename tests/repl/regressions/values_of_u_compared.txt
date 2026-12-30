@@ -119,3 +119,34 @@ typed_value_is_compared_the_same_where_o4_takes_it
 	> run 2 steps G (o2[t]:bv[1] = 0 && o4[t]:tau = i0[t] && (o3[t]:bv[1] = 1 <-> i0[t] = 0))
 	> o2[-1]:bv[1] = 1
 	> o2[-1]:bv[1] = 1
+
+# One program copies each input to u.
+u_can_copy_an_input
+	right T
+	> sat G (u[t]:tau = i1[t]:tau)
+
+# With no type written u is of type tau, and so is the input.
+u_can_copy_an_input_without_a_written_type
+	right T
+	> sat G (u[t] = i1[t])
+
+# Another program writes 0.
+u_need_not_copy_an_input
+	right F
+	> valid G (u[t]:tau = i1[t]:tau)
+
+# u says nothing of the input alone, so the copy can stand beside a rule on u only where the
+# rule holds for every input. An input that is not 0 breaks this one.
+u_cannot_copy_an_input_and_stay_0
+	right F
+	> sat G (u[t]:tau = i1[t]:tau && u[t] = 0)
+
+# The run copies what is typed. The first command is not taken, since o1 was 0. The second is.
+a_run_copies_an_input_to_u_and_takes_what_it_can
+	right o1 0 0 0 1
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> o1[-1]:bv[1] = 1 && G (o1[t]:bv[1] = 1)
+	> F
+	> G (o1[t]:bv[1] = 1)
+	> F
