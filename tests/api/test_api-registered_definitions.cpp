@@ -361,6 +361,24 @@ TEST_SUITE("Tau API - registered definitions") {
 		CHECK(play_o1(i) == "F");
 	}
 
+	// The first step needs r(1) = 0 at each run of these rules, and the
+	// revision r(1) = 1. A run keeps the operator that it chose, so the
+	// revision is declined and the run goes on.
+	TEST_CASE_FIXTURE(registry_guard, "a call of a definition in a revision reads the operator that the run chose") {
+		api_definition("rd_all(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 1");
+		auto i = built("always (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 0"
+			" && o2[t]:bv[1] = 1 && u[t] = 0:tau).");
+		played(i, {});
+		REQUIRE(i.time_point == 1);
+		const auto revision = tau_api::spec_revision(i);
+		check_revision(i, "rd_all(1) && (always o2[t]:bv[1] = 0).",
+			[](const result<bool>& answer) {
+				REQUIRE(answer.has_value());
+				CHECK_FALSE(answer.value());
+			});
+		CHECK(tau_api::spec_revision(i) == revision);
+	}
+
 	TEST_CASE_FIXTURE(registry_guard, "a revision checks even an unused argument against the heads of its run") {
 		api_definition("rd_first(x,y) := x");
 		api_definition("rd_ignore(x) := 1");
