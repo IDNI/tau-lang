@@ -6249,7 +6249,9 @@ A predicate parameter can type a literal such as `0` or `1`. A variable passed
 as an argument needs its own type or one from its context. Otherwise it takes
 the default type `tau`. After `p(x : sbf) := x = 0`, `p(a)` is refused
 with "the call disagrees with the argument types of its definition", while
-`p(a:sbf)` and `p(a) && a = {x}:sbf` are accepted. An indexed call of a function,
+`p(a:sbf)` and `p(a) && a = {x}:sbf` are accepted. In a definition a term over a
+parameter without a type waits for the type that a command gives: `r(x) := p(x')` is
+accepted, and `valid all a:sbf (r(a) <-> a = 1)` is `T`. An indexed call of a function,
 `g[1](a, b)`, takes the type of the function, and a fixpoint call takes the type
 written on it (see [Functions and predicates](#functions-and-predicates)). One without
 arguments, `v()` after `v[0]():sbf := 0` and `v[n]():sbf := v[n-1]() | {a}:sbf`, holds

@@ -2294,6 +2294,11 @@
 = a:sbf = 0
 
 > p(x : sbf) := x = 0
+> r(x) := p(x')
+> valid all a:sbf (r(a) <-> a = 1)
+= T
+
+> p(x : sbf) := x = 0
 > n p(a) && a = {x}:sbf
 = F
 

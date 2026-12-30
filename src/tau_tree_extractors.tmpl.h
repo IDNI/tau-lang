@@ -348,8 +348,11 @@ result<bool> case_type_error(tref head, tref expected) {
 // are checked here instead, where the definitions and every call site are
 // both in hand. A parameter has the type that the head of its definition gives
 // it. One that the head leaves open takes the type of its calls
-// (types_from_calls), and disagrees with none. Any other untyped
-// argument has the default type of the pack, and a pairing must be exact. A
+// (types_from_calls), and disagrees with none until then. So does an untyped
+// term over it or over a name that the body binds, as that one can equal it:
+// a command gives the parameter a type before it applies the rule, and is
+// checked again. Any other untyped argument, as a stream or a constant, has
+// the default type of the pack, and a pairing must be exact. A
 // reference matching no definition family is uninterpreted and stays
 // legal. Returns true, or a type_error naming the first mismatching call
 // in the main formula or a rule body, the definition whose body holds it
@@ -381,6 +384,7 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 	auto type_name = [](size_t t) {
 		return type_without_colon(get_ba_type_name<node>(t).value_or("INVALID"));
 	};
+	auto element = [](tref v) { return tau::get(v).child_is(tau::var_name); };
 	// the definition @p head := @p body, as the message names it
 	auto definition = [](tref head, tref body) {
 		return TAU_TO_STR(head) + " := " + TAU_TO_STR(body);
@@ -395,6 +399,8 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 		if (caller) for (tref v : (tt(unwrap_to_ref<node>(caller->first->get()))
 			| tau::ref_args || tau::ref_arg || tau::bf || tau::variable).values())
 				parameters.emplace(canonize<node>(v), get_effective_ba_type<node>(v));
+		const bool leaves_open = std::ranges::any_of(parameters,
+			[&](const auto& p) { return open(p.second); });
 		for (tref call : tau::get(root).select_all(is<node, tau::ref>)) {
 			const auto it = find_called(families,
 				get_rr_sig<node>(call));
@@ -403,11 +409,14 @@ result<bool> validate_rr_types_in(const rewriter::rules& rules,
 			const auto& fs = it->second;
 			if (args.size() != fs.types.size()) continue;
 			for (size_t i = 0; i < args.size(); ++i) if (open(args[i])) {
-				const auto& a = tau::get(tt(call) | tau::ref_args | tt::ref)[i];
-				if (!a.has_child() || !a[0].child_is(tau::variable)) continue;
-				if (const auto p = parameters.find(canonize<node>(a[0].first()));
-					p != parameters.end())
-						args[i] = open(p->second) ? fs.types[i] : p->second;
+				const trefs names = tau::get(tt(call) | tau::ref_args
+					| tt::ref)[i].select_top(is<node, tau::variable>);
+				const auto v = std::ranges::find_if(names, element);
+				if (v == names.end()) continue;
+				const auto p = parameters.find(canonize<node>(*v));
+				const size_t type = p != parameters.end() ? p->second
+					: leaves_open ? size_t{ 0 } : default_type_id<node>();
+				args[i] = open(type) ? fs.types[i] : type;
 			}
 			// Explain the first mismatch and give every correction by its
 			// position: the name of an argument in the tree can differ from
