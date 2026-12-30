@@ -5757,6 +5757,7 @@ an_entry_naming_an_entry_takes_the_local_abs_only_at_the_call
 # The pattern matches the opposite by value, and the remaining call takes the identity at -3.
 substitution_matches_a_minus_by_its_value_and_keeps_the_call
 	right T
+	right no pattern did not match
 	> subst abs(<:c>:int[4]) = -<:d>:int[4] [0 - <:d>:int[4] / {-3}:int[4]]
 	> abs(x:int[4]):int[4] := x
 	> sat (%1) && <:c>:int[4] = {-3}:int[4] && <:d>:int[4] = {3}:int[4]

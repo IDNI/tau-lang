@@ -1026,9 +1026,8 @@ update_quantifier_drops_a_stream_only_while_collecting_names
 	> (G (O (o2[t]:bv[1] = 0))) && (ex x:bv[2] G ((o4[t]:bv[2] & x) = 0))
 	> F
 
-# No program meets this rule from step 0. As an update one does, after three steps or more. So the
-# first value is the rule, and F is not.
-# At the second offer the rule still starts before step 3. It too denotes the empty set there.
+# No program meets this rule before step 3 of the run. Both offers come earlier, so the rule
+# denotes the empty set there, and F equals it.
 update_equals_a_rule_that_only_a_later_step_of_the_run_meets
 	right o1 1 1
 	> i1:tau := in console
