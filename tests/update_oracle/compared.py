@@ -312,8 +312,10 @@ def twins(draw, rng):
         else:
             symbol = '&' if op == "'" else op
             send = f'{a} {symbol} {z}'
+            # Comparing u with 0 asks each past for a program, and some past has
+            # one (judge_offer). Only taking the update asks one program of all.
             test = 'u[t] = 0'
-            truth = not taken
+            truth = False
             result = 'taken' if taken else 'refused'
         flag = f'(({test}) <-> o3[t]:bv[1] = 1)'
         spec = ' && '.join([*running, f'u[t] = {send}', flag])

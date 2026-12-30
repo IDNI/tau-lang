@@ -506,10 +506,10 @@ fixed_and_moving_reads_share_one_bit_across_a_union
 	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 1))
 	> { i2[-1]:bv[1] = 1 }:tau | { G ([t = 0] -> i2[t-1]:bv[1] = 0) }:tau
 
-# There is an input making the first set universal. No program
-# can then be in its complement, whatever value the other bit had.
+# Where the two bits were equal, no program is in the first set and each is in its complement.
+# One such pair is enough for a value that is not 0. No program fits every pair.
 two_unread_dates_under_a_complement_are_independent
-	right o3 1 1
+	right o3 1 0
 	input i2 0 0
 	> i2:bv[1] := in file("i2")
 	> i0:tau := in console
@@ -769,10 +769,10 @@ a_late_quotation_cannot_assume_a_dropped_bit
 	> G (o1[t]:bv[1] = 1)
 	> G (O ([run = 0] && o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0)
 
-# The zero test here is of the value handed to u. One program
-# cannot write both first replies to the same future input.
-a_union_handed_to_u_still_needs_one_program
-	right o3 1
+# The zero test here is of the value handed to u. It has a program for each value of i2, one
+# that writes 0 and one that writes 1. No program fits both, so there is no update.
+a_union_handed_to_u_is_not_empty_where_each_reading_has_a_program
+	right o3 0
 	input i2 0
 	> i0:tau := in console
 	> i1:tau := in console
@@ -791,10 +791,10 @@ a_wide_unread_guard_rejects_an_unconstrained_reply
 	> run 1 steps G (u[t] = i1[t] && (o4[t]:bv[1] = 1 <-> i1[t] <= { G (o3[t]:bv[8] >= i2[t-1]:bv[8]) }:tau))
 	> G (o1[t]:bv[1] = 0)
 
-# The rule leaves the choice between o1 and o2, and either way u is the offer. It needs a one
-# that i2 may not have had, so u is 0 whichever of the two is chosen.
-an_offer_on_each_side_of_a_choice_of_outputs_needs_one_program
-	right o3 1
+# The rule leaves the choice between o1 and o2, and either way u is the offer. It has a program
+# where i2 was 1, so u is not 0 whichever of the two is chosen.
+an_offer_on_each_side_of_a_choice_of_outputs_is_one_offer
+	right o3 0
 	> i0:tau := in console
 	> run 1 steps G (((o1[t]:bv[1] = 1 && u[t] = i0[t]) || (o2[t]:bv[1] = 1 && u[t] = i0[t])) && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> i2[-1]:bv[1] = 1 && G (o4[t]:bv[1] = 1)

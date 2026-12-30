@@ -560,9 +560,9 @@ update_that_asks_a_past_operator_about_every_value_is_not_empty
 	> always (all x:bv[1] ((O (o3[t]:bv[1] = x)) -> o3[t]:bv[1] = x))
 	> F
 
-# No step has read i2. It can have been 0 at step 0 and be 0 at the next step, and once fails.
-update_that_asks_an_unread_input_to_have_been_1_is_empty
-	right o1 1 1
+# No step has read i2. Where it was 1, once holds from then on and the program writes o2 = 1.
+update_that_asks_an_unread_input_to_have_been_1_is_not_empty
+	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (o2[t]:bv[1] = 1 && (O (i2[t]:bv[1] = 1)))
@@ -636,9 +636,9 @@ lasting_rule_once_witness_counts_without_an_update
 	> T
 	> F
 
-# No step has read i3. It can have been 0 at step 0 and be 0 at the next step, and once fails.
-update_that_answers_an_input_at_its_first_step_after_an_unread_one_is_empty
-	right o1 1 1
+# No step has read i3. Where it was 1, once holds from then on. The program sees i2 at its first step and answers it there.
+update_that_answers_an_input_at_its_first_step_after_an_unread_one_is_not_empty
+	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (always (O (i3[t]:bv[1] = 1))) && (i2[0]:bv[1] = 1 -> o2[0]:bv[1] = 1)
@@ -655,9 +655,9 @@ update_that_answers_an_input_at_its_first_step_is_not_empty
 	> (always (O (i3[t]:bv[1] = 1))) && (i2[0]:bv[1] = 1 -> o2[0]:bv[1] = 1)
 	> F
 
-# No step has read i3. It can have been 0 at step 0 and be 0 at the next step, and once fails.
-update_that_answers_an_input_at_its_third_step_after_an_unread_one_is_empty
-	right o1 1 1
+# No step has read i3. Where it was 1, once holds from then on. The program sees i2 at its third step and answers it there.
+update_that_answers_an_input_at_its_third_step_after_an_unread_one_is_not_empty
+	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (always (O (i3[t]:bv[1] = 1))) && (i2[2]:bv[1] = 1 -> o2[2]:bv[1] = 1)
@@ -698,9 +698,10 @@ empty_update_with_a_statement_or_a_condition
 	> (always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1))) || (i2[0]:bv[1] = 1)
 	> F
 
-# No step has read i3. It can have been 0 at step 0 and be 0 at the next step, and once fails.
-update_with_a_statement_that_reads_a_step_to_come_after_an_unread_input_is_empty
-	right o1 1 1
+# No step has read i3. Where it was 1, once holds from then on. The program plays o2 = 1 before it sees i2[2],
+# and answers it from then on.
+update_with_a_statement_that_reads_a_step_to_come_after_an_unread_input_is_not_empty
+	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (always (O (i3[t]:bv[1] = 1))) && (always (i2[2]:bv[1] = 1 -> o2[t]:bv[1] = 1))
@@ -717,9 +718,10 @@ update_with_a_statement_that_reads_a_step_to_come_is_not_empty
 	> (always (O (i3[t]:bv[1] = 1))) && (always (i2[2]:bv[1] = 1 -> o2[t]:bv[1] = 1))
 	> F
 
-# No step has read i3. It can have been 0 at step 0 and be 0 at the next step, and once fails.
-update_whose_later_output_follows_an_input_after_an_unread_one_is_empty
-	right o1 1 1
+# No step has read i3. Where it was 1, once holds from then on. The program keeps its own o3 at 1, and o2[2] copies
+# i2[1], which it has seen.
+update_whose_later_output_follows_an_input_after_an_unread_one_is_not_empty
+	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (always (O (i3[t]:bv[1] = 1))) && (always (o2[2]:bv[1] = 1 -> o3[t]:bv[1] = 1)) && (o2[2]:bv[1] = i2[1]:bv[1])
@@ -760,9 +762,9 @@ update_after_steps_that_no_run_plays_is_empty
 	> always ((O (i3[t]:bv[1] = 1 && i4[t]:bv[1] = 1)) && !(O (i3[t]:bv[1] = 1)))
 	> F
 
-# No step has read i3. It can have been 0 at step 0 and be 0 at the next step.
-update_whose_past_reads_ahead_after_an_unread_input_is_empty
-	right o1 1 1
+# No step has read i3, and no step has played an o2. Where both were 1, the program keeps o2 at 1.
+update_whose_past_reads_ahead_after_an_unread_input_is_not_empty
+	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (O (i3[t]:bv[1] = 1 && (always o2[t]:bv[1] = 1)))
@@ -871,9 +873,10 @@ lasting_rule_run_guard_has_expired_before_missing_read
 	> F
 	> F
 
-# No step has read i2. It can have been 0 at step 0 and be 0 at the next step, and once fails.
-update_that_keeps_its_first_output_after_an_unread_input_is_empty
-	right o1 1 1
+# No step has read i2. Where it was 1, once holds from then on. The first step of the update sets o2[0] to its input
+# i3, and o3 keeps that o2[0].
+update_that_keeps_its_first_output_after_an_unread_input_is_not_empty
+	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always ((O (i2[t]:bv[1] = 1)) && o2[t]:bv[1] = i3[t]:bv[1] && o3[t]:bv[1] = o2[0])
@@ -890,9 +893,9 @@ update_keeps_its_first_output_only_once_it_has_seen_the_input
 	> always ((O (i2[t]:bv[1] = 1)) && o2[t]:bv[1] = i3[t]:bv[1] && o3[t]:bv[1] = o2[0])
 	> F
 
-# No step has read i2. Where it was 0, no program is in any of the sets that are not complemented.
-update_symmetric_difference_of_eight_tests_of_an_unread_input_is_empty
-	right o1 1 1
+# No step has read i2. Where it was 1, every program is in the first set and none in the others.
+update_symmetric_difference_of_eight_tests_of_an_unread_input_is_not_empty
+	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> ((((((({ G (O (i2[t]:bv[4] = {1})) }:tau ^ { G (O (i2[t]:bv[4] = {2})) }:tau) ^ { G (O (i2[t]:bv[4] = {3})) }:tau) ^ { G (O (i2[t]:bv[4] = {4})) }:tau) ^ { G (O (i2[t]:bv[4] = {5})) }:tau) ^ { G (O (i2[t]:bv[4] = {6})) }:tau) ^ { G (O (i2[t]:bv[4] = {7})) }:tau) ^ { G (O (i2[t]:bv[4] = {8})) }:tau)
@@ -909,9 +912,9 @@ update_symmetric_difference_of_eight_past_tests
 	> ((((((({ G (O (i2[t]:bv[4] = {1})) }:tau ^ { G (O (i2[t]:bv[4] = {2})) }:tau) ^ { G (O (i2[t]:bv[4] = {3})) }:tau) ^ { G (O (i2[t]:bv[4] = {4})) }:tau) ^ { G (O (i2[t]:bv[4] = {5})) }:tau) ^ { G (O (i2[t]:bv[4] = {6})) }:tau) ^ { G (O (i2[t]:bv[4] = {7})) }:tau) ^ { G (O (i2[t]:bv[4] = {8})) }:tau)
 	> F
 
-# No step has read i2. Where it was 0, no program is in any of the sets that are not complemented.
-update_in_one_test_of_an_unread_input_and_outside_eleven_others_is_empty
-	right o1 1 1
+# No step has read i2. Where it was 1, every program is in the first set and none in the others.
+update_in_one_test_of_an_unread_input_and_outside_eleven_others_is_not_empty
+	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> { G (O (i2[t]:bv[4] = {1})) }:tau & { G (O (i2[t]:bv[4] = {2})) }:tau' & { G (O (i2[t]:bv[4] = {3})) }:tau' & { G (O (i2[t]:bv[4] = {4})) }:tau' & { G (O (i2[t]:bv[4] = {5})) }:tau' & { G (O (i2[t]:bv[4] = {6})) }:tau' & { G (O (i2[t]:bv[4] = {7})) }:tau' & { G (O (i2[t]:bv[4] = {8})) }:tau' & { G (O (i2[t]:bv[4] = {9})) }:tau' & { G (O (i2[t]:bv[4] = {10})) }:tau' & { G (O (i2[t]:bv[4] = {11})) }:tau' & { G (O (i2[t]:bv[4] = {12})) }:tau'
@@ -1228,9 +1231,9 @@ union_of_two_tests_of_one_unread_input_has_every_program
 	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 1))
 	> { i2[-1]:bv[1] = 1 }:tau | { i2[-1]:bv[1] = 0 }:tau
 
-# Where i2 was 1 at step 0, nothing lies outside the set.
-complement_of_a_test_of_an_unread_input_is_empty
-	right o3 1
+# No step has read i2. Where it was 0, every program lies outside the set.
+complement_of_a_test_of_an_unread_input_is_not_empty
+	right o3 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
 	> i0:tau := in console

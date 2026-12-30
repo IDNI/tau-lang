@@ -8301,11 +8301,10 @@ once_forgets_that_its_fixed_read_is_the_first_output_of_the_update
 	> G (o1[t]:bv[1] = 1) && (O (o1[t]:bv[1] = 0 && o1[0]:bv[1] = 1) || O (o1[t]:bv[1] = 0 && o9[t]:bv[2] = o9[t]:bv[2]))
 	> F
 
-# README, Steps without a value. The run did not ask i2 at step zero.
-# The first output of the next program would have to equal both possible
-# values of that one bit. A different program for each bit cannot do it.
-found_unread_input_needs_one_program
-	right o3 1
+# README, Steps without a value. The run did not ask i2 at step zero. For each value of that bit a
+# program writes it on the first o2, so the value is not 0. No program fits both: no update.
+an_update_that_fits_each_value_of_an_unread_input_by_another_program_is_not_empty
+	right o3 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
 	> i0:tau := in console
@@ -8326,10 +8325,10 @@ found_unread_input_does_not_erase_a_played_one
 	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = i1[t]:bv[1] && (o3[t]:bv[1] = 1 <-> u[t] = 1))
 	> i1[-1]:bv[1] = 1 || i2[-1]:bv[1] = 1
 
-# The two streams need not have carried the same bit. The first
-# output cannot say both that they agreed and that they disagreed.
-two_unread_inputs_need_one_output_for_all_four_pairs
-	right o3 1
+# Each pair of the two bits has a program, one that says whether they agree. The first output
+# cannot say both, so no program fits all four.
+an_update_that_fits_each_pair_of_two_unread_inputs_by_another_program_is_not_empty
+	right o3 0
 	input i2 0
 	input i3 0
 	> i2:bv[1] := in file("i2")
@@ -10324,12 +10323,12 @@ a_union_shares_one_unread_word_when_it_is_installed
 	> F
 	> F
 
-# The same bit at the same date would require two different
-# programs. A choice of the branch per value cannot choose the output.
+# Each value of the bit has a program, in another branch, so the value is not 0. The update is
+# refused: a choice of the branch for each value cannot choose the output.
 a_union_cannot_choose_a_different_program_for_each_unread_bit
 	input i2 0 0
 	right o1 0 0
-	right o3 1 1
+	right o3 0 1
 	> i2:bv[1] := in file("i2")
 	> i0:tau := in console
 	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
@@ -10388,13 +10387,13 @@ one_program_can_break_a_mixed_word_equality_on_different_paths
 	> { o2[0]:bv[32] = i2[-1]:bv[32] }:tau' & { G (o1[t]:bv[1] = 1) }:tau
 	> F
 
-# The low three bits split words into classes. The second operand
-# fixes the output class to zero on every input path. No program
-# breaks the first test for an unread word in that class.
+# The low three bits split words into classes. The second operand fixes the output class to zero
+# on every input path. That breaks the first test for a word outside that class, so the value is not
+# 0. For a word in the class no program breaks it, so there is no update.
 a_fixed_reply_cannot_break_the_same_class_on_another_path
 	input i2 0 0
 	right o1 0 0
-	right o3 1 1
+	right o3 0 1
 	> i2:bv[32] := in file("i2")
 	> i0:tau := in console
 	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
@@ -10463,10 +10462,10 @@ two_unread_bits_in_once_share_the_remaining_dates
 	> F
 
 # One side of the union always fits, and the set it is met with needs a one that i2 may not have
-# had. That set has no program by itself, whatever is known of the union.
+# had. Where it had, there is a program. For both values there is none, whatever is known of the union.
 a_set_without_a_program_settles_the_meet_with_a_union_over_a_word
 	right o1 0 0
-	right o3 1 1
+	right o3 0 1
 	> i0:tau := in console
 	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> ({ G (o1[t]:bv[1] = 1 && o4[t]:bv[8] >= i1[t-1]:bv[8]) }:tau | { G (o1[t]:bv[1] = 1 && o5[t]:bv[8] >= i1[t-1]:bv[8]) }:tau) & { i2[-1]:bv[1] = 1 && G (o1[t]:bv[1] = 1) }:tau
@@ -10495,11 +10494,12 @@ a_union_with_an_unread_word_in_both_sides_keeps_the_programs_of_one_side
 	> { G (o1[t]:bv[1] = 1) && o2[0]:bv[8] >= i2[-1]:bv[8] }:tau | { G (o1[t]:bv[1] = 0) && o2[0]:bv[8] < i2[-1]:bv[8] }:tau
 	> F
 
+# Where just one of the three inputs was 1, one of the sets has programs and the others have none.
 # Each input can have been 0 at all the steps and stay so, and then a program is in none of the
-# three sets. The steps of one input leave few different questions.
+# three. The steps of one input leave few different questions.
 three_past_tests_of_inputs_that_ten_steps_did_not_read
 	right o1 0 0 0 0 0 0 0 0 0 0 0
-	right o3 1 1 1 1 1 1 1 1 1 1 1
+	right o3 1 1 1 1 1 1 1 1 1 0 1
 	> i0:tau := in console
 	> run 11 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> F

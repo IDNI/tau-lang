@@ -5,7 +5,7 @@
 # The fixed or shifted dates and the past operator share i2. The pasts allow 15, 15 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_union_step_1_h_direct
 	input i2 0 0 0
-	right o3 1
+	right o3 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1
@@ -24,7 +24,7 @@ compared_judged_union_step_1_h_direct
 # The fixed or shifted dates and the past operator share i2. The pasts allow 15, 15 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_union_step_1_h_mirror
 	input i2 0 0 0
-	right o3 1
+	right o3 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1
@@ -115,7 +115,7 @@ compared_judged_xor_step_1_o_mirror
 # The fixed or shifted dates and the past operator share i2. The pasts allow 15, 240 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_except_step_1_h_direct
 	input i2 0 1 1
-	right o3 1
+	right o3 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 0 0 0
@@ -134,7 +134,7 @@ compared_judged_except_step_1_h_direct
 # The fixed or shifted dates and the past operator share i2. The pasts allow 15, 240 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_except_step_1_h_mirror
 	input i2 0 1 1
-	right o3 1
+	right o3 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 0 0 0
@@ -285,7 +285,7 @@ compared_judged_union_always_1_s_mirror
 # The fixed or shifted dates and the past operator share i2. The pasts allow 1, 1 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_meet_always_1_o_direct
 	input i2 1 1 1
-	right o3 1
+	right o3 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 0 0 0
@@ -304,7 +304,7 @@ compared_judged_meet_always_1_o_direct
 # The fixed or shifted dates and the past operator share i2. The pasts allow 1, 1 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_meet_always_1_o_mirror
 	input i2 1 1 1
-	right o3 1
+	right o3 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 0 0 0
@@ -323,7 +323,7 @@ compared_judged_meet_always_1_o_mirror
 # The fixed or shifted dates and the past operator share i2. The pasts allow 254, 1 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_xor_always_1_h_direct
 	input i2 1 1 0
-	right o3 1
+	right o3 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1
@@ -342,7 +342,7 @@ compared_judged_xor_always_1_h_direct
 # The fixed or shifted dates and the past operator share i2. The pasts allow 254, 1 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_xor_always_1_h_mirror
 	input i2 1 1 0
-	right o3 1
+	right o3 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1
@@ -533,7 +533,7 @@ compared_judged_union_step_2_s_mirror
 # The fixed or shifted dates and the past operator share i2. The pasts allow 15, 15, 15, 15 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_meet_step_2_o_direct
 	input i2 1 1 0 0
-	right o3 x 1
+	right o3 x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1
@@ -554,7 +554,7 @@ compared_judged_meet_step_2_o_direct
 # The fixed or shifted dates and the past operator share i2. The pasts allow 15, 15, 15, 15 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_meet_step_2_o_mirror
 	input i2 1 1 0 0
-	right o3 x 1
+	right o3 x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1
@@ -575,7 +575,7 @@ compared_judged_meet_step_2_o_mirror
 # The fixed or shifted dates and the past operator share i2. The pasts allow 240, 15, 15, 15 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_xor_step_2_h_direct
 	input i2 1 0 1 0
-	right o3 x 1
+	right o3 x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1
@@ -596,7 +596,7 @@ compared_judged_xor_step_2_h_direct
 # The fixed or shifted dates and the past operator share i2. The pasts allow 240, 15, 15, 15 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_xor_step_2_h_mirror
 	input i2 1 0 1 0
-	right o3 x 1
+	right o3 x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1
@@ -769,7 +769,7 @@ compared_judged_different_step_2_s_mirror
 # The fixed or shifted dates and the past operator share i2. The pasts allow 1, 1, 1, 1 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_union_always_2_o_direct
 	input i2 1 1 1 0
-	right o3 x 1
+	right o3 x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1
@@ -790,7 +790,7 @@ compared_judged_union_always_2_o_direct
 # The fixed or shifted dates and the past operator share i2. The pasts allow 1, 1, 1, 1 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_union_always_2_o_mirror
 	input i2 1 1 1 0
-	right o3 x 1
+	right o3 x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1
@@ -891,7 +891,7 @@ compared_judged_xor_always_2_s_mirror
 # The fixed or shifted dates and the past operator share i2. The pasts allow 254, 1, 1, 1 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_except_always_2_o_direct
 	input i2 1 1 1 1
-	right o3 x 1
+	right o3 x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 0 0 0 0
@@ -912,7 +912,7 @@ compared_judged_except_always_2_o_direct
 # The fixed or shifted dates and the past operator share i2. The pasts allow 254, 1, 1, 1 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_except_always_2_o_mirror
 	input i2 1 1 1 1
-	right o3 x 1
+	right o3 x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 0 0 0 0
@@ -1045,7 +1045,7 @@ compared_judged_different_always_2_o_mirror
 # The fixed or shifted dates and the past operator share i2. The pasts allow 15, 15, 15, 15, 15, 15, 15, 15 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_union_step_3_o_direct
 	input i2 1 0 1 1 1
-	right o3 x x 1
+	right o3 x x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1 1
@@ -1068,7 +1068,7 @@ compared_judged_union_step_3_o_direct
 # The fixed or shifted dates and the past operator share i2. The pasts allow 15, 15, 15, 15, 15, 15, 15, 15 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_union_step_3_o_mirror
 	input i2 1 0 1 1 1
-	right o3 x x 1
+	right o3 x x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1 1
@@ -1179,7 +1179,7 @@ compared_judged_xor_step_3_s_mirror
 # The fixed or shifted dates and the past operator share i2. The pasts allow 15, 15, 15, 15, 15, 240, 15, 15 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_except_step_3_o_direct
 	input i2 1 1 0 1 1
-	right o3 x x 1
+	right o3 x x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 0 0 0 0 0
@@ -1202,7 +1202,7 @@ compared_judged_except_step_3_o_direct
 # The fixed or shifted dates and the past operator share i2. The pasts allow 15, 15, 15, 15, 15, 240, 15, 15 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_except_step_3_o_mirror
 	input i2 1 1 0 1 1
-	right o3 x x 1
+	right o3 x x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 0 0 0 0 0
@@ -1397,7 +1397,7 @@ compared_judged_union_always_3_h_mirror
 # The fixed or shifted dates and the past operator share i2. The pasts allow 1, 1, 1, 1, 1, 1, 1, 1 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_meet_always_3_s_direct
 	input i2 0 1 1 0 1
-	right o3 x x 1
+	right o3 x x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1 1
@@ -1420,7 +1420,7 @@ compared_judged_meet_always_3_s_direct
 # The fixed or shifted dates and the past operator share i2. The pasts allow 1, 1, 1, 1, 1, 1, 1, 1 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_meet_always_3_s_mirror
 	input i2 0 1 1 0 1
-	right o3 x x 1
+	right o3 x x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1 1
@@ -1443,7 +1443,7 @@ compared_judged_meet_always_3_s_mirror
 # The fixed or shifted dates and the past operator share i2. The pasts allow 254, 254, 1, 254, 254, 254, 254, 254 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_xor_always_3_o_direct
 	input i2 0 1 1 1 1
-	right o3 x x 1
+	right o3 x x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1 1
@@ -1466,7 +1466,7 @@ compared_judged_xor_always_3_o_direct
 # The fixed or shifted dates and the past operator share i2. The pasts allow 254, 254, 1, 254, 254, 254, 254, 254 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_xor_always_3_o_mirror
 	input i2 0 1 1 1 1
-	right o3 x x 1
+	right o3 x x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1 1
@@ -1701,7 +1701,7 @@ compared_judged_dropped_step_meet_1_mirror
 # All reads of the discarded o2 share one bit. The pasts allow 15, 0, 255, 255, 255, 255, 255, 255 program classes respectively. 0 of 255 fit all. The offer depends on unavailable history. This is a choice of this implementation.
 compared_judged_dropped_step_meet_2_direct
 	input i2 0 0 1 0 1
-	right o3 x x 1
+	right o3 x x 0
 	right text no update was performed
 	right text o2
 	right o1 1 1 1 1 1
@@ -1724,7 +1724,7 @@ compared_judged_dropped_step_meet_2_direct
 # All reads of the discarded o2 share one bit. The pasts allow 15, 0, 255, 255, 255, 255, 255, 255 program classes respectively. 0 of 255 fit all. The offer depends on unavailable history. This is a choice of this implementation.
 compared_judged_dropped_step_meet_2_mirror
 	input i2 0 0 1 0 1
-	right o3 x x 1
+	right o3 x x 0
 	right text no update was performed
 	right text o2
 	right o1 1 1 1 1 1
@@ -1887,7 +1887,7 @@ compared_judged_dropped_always_meet_1_mirror
 # All reads of the discarded o2 share one bit. The pasts allow 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 1 program classes respectively. 0 of 255 fit all. The offer depends on unavailable history. This is a choice of this implementation.
 compared_judged_dropped_always_meet_2_direct
 	input i2 0 1 0 1 0 0
-	right o3 x x x 1
+	right o3 x x x 0
 	right text no update was performed
 	right text o2
 	right o1 0 0 0 0 0 0
@@ -1912,7 +1912,7 @@ compared_judged_dropped_always_meet_2_direct
 # All reads of the discarded o2 share one bit. The pasts allow 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 1 program classes respectively. 0 of 255 fit all. The offer depends on unavailable history. This is a choice of this implementation.
 compared_judged_dropped_always_meet_2_mirror
 	input i2 0 1 0 1 0 0
-	right o3 x x x 1
+	right o3 x x x 0
 	right text no update was performed
 	right text o2
 	right o1 0 0 0 0 0 0
@@ -2071,7 +2071,7 @@ compared_judged_missing_step_meet_1_mirror
 # Each comparison at the absent o9 has its own truth. The pasts allow 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 15, 15, 15 program classes respectively. 0 of 255 fit all. The offer depends on unavailable history. This is a choice of this implementation.
 compared_judged_missing_step_meet_2_direct
 	input i2 1 1 0 1 1
-	right o3 x x 1
+	right o3 x x 0
 	right text no update was performed
 	right text o9
 	right o1 1 1 1 1 1
@@ -2093,7 +2093,7 @@ compared_judged_missing_step_meet_2_direct
 # Each comparison at the absent o9 has its own truth. The pasts allow 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 15, 15, 15 program classes respectively. 0 of 255 fit all. The offer depends on unavailable history. This is a choice of this implementation.
 compared_judged_missing_step_meet_2_mirror
 	input i2 1 1 0 1 1
-	right o3 x x 1
+	right o3 x x 0
 	right text no update was performed
 	right text o9
 	right o1 1 1 1 1 1
@@ -2247,7 +2247,7 @@ compared_judged_missing_always_meet_1_mirror
 # Each comparison at the absent o9 has its own truth. The pasts allow 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 1, 1 program classes respectively. 0 of 255 fit all. The offer depends on unavailable history. This is a choice of this implementation.
 compared_judged_missing_always_meet_2_direct
 	input i2 0 0 1 1 1 1
-	right o3 x x x 1
+	right o3 x x x 0
 	right text no update was performed
 	right text o9
 	right o1 1 1 1 1 1 1
@@ -2271,7 +2271,7 @@ compared_judged_missing_always_meet_2_direct
 # Each comparison at the absent o9 has its own truth. The pasts allow 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 1, 1, 1 program classes respectively. 0 of 255 fit all. The offer depends on unavailable history. This is a choice of this implementation.
 compared_judged_missing_always_meet_2_mirror
 	input i2 0 0 1 1 1 1
-	right o3 x x x 1
+	right o3 x x x 0
 	right text no update was performed
 	right text o9
 	right o1 1 1 1 1 1 1
@@ -2417,7 +2417,7 @@ compared_judged_quoted_step_meet_1_mirror
 # The quotation remembers o2[0] = 0 through recall(). The pasts allow 0, 15, 15, 15 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_quoted_step_meet_2_direct
 	input i2 1 0 0 0 0
-	right o3 x x 1
+	right o3 x x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1 1
@@ -2435,7 +2435,7 @@ compared_judged_quoted_step_meet_2_direct
 # The quotation remembers o2[0] = 0 through recall(). The pasts allow 0, 15, 15, 15 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_quoted_step_meet_2_mirror
 	input i2 1 0 0 0 0
-	right o3 x x 1
+	right o3 x x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1 1
@@ -2565,7 +2565,7 @@ compared_judged_quoted_always_meet_1_mirror
 # The quotation remembers o2[0] = 0 through recall(). The pasts allow 1, 1, 1, 1, 1, 1, 1, 0 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_quoted_always_meet_2_direct
 	input i2 1 1 1 0 1 0
-	right o3 x x x 1
+	right o3 x x x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1 1 1
@@ -2584,7 +2584,7 @@ compared_judged_quoted_always_meet_2_direct
 # The quotation remembers o2[0] = 0 through recall(). The pasts allow 1, 1, 1, 1, 1, 1, 1, 0 program classes respectively. 0 of 255 fit all. Refuse and name i2. This is a choice of this implementation.
 compared_judged_quoted_always_meet_2_mirror
 	input i2 1 1 1 0 1 0
-	right o3 x x x 1
+	right o3 x x x 0
 	right text no update was performed
 	right text (value=|[Ww]arning[^\n]*|[Ii]nput +|no update was performed[^\n]*)i2|i2[^\n]*(no update was performed|did not read|unread)
 	right o1 1 1 1 1 1 1
