@@ -88,10 +88,16 @@ endmacro()
 
 # played(<out> <output> <stream> <step>): the value the run printed for the
 # stream at the step, without braces and type, 1 for T and 0 for F; empty when
-# it printed none.
+# it printed none. The member of a tuple, as in `s.b0`, is printed on a line of
+# its own or in that of its stream, `s[1] := { b0: "1", b1: "0" }`.
 function(played out output stream step)
 	set(${out} "" PARENT_SCOPE)
+	set(_member "")
 	string(FIND "${output}" "\n${stream}[${step}]" _at)
+	if(_at EQUAL -1 AND stream MATCHES "^(.+)[.]([^.]+)$")
+		set(_member "${CMAKE_MATCH_2}")
+		string(FIND "${output}" "\n${CMAKE_MATCH_1}[${step}]" _at)
+	endif()
 	if(_at EQUAL -1)
 		return()
 	endif()
@@ -105,6 +111,12 @@ function(played out output stream step)
 	math(EXPR _at "${_at} + 3")
 	string(SUBSTRING "${_line}" ${_at} -1 _value)
 	string(STRIP "${_value}" _value)
+	if(NOT _member STREQUAL "")
+		if(NOT _value MATCHES "[{,] *${_member}: \"([^\"]*)\"")
+			return()
+		endif()
+		set(_value "${CMAKE_MATCH_1}")
+	endif()
 	if(_value MATCHES "^{ *([^{}]*[^{} ]) *}(:[^ ]+)?$")
 		set(_value "${CMAKE_MATCH_1}")
 	endif()
