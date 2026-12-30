@@ -8558,11 +8558,16 @@ struct step_relations {
 	// rows (address, enable, payload) first. Then keep the private bits
 	// of each row together across steps. Independent relations must not
 	// have to remember one another's inputs.
-	void order(code_window& w) const {
+	void order(code_window& w, const game_atoms& atoms) const {
 		// Copies in a separate group can have several bits. Only the
 		// streams of the relation itself need to fit in one row.
-		if (relations.empty() || !std::ranges::all_of(w.streams, [&](const auto& s) {
+		if (!std::ranges::all_of(w.streams, [&](const auto& s) {
 			return s.width == 1 || s.tid == w.copy_type; })) return;
+		if (relations.empty()) {
+			if (const auto rank = order_by_links(w, atoms); !std::ranges::is_sorted(rank))
+				w.layout(true, rank);
+			return;
+		}
 		const size_t n = w.streams.size();
 		index_groups component(n), groups(n);
 		std::vector<bool> common(n);
@@ -8586,6 +8591,60 @@ struct step_relations {
 		for (size_t s = 0; s < n; ++s)
 			rank[s] = { set[s], common[s] ? 0 : row[s] + 1 };
 		if (!std::ranges::is_sorted(rank)) w.layout(true, rank);
+	}
+
+private:
+	// A normal form says a relation entry by entry, `o1.b0000 = o2.b0000 && ...`. Bits that
+	// one comparison reads are linked, and a diagram remembers each bit until the last one
+	// linked to it: with all of o1 before o2 that is 2^16 cases for 16 entries. The bits that
+	// the most comparisons read, such as an address, stand first here, as many of them
+	// as leave the fewest to remember at once, and the others follow their links. All
+	// streams keep their places unless that is at most half of what these remember.
+	static std::vector<code_window::stream_rank> order_by_links(const code_window& w,
+		const game_atoms& atoms)
+	{
+		const size_t n = w.streams.size();
+		std::vector<code_window::stream_rank> rank(n);
+		std::vector<std::set<size_t>> links(n);
+		std::vector<size_t> reads(n);
+		size_t longest = 0;
+		for (const auto& [atom, _] : atoms) {
+			std::set<size_t> bits;
+			for (tref v : tau::get(atom).select_top(is_child<node, tau::io_var>))
+				bits.insert(w.stream_of<node>(v));
+			for (size_t s : bits) ++reads[s], links[s].insert(bits.begin(), bits.end());
+			longest = std::max(longest, bits.size());
+		}
+		for (size_t s = 0; s < n; ++s) links[s].erase(s);
+		// the most bits at one place of `order` that are linked to a later one
+		auto remembered = [&](const std::vector<size_t>& order) {
+			std::vector<size_t> at(n), opened(n), closed(n);
+			for (size_t i = 0; i < n; ++i) at[order[i]] = i;
+			for (size_t s = 0; s < n; ++s) {
+				size_t last = at[s];
+				for (size_t x : links[s]) last = std::max(last, at[x]);
+				++opened[at[s]], ++closed[last];
+			}
+			size_t most = 0, open = 0;
+			for (size_t i = 0; i < n; ++i)
+				most = std::max(most, open = open + opened[i] - closed[i]);
+			return most;
+		};
+		std::vector<size_t> as_they_are(n);
+		std::iota(as_they_are.begin(), as_they_are.end(), size_t{ 0 });
+		size_t fewest = remembered(as_they_are) / 2 + 1;
+		// every order remembers all bits of the longest comparison but one
+		if (longest > fewest) return rank;
+		for (size_t most : std::set<size_t, std::greater<>>(reads.begin(), reads.end())) {
+			std::vector<size_t> later(n);
+			for (size_t s = 0; s < n; ++s) later[s] = reads[s] <= most;
+			const auto order = linked_side_by_side(links, later);
+			const size_t count = remembered(order);
+			if (count >= fewest) continue;
+			fewest = count;
+			for (size_t i = 0; i < n; ++i) rank[order[i]] = { i, 0 };
+		}
+		return rank;
 	}
 };
 
@@ -8939,7 +8998,7 @@ result<data_game_verdict> solve_data_game(
 		// A sufficient condition on rigid constants cannot replace
 		// the exact condition asked of the original game.
 		if (w && w->constants && copy_type != SIZE_MAX) return std::nullopt;
-		if (w) relations.order(*w);
+		if (w) relations.order(*w, atoms);
 		return w;
 	};
 	std::optional<code_window> window;
