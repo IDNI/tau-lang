@@ -553,9 +553,9 @@ std::vector<size_t> pack_widening_reading() {
 			|| ba_has_widening_fold_gate<Node, BA> || ba_has_max_width<Node, BA>) {
 			size_t value = 0;
 			if constexpr (ba_has_widening_state<Node, BA>)
-				value |= D::widening_state() ? 2 : 0;
+				value |= D::widening_state() ? 2u : 0u;
 			if constexpr (ba_has_widening_fold_gate<Node, BA>)
-				value |= D::widening_holds_folds() ? 1 : 0;
+				value |= D::widening_holds_folds() ? 1u : 0u;
 			if constexpr (ba_has_max_width<Node, BA>) value |= D::max_width() << 2;
 			reading.push_back(value);
 		}

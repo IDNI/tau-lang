@@ -3053,11 +3053,13 @@ result<std::optional<bool>> emptiness_by_choices(tref key,
 				size_t lo = 0, hi = part.size();
 				while (hi - lo > 1) {
 					const size_t mid = lo + (hi - lo) / 2;
-					if (has_none(choice(part.begin(), part.begin() + mid))
+					if (has_none(choice(part.begin(),
+						part.begin() + static_cast<std::ptrdiff_t>(mid)))
 						.value_or(false)) hi = mid;
 					else lo = mid;
 				}
-				return choice(part.begin(), part.begin() + hi);
+				return choice(part.begin(),
+					part.begin() + static_cast<std::ptrdiff_t>(hi));
 			}
 			if (!open) open = part, why = std::move(none).report();
 		}
