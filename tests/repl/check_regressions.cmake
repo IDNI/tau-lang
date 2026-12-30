@@ -1,5 +1,5 @@
-# Asks Tau the questions of tests/repl/regressions/*.txt, one for each fault
-# that was found, and compares what it answers with the right answer.
+# Asks Tau the questions of tests/repl/regressions/*.txt, on faults that were
+# found, and compares what it answers with the right answer.
 #
 #   cmake -DTAU=<tau> -P tests/repl/check_regressions.cmake
 #
