@@ -1761,17 +1761,19 @@ private:
 		for (const auto& [d, g] : b) add(a, d, g);
 		return absorbed(a);
 	}
-	// whether x holds at every later step once it holds
-	bool stays(int x) const {
+	// whether x holds at every later step once it holds, or at every earlier one
+	bool stays(int x, bool earlier = false) const {
 		const formula f = f_[x];
+		auto both = [&] { return stays(f.a, earlier) && stays(f.b, earlier); };
 		switch (f.k) {
 		case op::letter: return x == true_ || x == false_;
 		case op::fixed: return true;
 		case op::neg: return f_[f.a].fixed;
 		case op::conj:
-		case op::disj: return stays(f.a) && stays(f.b);
-		case op::until: return f.a == true_ && stays(f.b);
-		case op::weak: return f.b == false_ || (stays(f.a) && stays(f.b));
+		case op::disj: return both();
+		case op::until: return earlier ? f.a == true_ || stays(f.b, true)
+			: f.a == true_ && stays(f.b);
+		case op::weak: return (!earlier && f.b == false_) || both();
 		default: return false;
 		}
 	}
@@ -1798,8 +1800,19 @@ private:
 		return no_rule_ ? x : followed_[x] = out;
 	}
 	int since_followed(int p, int q) {
-		return is_past(p) && is_past(q) ? since_(p, q)
-			: stays(q) ? q : since_ahead(p, q);
+		if (is_past(p) && is_past(q)) return since_(p, q);
+		if (stays(q)) return q;
+		// Parts that hold at every earlier step too, as `F x`, are asked in
+		// a since of their own each: the earliest of these begins where all
+		// of them hold. Together they would take a flag for each subset.
+		std::set<int> parts, early, out;
+		operands(op::conj, q, parts);
+		for (int x : parts) if (stays(x, true)) early.insert(x);
+		if (early.size() < 2) return since_ahead(p, q);
+		for (int x : early) parts.erase(x);
+		const int rest = join(op::conj, parts);
+		for (int x : early) out.insert(since_followed(p, conj(rest, x)));
+		return join(op::conj, out);
 	}
 	// `p since q` where these read the future: q, or p and the same one step
 	// before. What that step asked is a conjunction of disjunctions from

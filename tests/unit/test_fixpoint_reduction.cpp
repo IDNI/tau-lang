@@ -1865,6 +1865,38 @@ TEST_SUITE("the size of the game") {
 		CHECK(game("(G (S i (F (G p))))").r.flags()
 			== game("(F (G p))").r.flags());
 	}
+	// Each goal remembers whether it is met since the earliest begin. Asked
+	// together they would take a flag for each subset of them.
+	TEST_CASE("a since over many goals follows each of them alone") {
+		letters l;
+		l.reduce_only = true;
+		reduction r(l);
+		int goals = r.letter(1);
+		for (int k = 0; k < 14; ++k)
+			goals = r.conj(goals, r.sometimes(r.letter(l.read(k, 0))));
+		const int x = r.always(r.since(r.always(r.letter(l.read(14, 0))), goals));
+		const reduction::clause_expr c{ reduction::clause_expr::kind::clause, r.clause(x, 0) };
+		CHECK_THROWS_AS(r.game_within(c, SIZE_MAX - 1), ready_for_arena);
+		CHECK(r.flags() <= 6 * 14);
+	}
+	TEST_CASE("goals of one since that are met at different steps") {
+		std::mt19937 rng(3014);
+		for (const char* f : {
+			"(G (S (G p) (& (F q) (F i))))", "(G (S (F p) (& (F q) (F i))))",
+			"(F (& t>=2 (S (G p) (& (F q) (F i)))))",
+			"(G (S (| p (G i)) (& (& q (F i)) (F (& p (! q))))))",
+			"(F (G (S (U p q) (& (F (G i)) (& (F q) (G p))))))",
+			"(G (T (F p) (| (G q) (G i))))",
+			"(G (<-> p (S (G i) (& (& (F q) (F (! p))) (W p false)))))",
+			"(G (S (G p) (& (W (F q) (F i)) (& (U i (F q)) (F i)))))" })
+		{
+			CAPTURE(f);
+			const spec s = conjuncts(parse(f));
+			const game g(s);
+			REQUIRE(g.arena.has_value());
+			CHECK(agrees(g, s, rng, 200));
+		}
+	}
 	TEST_CASE("a successful reduction pays only a multiple of its steps for another") {
 		// Each alternative needs just its last unbroken stretch. Following
 		// the disjunction as a whole tries a guard for each subset.
