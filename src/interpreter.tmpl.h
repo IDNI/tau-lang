@@ -12428,6 +12428,80 @@ tref facts_of_single_steps(tref spec) {
 	return last_fixed_step<node>(all) < distant ? all : nullptr;
 }
 
+/** @internal @copydoc interpreter::takes_no_more_ @endinternal */
+template <NodeType node>
+bool interpreter<node>::takes_no_more_(const program_set_expr<node>& part,
+	const program_set_expr<node>& whole, const std::function<bool(tref)>& unread)
+{
+	using tau = tree<node>;
+	using set = program_set_expr<node>;
+	using losses = std::vector<lost_statement<node>>;
+	struct price { bool program = false; losses lost = {}; };
+	const inner_question_scope quiet;
+	const scoped_value waiting{ pending_report(), report{} };
+	const scoped_value outcome(last_update, last_update);
+	const size_t most = std::max(program_set_max_disjuncts_param, size_t{ 1 });
+	// What the running rules lose to an update, or that it has no program;
+	// no value where that is not known.
+	auto price_of = [&](const set& way) -> std::optional<price> {
+		const tref rule = meet_of_literals<node>(way);
+		if (!rule) return std::nullopt;
+		if (tau::get(rule).equals_F()) return price{};
+		if (tau::get(rule).equals_T()) return price{ true };
+		auto told = preview(rule);
+		if (!told.has_value()) return std::nullopt;
+		if (told.value().update.status != update_status::refused)
+			return price{ true, std::move(told.value().lost) };
+		// a refusal with a reason is no proof that there is no program
+		if (told.value().update.reason) return std::nullopt;
+		return price{};
+	};
+	// Whether each loss @p x is one of @p all, at each input and past.
+	// A goal is lost whole.
+	auto among = [&](const losses& all, const lost_statement<node>& x) {
+		const tref statement = x.given.formula->get();
+		return std::ranges::any_of(all, [&](const lost_statement<node>& y) {
+			if (x.given.step != y.given.step
+				|| !tau::subtree_equals(statement, y.given.formula->get())) return false;
+			if (!x.where || !y.where) return !x.where && !y.where
+				&& tau::get(statement).child_is(tau::wff_sometimes);
+			const auto more = can_hold_from_here_(tau::build_wff_and(
+				x.where->get(), tau::build_wff_neg(y.where->get())));
+			return more.has_value() && !more.value();
+		});
+	};
+	std::vector<losses> ours;
+	for (const set& way : program_set_intersections<node>(part, most)) {
+		auto x = price_of(way);
+		if (!x || !x->program) continue;
+		if (x->lost.empty()) return true;
+		ours.push_back(std::move(x->lost));
+	}
+	if (ours.empty()) return false;
+	return std::ranges::any_of(std::array{ false, true }, [&](const bool top) {
+		const auto one = program_set_detail::map_literals<node>(whole, [&](tref f) {
+			const use_hooks_guard<node> hooks_on(true);
+			subtree_map<node, tref> values;
+			for (tref v : tau::get(f).select_top(unread)) {
+				const size_t type = find_ba_type<node>(v);
+				values.emplace(tau::get(tau::bf, v),
+					top && !pack_type_is_non_aba_omcat<node>(type)
+						? build_bf_t_type<node>(type) : free_output_value<node>(type));
+			}
+			return result<tref>{}.with_value(values.empty() ? f
+				: tau::reget(rewriter::replace<node>(f, values)));
+		});
+		if (!one.has_value()) return false;
+		const auto ways = program_set_intersections<node>(one.value(), most);
+		return !ways.empty() && std::ranges::all_of(ways, [&](const set& way) {
+			const auto theirs = price_of(way);
+			return theirs && (!theirs->program || std::ranges::any_of(ours,
+				[&](const losses& lost) { return std::ranges::all_of(lost,
+					[&](const auto& x) { return among(theirs->lost, x); }); }));
+		});
+	});
+}
+
 template <NodeType node>
 result<tref> interpreter<node>::update_specification(tref value) {
 	result<tref> r;
@@ -12526,8 +12600,8 @@ result<tref> interpreter<node>::update_specification(tref value) {
 					f = unplayed_steps<node>::at_first_step(f, time_point);
 				return result<tref>{}.with_value(ask.with_some_values(f, true)); }));
 			if (ask.unread_input) {
-				TAU_TRY(auto projected, for_every_unread_set<node>(here,
-					unread_inputs_of<node>(ask)));
+				const auto unread = unread_inputs_of<node>(ask);
+				TAU_TRY(auto projected, for_every_unread_set<node>(here, unread));
 				expr = std::move(projected.programs);
 				// Only a winning subset can be used as the update.
 				// The ordinary planner could report a losing candidate
@@ -12539,6 +12613,18 @@ result<tref> interpreter<node>::update_specification(tref value) {
 					program_set_detail::floating_literals_scope floating;
 					if (!r.merge_take(projected.proof.check(
 						api<node>::program_set_realizable(anchored), true))) return r;
+				}
+				// A rule gives way only where the whole offer contradicts it.
+				if (projected.proof.sufficient_only && !takes_no_more_(expr, here, unread)) {
+					tref read = nullptr;
+					program_set_detail::visit_literals<node>(here, [&](tref f, bool) {
+						read = tau::get(f).find_top(unread);
+						return !read; });
+					return r.with_error(code::solver_error, "the update is a union "
+						"that reads an input at a step at which the run did not read "
+						"it. The programs found for every value it may have had there "
+						"take more from the running rules than the union is known to "
+						"ask", {{label::value, TAU_TO_STR(read)}});
 				}
 			} else expr = std::move(here);
 			already_read = true;

@@ -241,7 +241,12 @@ test above need not hold. A complement can require even more paths,
 and two sides of a union can both depend on the input. When no split
 or Boolean reduction applies to the union, the union of the two
 separate intersections is a subset of the required intersection.
-A win there proves nonemptiness and supplies an installable program.
+A win there proves nonemptiness. As an update it can ask more than the
+offer, which lies in every single `S(v)`. So it is installed only where,
+at one `v`, each way to meet `S(v)` takes from the running rules all that
+a way to meet the subset takes (`takes_no_more_`, asked at the least and
+at the greatest value). Otherwise the update is undecided, and the report
+names the input.
 Its losing region cannot justify a move that requires emptiness.
 Emptiness is still known where a set that the union is met with, or
 one answer to a test, leaves no program by itself.

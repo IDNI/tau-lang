@@ -1117,6 +1117,14 @@ public:
 	/// a non-tau value and report compilation errors (docs/design/revision.md).
 	result<tref> update_specification(tref value);
 
+	/// Whether the running rules give way to the update @p part no further than to
+	/// @p whole, of whose programs it has some: those found for all values of the
+	/// inputs @p unread tells. The whole lies in its reading at any one value, so
+	/// it is enough that each way to meet one such reading takes from the rules
+	/// all that a way to meet the part takes. False also where that is not known.
+	bool takes_no_more_(const program_set_expr<node>& part,
+		const program_set_expr<node>& whole, const std::function<bool(tref)>& unread);
+
 	/// One literal of the update starting after the proposed or completed
 	/// move. A null result leaves a read for the missing-history check.
 	tref update_literal_at_step(tref fm, const std::function<tref(tref)>& current = {},

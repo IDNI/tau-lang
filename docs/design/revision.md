@@ -660,8 +660,10 @@ An update written at step s holds from step s+1, which is its own step 0.
   previous input bit. Write zero on the first output and one on the
   second, then copy the previous input on both. That one program works
   for either first bit. If the solver can only show that one side works
-  for every reading, that suffices to install a program. Failure of
-  that proof leaves the union undecided.
+  for every reading, that proves that there is a program. The side is
+  installed where the running rules lose no more to it than to the whole
+  union (docs/design/tau_algebra.md). Without either proof the union is
+  undecided.
   The reader keeps these dated inputs even when a past operator also
   reads an absent output or has a goal that continues past the update.
   A comparison of `u` leaves the reads of an absent output open at their

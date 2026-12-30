@@ -688,6 +688,24 @@ one_uniform_side_proves_a_wide_union_nonempty
 	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> { G (o1[t]:bv[1] = 1 && o5[t]:bv[8] >= i1[t-1]:bv[8]) }:tau | { G (o1[t]:bv[1] = 1 && o4[t]:bv[8] >= i1[t-1]:bv[8]) }:tau
 
+# README, Pointwise revision details: a running rule gives way only
+# where the update contradicts it. A program that goes on writing 0 is
+# in the first set for the word 0 and in the second for any other one.
+a_union_over_an_unread_word_leaves_a_rule_that_fits_it
+	right o2 0 0
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o2[t]:bv[8] = 0)
+	> { o2[0]:bv[8] >= i2[-1]:bv[8] }:tau | { o2[0]:bv[8] < i2[-1]:bv[8] }:tau
+	> F
+
+# Both sides change o1, and neither is a reason to change o2.
+a_union_over_an_unread_word_takes_only_the_rule_that_both_sides_break
+	right o2 0 0
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && o2[t]:bv[8] = 0)
+	> { G (o1[t]:bv[1] = 1) && o2[0]:bv[8] >= i2[-1]:bv[8] }:tau | { G (o1[t]:bv[1] = 1) && o2[0]:bv[8] < i2[-1]:bv[8] }:tau
+	> F
+
 # A counterexample to historically supplies a past i2 with a
 # later i3, witnessing once. Every c wins, including zero.
 a_partial_game_cannot_hide_the_least_winning_constant
