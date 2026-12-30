@@ -107,7 +107,9 @@ struct tau_spec {
 	/// call gives it, and a definition that the text states does not, though it may be the
 	/// same word for word.
 	bool add_called(tref d) {
-		called_.emplace(get_rr_sig<node>(tree<node>::get(d).first()), 0);
+		const tref head = tree<node>::get(d).first();
+		called_.emplace(get_rr_sig<node>(head), 0);
+		called_heads_.push_back(tree<node>::geth(head));
 		return add(d);
 	}
 	/// Add the command's session relations before its own definitions.
@@ -230,7 +232,8 @@ private:
 	// A value can call heads from the texts around it before expansion.
 	htrefs enclosing_heads_{};
 	size_t session_relations_ = 0;
-	std::map<rr_sig, size_t> called_{}; // the heads that add_called() added
+	std::map<rr_sig, size_t> called_{}; // the calls that add_called() answers
+	htrefs called_heads_{}; // the heads it added
 	htref main_{};
 	// the number of parts parsed when main_ was given by add(): the
 	// `overflow` and `rounding` modes in force there are those it is typed in

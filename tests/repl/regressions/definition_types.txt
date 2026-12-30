@@ -56,6 +56,25 @@ restated_index_uses_the_new_mode_and_its_sibling_keeps_the_old
 	> overflow off
 	> valid p[0](x) := x + x = 0. { !p[0]({2}:bv[2]) && p[1]({2}:bv[2]) }:tau != 0
 
+# The same rules at the prompt. q gives p its type and calls both, and
+# the new p[0] adds 2 + 2 = 4 where the stored p[1] wraps to 0.
+restated_index_takes_the_new_mode_at_the_prompt
+	right T
+	> p[0](x) := x + x = 0
+	> p[n](x) := x + x = 0
+	> q(x:bv[2]) := !p[0](x) && p[1](x)
+	> overflow off
+	> valid p[0](x) := x + x = 0. q({2}:bv[2])
+
+restated_index_wraps_where_its_sibling_does_not
+	right T
+	> overflow off
+	> p[0](x) := x + x = 0
+	> p[n](x) := x + x = 0
+	> q(x:bv[2]) := p[0](x) && !p[1](x)
+	> overflow on
+	> valid p[0](x) := x + x = 0. q({2}:bv[2])
+
 # With no change of mode both sums wrap.
 both_indices_wrap_without_a_directive
 	right T
@@ -143,6 +162,16 @@ operator_typed_in_another_set_has_one_image_in_an_intersection
 unused_rule_does_not_change_the_domain_of_a_called_operator
 	right T
 	> sat J(x:bv[1]) := <:r>(x) = 1:sbf. K(x:bv[2]) := <:r>:hemi<bv[2],sbf>(x) = 0:sbf. J(1) && <:r>:hemi<bv[1],sbf>(1) = 1:sbf
+
+# The same in braces, with the type in another place.
+unused_rule_in_braces_keeps_its_own_domain
+	right T
+	> sat { K(x:bv[2]) := <:r>(x) = 0. <:r>:hemi<bv[1],sbf>(1:bv[1]) = 1:sbf }:tau != 0
+
+# K is called one depth further in, and there r is another constant.
+rule_called_in_an_inner_set_takes_its_operator_from_there
+	right T
+	> sat { K(x:bv[2]) := <:r>(x) = 0. <:r>:hemi<bv[1],sbf>(1:bv[1]) = 1:sbf && { K(1) && <:r>:hemi<bv[2],bv[2]>(1) = 0 }:tau != 0 }:tau != 0
 
 # The declaration fixes the sole column to 1. J therefore forces
 # the output to 1 at each step.

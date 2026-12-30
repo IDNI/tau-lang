@@ -243,6 +243,9 @@ result<tref> tau_spec<node>::build() {
 		const auto own = !added && holds_unread_tau_constant<node>(spec)
 			? types_for_values<node>(as_written, inherited) : htrefs{};
 		const scoped_value types{ value_type_defs<node>, own.empty() ? inherited : &own };
+		typename definitions<node>::rule_sources sources{ called_, {} };
+		for (const auto& h : called_heads_) sources.session.insert(h->get());
+		const scoped_value origins{ defs.sources, &sources };
 		return infer_ba_types<node>(spec, defs.get_global_scope(),
 			opts.definition_heads, { .diagnostics = &r.report(),
 				.called = &called_ });
