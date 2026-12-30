@@ -722,3 +722,10 @@ solve_sbf_inconsistent_corner
 	right ends
 	right text no solution
 	> solve f:sbf = f && (all x, y f(x,y) = x & y') && f(1,0) = 0
+
+# With <:c> = { p & x1' } the argument <:c>(0, 0) is p, since x1 is 0 there. The value that
+# is printed for <:h> names the element, not the application.
+solved_hemi_names_the_element_that_an_application_gives
+	right ends
+	right text <:h> *:= *hemi\( *\{ *p *\}:sbf *-> *\{ *q *\}:sbf *\)
+	> solve <:c>:sbf = {p & x1'}:sbf && <:h>:hemi<sbf,sbf>(<:c>:sbf(0,0)) = {q}:sbf

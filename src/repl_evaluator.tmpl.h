@@ -2009,6 +2009,9 @@ void print_solver_cmd_solution(std::ostream& out, std::ostream& err,
 					return n;
 				};
 				tref x = pre_order<node>(arg->get()).apply_unique_until_change(substitute);
+				// An element that stands in the place of a function is applied to
+				// the arguments after it: `{p & x1'}(0, 0)` is no text that can be typed.
+				x = second_order::resolve_values<node>(x).value_or(x);
 				pairs.emplace_back(tau::get(x).to_str(), *y);
 				shown.insert(var);
 			}
