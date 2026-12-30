@@ -1555,7 +1555,7 @@ std::vector<std::string> spec_free_variable_names(tref spec,
 // Only the outer definitions belong to the text. A command names a
 // definition by its reference, while a variable check needs the whole head.
 template <NodeType node>
-static call_definitions<node> stated_definitions(const trefs& defs, bool refs = false) {
+call_definitions<node> stated_definitions(const trefs& defs, bool refs) {
 	using tau = tree<node>;
 	call_definitions<node> out;
 	for (tref d : defs) if (const auto& t = tau::get(d); t.is(tau::rec_relation)) {

@@ -947,8 +947,9 @@ struct constant_operator_pass : operator_syntax<node> {
 		defs.read(spec);
 		read_kinds(main, true, true);
 		if (this->error || constants.empty()) return spec;
-		auto typed = [&](tref n) { return post_order<node>(n).apply_unique(
-			[&](tref x) { return resolve_adjacent(x, true); }); };
+		auto resolved = [&](tref x) { return resolve_adjacent(x, true); };
+		auto typed = [&](tref n) {
+			return post_order<node>(n).apply_unique(resolved); };
 		// A rule that nobody calls, or only a quotation, keeps its text.
 		const trefs stated = tau::get(rules).select_top(is<node, tau::rec_relation>);
 		subtree_map<node, tref> changes{ { main, typed(main) } };

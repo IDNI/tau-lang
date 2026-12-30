@@ -355,6 +355,10 @@ std::vector<size_t> definitions_reached(std::vector<rr_sig> calls,
 	const call_definitions<node>& defs, calls_of_t calls_of = &calls_in<node>,
 	const trefs& local = {});
 
+// The rules among @p defs, with the whole head or, for @p refs, its reference.
+template <NodeType node>
+call_definitions<node> stated_definitions(const trefs& defs, bool refs = false);
+
 template <NodeType node>
 call_definitions<node> called_definitions(tref fm,
 	const call_definitions<node>& all);
