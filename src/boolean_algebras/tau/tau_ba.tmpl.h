@@ -2267,20 +2267,21 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	// rows are decided, is neither read nor written, and the normal form
 	// is an update the run carries. An expression (a union, an
 	// intersection, a complement of such updates) keeps its term as
-	// written beside the normalized main: the term is the element, which
-	// the revision compiles (interpreter::update_specification), and the
-	// main only the Boolean combination of the formulas of its literals,
-	// so `{A}:tau | {B}:tau` stays that union, never the literal
-	// `{A || B}:tau`.
+	// written: the term is the element, which the revision compiles
+	// (interpreter::update_specification), so `{A}:tau | {B}:tau` stays
+	// that union, never the literal `{A || B}:tau`. Its main is only the
+	// Boolean combination of the formulas of its literals, read for the
+	// streams in it. It stays as it is: the normal form of a meet of n
+	// unions of two would write out its 2^n intersections.
 	if (tau_ba_detail::read_with_run(fm)) {
 		result<tau_ba<BAs...>> r;
 		TAU_TRY(tref applied, decided_constant<node>(fm.nso_rr, fm.run_update));
-		TAU_TRY(tref normalized, normalizer_keeping_parts<node>(applied));
 		if (tref t = tau_ba_detail::element_term_tree(fm))
 			return r.with_value(tau_ba<BAs...>(
 				tau_ba_detail::marked_written_relative(
-					tau_ba<BAs...>(rewriter::rules{}, normalized, t),
+					tau_ba<BAs...>(rewriter::rules{}, applied, t),
 					fm.written_relative), true));
+		TAU_TRY(tref normalized, normalizer_keeping_parts<node>(applied));
 		return r.with_value(tau_ba<BAs...>(
 			tau_ba<BAs...>(tree<node>::geth(normalized)), true,
 			fm.written_relative, fm.before_folding));
