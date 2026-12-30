@@ -247,6 +247,53 @@ the_other_side_brings_its_rules
 	> F
 	> F
 
+# A goal that is never over, on an output of its own, says nothing about the sides.
+the_other_side_beside_a_goal_that_comes_again
+	right text Updated specification
+	right o2 x x 1 1
+	right o3 x x 1 1
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> ({ G (o2[t]:bv[1] = 0) }:tau | ({ G (o2[t]:bv[1] = 1) }:tau & { G (o3[t]:bv[1] = 1) }:tau)) & { G F (o4[t]:bv[1] = 1) }:tau
+	> { G (o2[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# The running rule on o5 goes on beside either side, and shows which one is played.
+the_other_side_beside_a_goal_and_a_running_rule
+	right o3 x x 1 1
+	right o5 x x 1 1
+	> i1:tau := in console
+	> run 4 steps always (o5[t]:bv[1] = o2[t]:bv[1] && u[t] = i1[t])
+	> ({ G (o2[t]:bv[1] = 0) }:tau | ({ G (o2[t]:bv[1] = 1) }:tau & { G (o3[t]:bv[1] = 1) }:tau)) & { F (o4[t]:bv[1] = 1) }:tau
+	> { G (o2[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# Neither side can go on beside this update, so both give way to it.
+an_update_that_breaks_both_sides_beside_a_goal
+	right text Updated specification
+	right o2 x x 1 1
+	right o3 x x 0 0
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> ({ G (o2[t]:bv[1] = 0) }:tau | ({ G (o2[t]:bv[1] = 1) }:tau & { G (o3[t]:bv[1] = 1) }:tau)) & { F (o4[t]:bv[1] = 1) }:tau
+	> { G (o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0) }:tau
+	> F
+	> F
+
+# Here the goal speaks of an output of the second side.
+the_other_side_beside_a_goal_on_its_own_output
+	open
+	right o2 x x 1 1
+	right o3 x x 1 1
+	> i1:tau := in console
+	> run 4 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> ({ G (o2[t]:bv[1] = 0) }:tau | ({ G (o2[t]:bv[1] = 1) }:tau & { G (o3[t]:bv[1] = 1) }:tau)) & { F (o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1) }:tau
+	> { G (o2[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
 # The same with nothing that holds the program: every one of the five ways is open.
 a_difference_of_five_with_every_way_open
 	right o1 1 1 1 1
