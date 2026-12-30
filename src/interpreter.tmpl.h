@@ -4274,7 +4274,7 @@ static tref for_every_unread_value(tref fm, const int_t from, const int_t oldest
 	};
 	for (auto [part, always] : parts) {
 		const trefs reads = unread_in(part);
-		if (!reads.empty() && over_one_step(part, always))
+		if (!reads.empty() && !goal_body_nests_temporal<node>(part))
 			if (const tref of_a_step = for_every_value<node>(part, reads)) part = of_a_step;
 		if (always) part = tau::build_wff_always(part);
 		if (!each(each, part, {})) return nullptr;
@@ -4856,41 +4856,58 @@ tref interpreter<node>::update_literal_at_step(tref fm,
 	using found = typename unplayed_steps<node>::found;
 	const text_of_its_own_scope alone;
 	auto ask = steps_before_(current);
-	// A choice for a missing comparison is no evidence about the
-	// value. Leave that question open until the whole written update
-	// is available. Nor may a forgotten sample be chosen afresh.
-	bool known = true, dropped = false;
+	// A skipped input had one value at that step. Keep its name on the
+	// update's clock until every comparison has been written, including
+	// the ones a past operator remembers. Never reopen the other reads.
+	bool missing = false, unread = false, dropped = false;
 	const int_t oldest = oldest_kept_step(ask.start);
 	ask.read = [&, read = ask.read](tref v, int_t j) {
-		const auto x = read(v, j);
-		if (x.kind == found::nothing || x.kind == found::lost) known = false;
-		if (x.kind == found::lost && get_io_time_point<node>(x.value) < oldest)
-			dropped = true;
+		auto x = read(v, j);
+		if (x.kind == found::nothing) missing = true;
+		if (x.kind != found::lost) return x;
+		const int_t at = get_io_time_point<node>(x.value);
+		if (at < oldest || !tau::get(x.value).is_input_variable()) dropped = true;
+		else {
+			unread = true;
+			x = { found::played, tau::get(tau::bf,
+				read_at_step<node>(x.value, at - ask.start)) };
+		}
 		return x;
 	};
 	ask.past = [&, past = ask.past](tref op) {
 		const auto s = past(op);
-		if (s.kind == found::nothing || s.kind == found::lost) known = false;
-		if (s.kind == found::lost && oldest) dropped = true;
+		if (s.kind == found::nothing) missing = true;
+		if (s.kind == found::lost) dropped = true;
 		return s;
 	};
 	fm = resolve_io_vars<node>(ctx, fm);
 	const tref here = ask.with_some_values(fm);
-	if (known) return here;
-	// Even when some comparisons are open the clocks or other played
-	// values can decide the whole literal. Ask before falling back to
-	// a question about an unspecified past.
-	if (tau::get(here).equals_F()) return here;
-	if (dropped) {
-		// Revision names the dropped step in its diagnostic.
-		if (needs_history) *needs_history = true;
-		return tau::_F();
-	}
-	if (const auto on = ask.missing(fm); !on.empty()) {
+	if (!missing && !unread && !dropped) return here;
+	// Leave the diagnostic to revision, even if the universal question
+	// below shows that there is no one program.
+	if (needs_history) *needs_history = true;
+	if (tau::get(here).equals_F() || dropped) return tau::_F();
+	if (missing) {
 		const auto hangs = ask.hangs_on(fm);
-		if (hangs.has_value() && !hangs.value()) return here;
+		if (!hangs.has_value() || hangs.value()) return nullptr;
 	}
-	return nullptr;
+	if (!unread) return here;
+	// The relative reads of earlier steps are already written out.
+	tref not_read = nullptr;
+	if (const tref all = for_every_unread_value<node>(here, 0, 0,
+		[](tref f) { return f; }, not_read)) return all;
+	// A comparison with a future value under a goal need not separate
+	// into one-step questions. Leave the binder around the entire goal.
+	const fresh_name_scope<node> names({ here });
+	subtree_map<node, tref> fixed;
+	trefs vars;
+	for (tref v : tau::get(here).select_top(is_child<node, tau::io_var>))
+		if (is_unread_input<node>(v, 0) && !fixed.contains(v)) {
+			const tref x = tau::build_variable(tau::get(v).get_ba_type());
+			fixed.emplace(v, x);
+			vars.push_back(x);
+		}
+	return tau::build_wff_all_many(vars, rewriter::replace<node>(here, fixed));
 }
 
 /** @internal @copydoc interpreter::hangs_on_unplayed_ @endinternal */

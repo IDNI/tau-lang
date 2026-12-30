@@ -9829,3 +9829,54 @@ found_folded_zero_hides_a_missing_comparison
 	> run 2 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> o9[-2]:bv[1] != o9[-2]:bv[1]
 	> F
+
+# README, Steps without a value. The run did not ask i2 at step zero.
+# The first output of the next program would have to equal both possible
+# values of that one bit. A different program for each bit cannot do it.
+found_unread_input_needs_one_program
+	right o3 1
+	input i2 0
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> G (o2[t]:bv[1] = i2[t-1]:bv[1])
+
+# The first disjunct holds by the input the run did read. Whatever the
+# unread i2 was, every continuation works. Reopening the entire past
+# would allow i1 and i2 both to have been zero.
+found_unread_input_does_not_erase_a_played_one
+	right o1 1
+	right o3 1
+	input i1 1
+	input i2 0
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = i1[t]:bv[1] && (o3[t]:bv[1] = 1 <-> u[t] = 1))
+	> i1[-1]:bv[1] = 1 || i2[-1]:bv[1] = 1
+
+# The two streams need not have carried the same bit. The first
+# output cannot say both that they agreed and that they disagreed.
+two_unread_inputs_need_one_output_for_all_four_pairs
+	right o3 1
+	input i2 0
+	input i3 0
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> G ([t = 0] -> (o2[t]:bv[1] = 1 <-> i2[-1]:bv[1] = i3[-1]:bv[1]))
+
+# One comparison uses the fixed name of the unread bit and the other
+# its moving name. Both refer to step zero. With the played i1 = 1,
+# every program passes the test for each of the two values of that bit.
+fixed_and_moving_reads_of_the_same_unread_input_agree
+	right o1 1
+	right o3 1
+	input i1 1
+	input i2 0
+	> i1:bv[1] := in file("i1")
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = i1[t]:bv[1] && (o3[t]:bv[1] = 1 <-> u[t] = 1))
+	> G ([t = 0] -> (i1[-1]:bv[1] = 1 && (i2[-1]:bv[1] = 0 || i2[t-1]:bv[1] = 1)))
