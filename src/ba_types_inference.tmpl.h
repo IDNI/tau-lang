@@ -2265,6 +2265,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	term_typing_state<node> st;
 	st.wrapping = !arith_overflow_off;
 	st.params = std::move(params);
+	// What a part of a text has from the whole of it.
+	if (options.term_state) {
+		const auto& whole = *static_cast<const term_typing_state<node>*>(options.term_state);
+		st.computed = whole.computed;
+		st.one_type = whole.one_type;
+	}
 	for (const auto& [sig, text] : given)
 		st.owners.emplace_hint(st.owners.end(), sig, text);
 	auto o = options;
@@ -2315,7 +2321,8 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	// atom, term or definition, so there are at most as many as the tree has
 	// of them (and a fixed count would refuse a long enough chain that has a
 	// solution).
-	const bool rounds = !st.wrapping || !o.open->empty() || (n && (needs_term_types<node>(n)
+	const bool rounds = options.learning || !st.wrapping || !o.open->empty()
+		|| (n && (needs_term_types<node>(n)
 		|| tau::get(n).find_top(calls_undefined)
 		|| std::ranges::any_of(definitions<node>::instance().types_taken,
 			[&st](const type_from_call& t) { return st.is_given(t); })));
@@ -2516,12 +2523,14 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 	// where it stands, the definitions and stream types of the earlier
 	// ones known to the later ones.
 	auto failed = std::pair<tref, subtree_map<node, size_t>>{ nullptr, {} };
+	term_typing_state<node> plan;
 	auto part = [&](tref c, const type_inference_options& how) -> tref {
+		auto here = how;
+		here.term_state = &plan;
 		auto r = infer_ba_types_region<node>(c, global,
-			functions, params, given, how);
+			functions, params, given, here);
 		// Lower each rounding operation in the mode of its part.
 		if (!how.learning) {
-			auto here = how;
 			here.in_parts = true;
 			r = lower_inferred<node>(std::move(r), here);
 		}
@@ -2561,7 +2570,6 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 					arith_overflow_off = off_directive_is_off<node>(d);
 				settings.emplace_back();
 			}
-			term_typing_state<node> plan;
 			plan.params = params;
 			plan.mark_results(out, functions, settings);
 			for (size_t i : plan.reading_order(out)) {
@@ -2591,18 +2599,28 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_pass(tref n,
 		how.open = &local;
 	}
 	std::optional<typename definitions<node>::text_scope> text;
-	// Calls and streams can carry types in either direction across a
-	// directive. Settle them before a part applies defaults.
 	if (!how.open->empty()) {
 		text.emplace();
 		for (tref d : t.select_all(is<node, tau::rec_relation>))
 			text->add(get_rr_sig<node>(tau::get(d).first()));
 		for (const auto& head : *how.open) given.emplace(head, text->depth());
+	}
+	trefs written;
+	for (tref c : t.children()) {
+		const auto& block = tau::get(c);
+		if (!block.is(tau::definitions)) written.push_back(c);
+		else for (tref d : block.children()) written.push_back(d);
+	}
+	// Calls, definitions and streams can carry types in either direction
+	// across a directive. Settle them before a part applies defaults.
+	if (!how.open->empty() || looks_ahead<node>(written)) {
 		how.learning = true;
+		plan.one_type = how.open->empty();
 		for (bool more = true; more;) {
 			const auto before = std::tuple(functions, params, global);
 			if (!walk(how)) return failed;
 			more = before != std::tie(functions, params, global);
+			if (!more && !plan.one_type) plan.one_type = more = true;
 		}
 		how.learning = false;
 	}
@@ -3893,7 +3911,7 @@ struct inference_walk {
 				if (open_yet()) types_of_calls(unwrap_to_ref<node>(binder), take);
 				if (open_yet()) {
 					if (state.round < state.counts) state.pending = state.counts;
-					else take_one_type();
+					else if (state.one_type) take_one_type();
 				}
 				const tref head = canonize<node>(unwrap_to_ref<node>(binder));
 				names[tau::ref].emplace(head, type);

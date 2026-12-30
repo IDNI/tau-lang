@@ -1414,3 +1414,38 @@ function_read_early_takes_along_the_type_of_its_stream
 	right T
 	> overflow off
 	> sat h(x:bv[8]) := f(x) = {6}:bv[9]. a(x:bv[8]) := x = {5} && o1[t]:bv[8] = x. f(x:bv[8]) := x + o1[t]. always a({5}) && h({1})
+
+# ---- the parts of a text with a directive inside, in any order ----
+
+# f stands behind h and needs the type that h gives o1: 1 + 5 = 6.
+stream_that_the_caller_types_is_known_to_the_function_behind_it
+	right T
+	> sat { overflow off. h(x:bv[8]) := f(x) = {6}:bv[9] && o1[t]:bv[8] = {5}. f(x:bv[8]) := x + o1[t]. always h({1}) }:tau != 0
+
+# g has no width rule of its own and stands behind f, which needs its parameter type for the
+# number. The complement of 200 in eight bits is 55, and 55 + 1 = 56.
+function_behind_its_caller_types_a_number_in_a_sum
+	right T
+	> sat { overflow off. f(x:bv[8]) := g({200}) + x. g(y:bv[8]) := y'. f({1}) = {56}:bv[9] }:tau != 0
+
+# The same with g between h, which calls f, and f. Without a directive inside the text a second
+# round would find it; here each part is read on its own.
+function_between_a_caller_and_what_it_calls_types_a_number
+	right T
+	> sat { overflow off. h(x:bv[8]) := f(x) = {56}:bv[9]. g(y:bv[8]) := y'. f(x:bv[8]) := g({200}) + x. h({1}) }:tau != 0
+
+# README, Type inference and Typed widths. The equality in a gives o1 the twelve bits of y. A
+# constant stream of 4095 works. The sum has max(8, 12) + 1 = 13 bits and is 4096.
+earlier_equality_gives_a_stream_its_width
+	right T
+	> sat { overflow off. h(x:bv[8]) := f(x) = {4096}:bv[13]. a(y:bv[12]) := o1[t] = y. f(x:bv[8]) := x + o1[t]. always (a({4095}) && h({1})) }:tau != 0
+
+# The same with the equality behind the sum. No other name leads from f to a.
+later_equality_gives_a_stream_its_width
+	right T
+	> sat { overflow off. f(x:bv[8]) := x + o1[t]. a(y:bv[12]) := o1[t] = y. always (a({4095}) && f({1}) = {4096}:bv[13]) }:tau != 0
+
+# The call in h gives x the four bits of z, and y has them, too. The lesser of 3 and 5 is 3.
+minimum_without_types_takes_them_from_a_later_part
+	right T
+	> sat { overflow off. f(x, y) := min(x, y). h(z:bv[4]) := f(z, {5}) = {3}. h({3}) }:tau != 0

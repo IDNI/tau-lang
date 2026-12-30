@@ -328,6 +328,9 @@ struct term_typing_state {
 	/// What the calls of this round say of the places that a computed function leaves
 	/// open, also calls in a term that waits for a type itself (types_from_calls).
 	std::vector<type_from_call> said;
+	/// Whether a parameter that no call has typed takes the one type of its function.
+	/// The parts of a text wait with that until they know all that their calls say.
+	bool one_type = true;
 
 	void set_heads(std::set<rr_sig> here) {
 		if (heads == here) return;
@@ -538,9 +541,8 @@ void term_typing_state<node>::mark_results(const trefs& relations,
 			if (!called.offset_arity) callers[called].push_back(sig);
 		}
 	}
-	computed.clear();
+	const auto around = std::exchange(computed, {});
 	ready.clear();
-	if (todo.empty()) return;
 	std::map<rr_sig, size_t> waiting;
 	while (!todo.empty()) {
 		poll_limits();
@@ -565,12 +567,63 @@ void term_typing_state<node>::mark_results(const trefs& relations,
 			for (const auto& caller : it->second)
 				if (!--waiting.at(caller)) todo.push_back(caller);
 	}
+	// A part of a text also knows the computed functions of the other parts.
+	computed.insert(around.begin(), around.end());
 }
 
-// Text order, but a ready function that stands behind a caller is read before it. So are the
-// parts between the two that define a function it calls or type a stream or a constant in it.
-// The text of a quotation alone shows what it names. Only the visits move: every part keeps
-// its place in the returned tree.
+// The words in the text of the value @p quotation that are no numbers.
+template <NodeType node>
+std::set<std::string> quoted_words(tref quotation) {
+	namespace names = declared_names_detail;
+	std::set<std::string> found;
+	const std::string& text = tree<node>::get(quotation).first_tree().get_string();
+	for (size_t at = 0; at < text.size(); ) {
+		if (!names::in_word(text[at])) { ++at; continue; }
+		const bool number = names::digit(text[at]) || (at && text[at - 1] == '#');
+		const auto word = names::word(text, at);
+		if (!number) found.emplace(word);
+	}
+	return found;
+}
+
+// Whether one of the parts @p parts can learn from a later one: it calls what that one
+// defines, or leaves the type open of a stream that stands there, too. An equality can
+// type it there without an annotation.
+template <NodeType node>
+bool looks_ahead(const trefs& parts) {
+	using tau = tree<node>;
+	auto stream = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::variable) && t.child_is(tau::io_var);
+	};
+	std::set<std::string> later;
+	auto known_later = [&](tref x) {
+		if (tau::get(x).is(tau::ref))
+			return later.contains(dict(get_rr_sig<node>(x).name));
+		if (stream(x)) return later.contains(get_var_name<node>(x))
+			&& !complete_type<node>(get_effective_ba_type<node>(x));
+		return std::ranges::any_of(quoted_words<node>(x),
+			[&later](const std::string& word) { return later.contains(word); });
+	};
+	for (tref part : parts | std::views::reverse) {
+		poll_limits();
+		const auto& t = tau::get(part);
+		const bool rule = t.is(tau::rec_relation);
+		const trefs names = (rule ? t[1] : t).select_all([&stream](tref n) {
+			return tau::get(n).is(tau::ref) || stream(n)
+				|| is_unread_tau_constant<node>(n); });
+		if (std::ranges::any_of(names, known_later)) return true;
+		if (rule) later.insert(dict(get_rr_sig<node>(t.first()).name));
+		else if (t.is(tau::input_def) || t.is(tau::output_def))
+			later.insert(t.first_tree().get_string());
+		for (tref x : names) if (stream(x)) later.insert(get_var_name<node>(x));
+	}
+	return false;
+}
+
+// Text order, but a ready function that stands behind a caller is read before it. A
+// quotation can call one too, and shows that in its text alone. Only the visits move:
+// every part keeps its place in the returned tree.
 template <NodeType node>
 std::vector<size_t> term_typing_state<node>::reading_order(const trefs& parts) const {
 	using tau = tree<node>;
@@ -580,64 +633,22 @@ std::vector<size_t> term_typing_state<node>::reading_order(const trefs& parts) c
 		if (const auto& t = tau::get(parts[i]); t.is(tau::rec_relation))
 			if (const auto sig = get_rr_sig<node>(t.first()); ready.contains(sig))
 				of[sig].push_back(i);
-	auto named = [](tref n) {
-		const auto& t = tau::get(n);
-		return t.is(tau::ref) || is_unread_tau_constant<node>(n) || (t.is(tau::variable)
-			&& (t.child_is(tau::io_var) || t.child_is(tau::uconst_name)));
-	};
-	// The words of a quotation that are no numbers.
-	auto words = [](tref quotation) {
-		std::set<std::string> found;
-		const std::string& text = tau::get(quotation).first_tree().get_string();
-		for (size_t at = 0; at < text.size(); ) {
-			if (!names::in_word(text[at])) { ++at; continue; }
-			const bool number = names::digit(text[at]) || (at && text[at - 1] == '#');
-			const auto word = names::word(text, at);
-			if (!number) found.emplace(word);
-		}
-		return found;
-	};
 	auto called_by = [&](size_t i) {
 		std::set<size_t> called;
 		const auto& t = tau::get(parts[i]);
 		if (of.empty() || !t.is(tau::rec_relation)) return called;
-		for (tref x : t[1].select_all(named))
+		for (tref x : t[1].select_all([](tref n) {
+			return tau::get(n).is(tau::ref) || is_unread_tau_constant<node>(n); }))
 			if (tau::get(x).is(tau::ref)) {
 				if (auto it = of.find(get_rr_sig<node>(x)); it != of.end())
 					called.insert(it->second.begin(), it->second.end());
-			} else if (!tau::get(x).is(tau::variable)) {
-				const auto in_text = words(x);
+			} else {
+				const auto in_text = quoted_words<node>(x);
 				for (const auto& [sig, places] : of)
 					if (in_text.contains(dict(sig.name)))
 						called.insert(places.begin(), places.end());
 			}
 		return called;
-	};
-	// The parts that define a function or type a stream or a constant, by its name.
-	std::map<std::string, std::vector<size_t>> told;
-	auto tell = [&](size_t i) {
-		const auto& t = tau::get(parts[i]);
-		if (t.is(tau::input_def) || t.is(tau::output_def))
-			told[t.first_tree().get_string()].push_back(i);
-		else if (t.is(tau::rec_relation)) {
-			told[dict(get_rr_sig<node>(t.first()).name)].push_back(i);
-			for (tref x : t[1].select_all(named)) if (tau::get(x).is(tau::variable)
-				&& complete_type<node>(get_effective_ba_type<node>(x)))
-					told[get_var_name<node>(x)].push_back(i);
-		}
-	};
-	auto told_before = [&](size_t i, std::set<size_t>& first) {
-		if (told.empty()) for (size_t k = 0; k < parts.size(); ++k) tell(k);
-		std::set<std::string> uses;
-		for (tref x : tau::get(parts[i]).select_all(named)) {
-			const auto& t = tau::get(x);
-			if (t.is(tau::ref)) uses.insert(dict(get_rr_sig<node>(x).name));
-			else if (t.is(tau::variable)) uses.insert(get_var_name<node>(x));
-			else uses.merge(words(x));
-		}
-		for (const auto& name : uses)
-			if (auto it = told.find(name); it != told.end())
-				for (size_t k : it->second) if (k < i) first.insert(k);
 	};
 	std::vector<size_t> order;
 	enum { unseen, entered, placed };
@@ -648,9 +659,8 @@ std::vector<size_t> term_typing_state<node>::reading_order(const trefs& parts) c
 			const size_t at = path.back();
 			if (state[at] == unseen) {
 				state[at] = entered;
-				auto first = called_by(at);
-				if (at != i) told_before(at, first);
-				for (size_t k : first | std::views::reverse)
+				const auto called = called_by(at);
+				for (size_t k : called | std::views::reverse)
 					if (state[k] == unseen) path.push_back(k);
 				continue;
 			}
