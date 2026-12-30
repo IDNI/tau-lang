@@ -223,13 +223,14 @@ used for an extremum keeps the reads of its argument.
 A round or quotation can still be negated or combined with another
 operand. An earlier named image of the same operator is invisible to
 the direction test. A revision can require a further image. There is
-one useful proof that none does. In a witness question, if the equality
-guards give the current `u` on every step zero or a quotation that names
-no constant and calls no rule, the whole trace can use one extremum: the
-operator stands in one direction, so its extremum leaves the most programs
-beside whatever such an update asks. The guard must hold on every
-alternative and throughout time. A test at step zero alone leaves
-later steps open.
+one useful proof that none does. In a witness question that does not read
+`this`, if the equality guards give the current `u` on every step zero or a
+quotation that names no constant, `u` or `this` and calls no rule, the whole
+trace can use one extremum: the operator stands in one direction, so its
+extremum leaves the most programs beside whatever such an update asks. A
+reader of `this` compares the choice itself, and a quotation with `u` can hand
+on an update that names the map. The guard must hold on every alternative and
+throughout time. A test at step zero alone leaves later steps open.
 
 Where another observation is possible, keep the graph and refuse a
 moving read left over after the guard and column reductions.

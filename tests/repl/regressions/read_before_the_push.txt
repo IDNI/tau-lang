@@ -221,3 +221,50 @@ push_an_update_that_names_no_map_allows_one_moving_hemi
 	right o2 1 0 0
 	> run 3 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf | {p}:sbf) = 0) && G (o2[t]:bv[1] = 1) && G (u[t] = { G (o2[t]:bv[1] = 0) }:tau)
 	> q
+
+# At the first step o1 = 1 forces r(1) = 0. The first update names
+# no constant. It gives the next update to i1. The input demands
+# r(1) = 1, impossible for the same map, so o2 must stay 1.
+a_revision_can_hand_the_next_update_to_an_input
+	needs ltlsynt
+	right text Updated specification
+	right text u\[1\](:tau)? +:= [^\n]*o2
+	right o1 1 1 1
+	right o2 1 1 1
+	> i1:tau := in console
+	> run 3 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf) = 0) && G (o2[t]:bv[1] = 1) && G (u[t] = { G (u[t] = i1[t]:tau) }:tau)
+	> { <:r>:hemi<sbf,sbf>(1) = 1 && G (o2[t]:bv[1] = 0) }:tau
+	> F
+	> q
+
+# No input is needed. The next update is inside the first one.
+# A join-preserving map with r(1) = 0 has r(p) = 0 for every p.
+# Lifting the inner value twice cannot give it a fresh map.
+the_next_quotation_must_extend_the_same_hemi
+	needs ltlsynt
+	right text Updated specification
+	right text u\[1\](:tau)? +:= [^\n]*o2
+	right o1 1 1 1
+	right o2 1 1 1
+	> run 3 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf) = 0) && G (o2[t]:bv[1] = 1) && G (u[t] = { G (u[t] = { <:r>:hemi<sbf,sbf>({p}:sbf) = 1 && G (o2[t]:bv[1] = 0) }:tau) }:tau)
+	> q
+
+# README, Uninterpreted constants. At depth one this and the value
+# beside it share r. Every program in this writes 1 on o1 and requires
+# r(1) = 0. The intersection with r(1) = 1 is empty even before revision.
+this_can_observe_a_moving_hemi_before_revision
+	needs ltlsynt
+	right o1 1
+	right o5 1
+	> run 1 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf) = 0) && G (u[t] = { G (o2[t]:bv[1] = 0) }:tau) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { <:r>:hemi<sbf,sbf>(1) = 1 }:tau = 0))
+	> q
+
+# The revision never writes u. It makes this observable at the next
+# step. The rule fixing r(1) survives, so the two sets are disjoint.
+a_revision_can_expose_the_map_without_writing_u
+	needs ltlsynt
+	right text Updated specification
+	right o1 1 1
+	right o5 x 1
+	> run 2 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,sbf>(o1[t]:sbf) = 0) && G (u[t] = { G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { <:r>:hemi<sbf,sbf>(1) = 1 }:tau = 0)) }:tau)
+	> q

@@ -295,15 +295,17 @@ result<tref> name_operator_images(tref phi, typename tree<node>::facts_place pla
 			return r.with_value(phi);
 		if (std::ranges::any_of(p.constants, [](const auto& entry) {
 			return entry.second.moving; })) {
-			// A revision can observe another image of the same map. If
-			// every step gives u a value written without a constant, no
-			// revision can speak of the map: the extremum leaves the most
-			// programs beside any of them.
+			// A choice is visible in this. A revision can also change who
+			// writes u or begin reading this, even if it names no map itself.
+			auto reads_this = [](tref v) {
+				return is_child<node, tau::io_var>(v) && get_var_name<node>(v) == "this";
+			};
 			auto update = [](tref v) {
 				return is_child<node, tau::io_var>(v) && get_var_name<node>(v) == "u";
 			};
-			if (tau::get(phi).find_top(update)) {
-				auto names_no_map = [](tref value) {
+			if (tau::get(phi).find_top(reads_this)) place = tau::facts_place::refused;
+			else if (tau::get(phi).find_top(update)) {
+				auto names_no_map = [&](tref value) {
 					const auto& v = tau::get(value);
 					if (v.child_is(tau::bf_f)) return true;
 					if (!v.child_is(tau::ba_constant) || !v[0].get_ba_constant_id())
@@ -311,6 +313,8 @@ result<tref> name_operator_images(tref phi, typename tree<node>::facts_place pla
 					// no text for a set of programs built from several
 					const tref text = node::ba::unpack_tau_ba(v[0].get_ba_constant());
 					return text && !has_operator<node>(text)
+						&& !tau::get(text).find_top(update)
+						&& !tau::get(text).find_top(reads_this)
 						&& !tau::get(text).find_top(is_uconst<node>)
 						&& !tau::get(text).find_top(is<node, tau::ref>);
 				};
