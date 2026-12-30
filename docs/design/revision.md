@@ -727,21 +727,26 @@ An update written at step s holds from step s+1, which is its own step 0.
 
 ## Other choices
 
-**Expressions as updates.** `u` may hold a union or a complement of specifications.
-Each operand reads the steps the run played before the update and applies
-from the first step of the update. The compilation follows [tau_algebra.md](tau_algebra.md).
-Revision fixes the hidden choice among the winning values for that
-history. Each way to choose has a game of its own, and the first one that is
-won is taken (`values_won`): one game over all ways would follow what each of
-them asks. The compiled update is normalized, so it says a choice as two ways
-and a complement as one goal, that the predicted inputs are left or a rule of
-the set is broken. As implications or as two goals they would double its normal
-form each time. Revision takes an operand that holds together with the running specification
-where there is one. The order of
-a union's operands is immaterial. The clauses of an `||` are tried in
-written order. A later update can revise one part of the resulting
-disjunction and leave the others alone. `this` and the printed
-specification show the expression or report why they cannot.
+**Expressions as updates.** `u` may hold a union or a complement of
+specifications. Each operand reads the steps the run played before the update
+and applies from the first step of the update. The compilation follows
+[tau_algebra.md](tau_algebra.md). Revision fixes the hidden choice among the
+winning values for that history. Each way to choose has a game of its own
+(`values_won`): one game over all ways would follow what each of them asks.
+The constants the user wrote are chosen before the sides, each the least value
+that some way allows, so the side written first has no say in them. Among the
+ways that are left the first one that is won is played. A way whose game is
+not decided is named in a warning. The compiled update is normalized, so it
+says a choice as two ways and a complement as one goal, that the predicted
+inputs are left or a rule of the set is broken. As implications or as two
+goals they would double its normal form each time. Revision takes an operand
+that holds together with the running specification where there is one. The
+order of the operands of a union of rules is immaterial. Beside a complement,
+where the sides are no rules, two orders can play two programs of the same
+set. The clauses of an `||` are tried in written order. A later update can
+revise one part of the resulting disjunction and leave the others alone.
+`this` and the printed specification show the expression or report why they
+cannot.
 
 **`this[t]` holds the running specification with the stream values already
 played put in.** Otherwise a specification that writes itself back
