@@ -456,6 +456,67 @@ the_two_complements_share_the_sample_but_can_use_different_inputs
 	right T
 	> sat G (o1[t]:bv[8] = 0 && u[t] = { o2[0]:bv[8] = o1[-1]:bv[8] }:tau' & { o2[0]:bv[8] != 0 }:tau' && u[t] = { o2[0]:bv[8] = 0 }:tau' & { o2[0]:bv[8] != 0 }:tau' && u[t] & { o2[0]:bv[8] = i2[0]:bv[8] }:tau != 0)
 
+# The only equation tests u as well as writing it. At a zero word
+# the union adds the empty set and so preserves every possible u.
+a_single_equation_can_require_a_union_to_add_nothing
+	right T
+	> valid G (o2[t]:bv[8] = 0 -> u[t] = u[t] | { o2[-1]:bv[8] != 0 }:tau)
+
+# The tested output is the set being written. If it is full the
+# right side is empty. Otherwise the right side is full.
+the_test_of_the_written_set_has_no_fixed_point
+	right F
+	> sat G (u[t] = { u[-1] != 1 }:tau)
+
+# In a verdict the environment can choose a nonempty this. Then
+# the quotation contains every program, violating the disequality.
+this_can_make_the_written_value_full
+	right F
+	> sat G (u[t] = { this[-1] != 0 }:tau && u[t] != 1)
+
+# The rule inside the outer quotation needs a response to input zero.
+# That move makes the set it writes empty, contradicting the rule.
+a_program_inside_a_set_must_handle_every_sample
+	right F
+	> sat { G (u[t] = { i2[-1]:bv[1] = 1 }:tau && u[t] != 0) }:tau != 0
+
+# The second operand is full at the writing step 2. Whatever o4
+# held at step 1, its union with the full set is full.
+an_earlier_set_cannot_change_the_date_of_a_union
+	right F
+	> sat o2[2]:bv[1] = 0 && u[2] = o4[1]:tau | { o2[-1]:bv[1] = 0 }:tau && u[2] != 1
+
+# Both copies refer to the current move. The input is named only by
+# the set at the far end of the chain.
+two_copies_keep_the_sample_of_the_input
+	right o1 1 0 1
+	input i2 0 7 0
+	> i2:bv[8] := in file("i2")
+	> run 3 steps G (u[t] = o4[t]:tau && o4[t] = o6[t]:tau && o6[t] = { i2[-1]:bv[8] = 0 }:tau && (u[t] = 1 <-> o1[t]:bv[1] = 1))
+
+# The output passed to u is forced to be exactly the set of programs
+# starting o3 at zero. Both names must denote that same set.
+a_frozen_reply_passed_through_an_output_keeps_its_sample
+	right T
+	> sat G (o1[t]:bv[5] = 0 && o4[t]:tau = { o3[0]:bv[5] = o1[-1]:bv[5] }:tau && u[t] = o4[t] && u[t] = { o3[0]:bv[5] = 0 }:tau)
+
+# At local step 1 the run clock reads s+2, reaching 4 at move 2.
+the_second_local_step_uses_the_run_clock_of_its_move
+	right o1 0 0 1 1
+	> run 4 steps G (u[t] = { G ([t = 1] -> [run >= 4]) }:tau && (u[t] = 1 <-> o1[t]:bv[1] = 1))
+
+# The complement is full through move 1. Its partner is full from
+# move 1 on. There is exactly one move at which both are full.
+the_clock_of_the_meet_is_also_the_clock_of_the_complement
+	right T
+	> sat G (u[t] = { G ([run >= 3]) }:tau' & { G ([t = 1] -> [run >= 3]) }:tau && (u[t] = 1 <-> [t = 1]))
+
+# The clock forbids any program until move 2. From then on the
+# program that repeats the sampled word is a witness on every input.
+a_clock_and_a_frozen_word_use_the_same_start
+	right T
+	> sat G (u[t] = { G ([run >= 3] && o3[t]:bv[8] = i2[-1]:bv[8]) }:tau && (u[t] = 0 <-> [t < 2]))
+
 # A set asks what the step has played, however many comparisons that takes.
 # Thirteen outputs are 0, and so is what the set asks of them.
 set_of_thirteen_comparisons_that_hold_is_1

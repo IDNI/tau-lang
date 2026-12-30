@@ -199,8 +199,12 @@ has no solution. Giving the player an arbitrary C in advance would
 allow a spurious choice of `o1`.
 
 `interpreter::play` and `verdict_of_tree` both use
-`written_values_at_step` on the marked rule. A lone assignment passes
-its text to revision. For comparisons, `unplayed_steps` exposes the
+`written_values_at_step` on the marked rule. A lone copy independent
+of its destination can pass its text to revision. Even one equation
+can inspect its destination. For example, `u = u' & C` requires C to
+be empty, and in `u[0] = { u[-1] = 0 }:tau` the proposed u is full
+if it is empty and empty otherwise. No proposal works. For these
+comparisons, `unplayed_steps` exposes the
 samples before the rule is split into games, before a step can
 eliminate `u`, and before `valid` renames inputs. For example, the
 equality with C becomes `o1[t] = 0 ? u[t] = 1 : u[t] = 0`. Repeated
@@ -208,6 +212,32 @@ uses of the same sample read the same stream and step. A test solely
 of samples splits on its truth, regardless of the size of their type.
 What is left of the values after a test is asked for only once, so a
 conjunction of tests costs its length and there is no count of them.
+
+**The origin of a value.** `written_target` uses the destination of
+a copy as the writing step. In `u[1] = o4[0] & C`, o4 supplies its old
+value, and every literal in C reads `[-1]` at step 1. A test without
+a destination uses the common date of the streams carrying the set.
+All the operands of a term retain that origin, even those omitted
+from its simplified trace formula. In particular a complement changes
+membership and leaves the date alone.
+
+At local step j, the run clock reads s+1+j. `written_at_starts`
+uses the changes of the run-clock constraints to find when the
+remaining question stops changing. Each possible start up to that
+point uses the same sample substitution and `unplayed_steps` puts
+the clock on local time. Where the run clock alone distinguishes
+steps, repeating an identical step has no effect, so one start per
+stretch suffices. For example, `G [run >= 2]` fails at local zero
+when s is zero and holds forever for every later start. In
+`G ([t = 1] -> [run >= 4])` the comparison is at s+2, and the set
+becomes full on move 2. A fixed write has just one start.
+
+A zero or one test of a quoted program asks the same question about
+the rule inside the quotation before the algebra simplifies it.
+Its u is an output of that program. Each such decision binds its own
+samples. A test of two different sets would need to preserve their
+individual members, so a change that preserves only the verdict of
+the inner question cannot be used there.
 
 **Comparing sets at a move.** When a test also reads a step of the
 new program, `written_sets` takes the comparisons of the same output
@@ -232,7 +262,10 @@ other constants of the quotations before the result is negated.
 Only the samples become reads of the outer game. Their widths and
 the number of possible sample values do not enter the construction.
 
-An unconditional copy fixes u. For a verdict the equality itself
+An unconditional copy between outputs at each step gives two
+names to one choice. The comparison uses that choice throughout a
+chain of copies and keeps the equations relating the outputs.
+An unconditional copy of a value fixes u. For a verdict the equality itself
 still has to be breakable, since `valid` will negate the question.
 With every other test evaluated at the required value, `u = 0`
 can record compliance with the copy. A program keeps the copy itself.
@@ -261,21 +294,43 @@ condition holds for every value, the run needs to play the output
 for revision. A self-equality keeps its name in the rule that
 `collect_streams` reads before simplification.
 
-An input can stand in the values alone. Where one names it at a
-position before the update, the run reads it at every step
-(`quoted_update_input_reads`), so its samples are those of any other
-input, in a program and in a verdict. A copy that reads the run
-keeps its mark `run_update` and each step supplies the sample.
+An input can stand in the values alone. A fixed negative read makes
+it an input of the move even when the value reaches u through another
+output. In a verdict this includes `this`, which the environment
+chooses. In a run the interpreter supplies the running specification
+itself. A copy that still reads the run keeps its mark `run_update`
+and each step supplies the sample. A clocked test of an offer arriving
+from outside stays with that step's reader, which sees both the offer
+and the rule against which it is compared.
 
 Where the substitution would require an earlier unplayed step, a past
-operator or the run clock, the original question stays in place.
-The joint comparison needs one set-valued output, read at one date
-per atom, and an exact winning condition for the inner game. For
-example, a comparison of `u[t]` with another variable of type tau
-would need a joint choice of the two sets. The samples *inside*
+operator, or an ambiguous date, the original question stays in place.
+The joint comparison needs one set-valued choice, read at one date
+per atom, and an exact winning condition for the inner game. Two
+independently chosen set-valued outputs can require a joint choice
+that these copy equations do not give. The samples *inside*
 the values can come from any number of streams.
 Constants outside update carriers keep their ordinary comparison
 over every past.
+
+Examples left with the existing reader are
+`written_once_that_the_move_meets_is_1` (the prefix of a past
+operator) and `value_that_reads_two_steps_back_can_run` (the
+preceding move, available only after step zero) in
+[written_values_at_a_step.txt](../../tests/repl/regressions/written_values_at_a_step.txt).
+The first still risks answering T where the once makes the value
+full and the answer F. The second can still fail to play the three
+zeroes. For a separate choice of another set, consider
+
+```
+sat G (o1[t]:bv[5] = 0 && u[t] = { o2[0]:bv[5] = o1[-1]:bv[5] }:tau && u[t] = { o2[0]:bv[5] = 0 }:tau && u[t] <= o4[t]:tau)
+```
+
+Choosing o4 full suffices, so the answer is T. The bound leaves
+o4 independent, and the old comparison over every past can give F.
+Nor can the interval construction determine a set by a condition
+on its own membership, as in `sat u[0] = { o2[0]:tau = u[-1] }:tau`.
+Here the choice of u would change the very bounds used to choose it.
 
 Before any code window, `solve_data_game` finds remaining values marked
 `run_update`. A class for one stream already commits to all its tests.
