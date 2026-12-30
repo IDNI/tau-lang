@@ -8791,8 +8791,13 @@ static tref written_values_at_step(tref fm, tref marked = nullptr) {
 					const size_t tid = t.get_ba_type();
 					if (!changed->is_term_form() && changed->nso_rr.main) {
 						const auto& body = tau::get(changed->nso_rr.main->get());
-						if (body.equals_T()) return build_bf_t_type<node>(tid);
-						if (body.equals_F()) return build_bf_f_type<node>(tid);
+						// Left with the clock alone, as `always [t > 0]`,
+						// the value is 0 or 1 too.
+						const bool closed = !body.find_top(is<node, tau::variable>);
+						if (body.equals_T() || (closed && *changed == true))
+							return build_bf_t_type<node>(tid);
+						if (body.equals_F() || (closed && *changed == false))
+							return build_bf_f_type<node>(tid);
 					}
 					using BA = std::decay_t<decltype(x)>;
 					return build_bf_ba_constant<node>(
@@ -8813,7 +8818,12 @@ static tref written_values_at_step(tref fm, tref marked = nullptr) {
 				return tau::build_wff_conditional(
 					bind_parameters<node>(test, samples), yes, no);
 			}
-			if (!parameter) return rewriter::replace<node>(a, values);
+			if (!parameter) {
+				// A value that is 0 or 1 now folds what it stands in:
+				// no decision reads `x & 1'`.
+				const use_hooks_guard<node> fold(true);
+				return rewriter::replace<node>(a, values);
+			}
 			const tref read = samples.at(tau::trim(parameter));
 			report drops;
 			const auto domain = finite_elements<node>(find_ba_type<node>(read),
