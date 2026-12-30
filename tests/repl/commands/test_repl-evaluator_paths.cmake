@@ -316,8 +316,8 @@ add_machine_test(sbf_window
 	[=[tau-atom: "p0" "i1[t]:sbf = 0"
 tau-atom: "p1" "i1[t]:sbf = 1"
 tau-atom: "p2" "i1[t]:sbf = i1[t-1]:sbf"
-tau-atom: "p3" "o2[t]:bv[1] = 1"
-tau-atom: "p4" "o1[t]:sbf = 0"
+tau-atom: "p3" "o1[t]:sbf = 0"
+tau-atom: "p4" "o2[t]:bv[1] = 1"
 tau-atom: "p5" "o1[t]:sbf = 1"
 tau-atom: "p6" "o1[t]:sbf = i1[t]:sbf"
 tau-atom: "p7" "o2[t]:bv[1] = 0"
@@ -326,12 +326,12 @@ tau-before-start: "i1[-1]:sbf = 0"
 --BODY--
 State: 0
 [0&!1&2&3&4] 1
-[!0&1&!2&3&5] 2
-[!0&!1&!2&3&6] 3
+[!0&1&!2&4&5] 2
+[!0&!1&!2&4&6] 3
 State: 1
-[0&!1&2&4&7] 1
-[!0&1&!2&4&7] 2
-[!0&!1&!2&4&7] 3
+[0&!1&2&3&7] 1
+[!0&1&!2&3&7] 2
+[!0&!1&!2&3&7] 3
 State: 2
 [0&!1&!2&5&7] 1
 [!0&1&2&5&7] 2
