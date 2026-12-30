@@ -566,7 +566,20 @@ and at every later position tested by an end guard. Assign a variable to each st
 both conditions, then ask ordinary formula equivalence. No interval needs
 to be traversed step by step.
 
-Finite comparisons already have the guards from `rules_over_finite`.
+Over finite traces `rules_over_finite` guards the reads introduced by
+the rules, including those a rule passes to another indexed call.
+The arguments of the call asking for a fixed point supply no guards
+to that search. Otherwise a missing sample at zero could hide the
+only step at which two predicates differ. An independent fixed point
+in a rule contributes its selected text through `with_fixed_points`.
+
+For a selected round, including `first` and `last`, `value_at` gives
+`call_writer` the indexed call with the original arguments. The writer
+uses the original rules so that even a read in a term that folds to a
+constant reaches its comparison. For a default or an explicit expression
+the search returns the fallback itself. The usual finite comparison
+guards then see just the reads in the answer.
+
 An infinite comparison that needs a sample before zero stays open.
 The writer expands the returning indexed step for the start check. Its
 predecessor can be a base case with the same simplified value and no

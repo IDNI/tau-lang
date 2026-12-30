@@ -4537,9 +4537,8 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		if (named || is_read_comparison<node>(n)) {
 			if (g.lowered_only && !t.find_top(pack_lowers<node>)) return keep(n);
 			samples_read of = reads.of(n);
-			if (g.functions_only ? of.only_reads()
-				: g.infinite && std::ranges::none_of(of.reads, is_weak_read<node>))
-					return keep(n);
+			if (g.infinite && std::ranges::none_of(of.reads, is_weak_read<node>))
+				return keep(n);
 			// Each half is decided by its own reads. `1 <= o1[t] <= o2[t+1]`
 			// asks `1 <= o1[t]` at the last step too.
 			if (t.child_is(tau::bf_interval)
@@ -4556,8 +4555,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 			reads.open(n);
 			tref x = self(self, a, here);
 			reads.close();
-			const bool waits = g.lowered_only || g.functions_only || !g.past_end
-				|| deferred != before;
+			const bool waits = g.lowered_only || !g.past_end || deferred != before;
 			if (!waits) says = guard(says, nullptr, reads.of(says), here);
 			return keep(waits && x == a ? n
 				: with_operator_value<node>(n, says, x, waits));
@@ -4565,8 +4563,7 @@ result<tref> guard_reads_outside_trace(tref fm, const trace_guards<node>& g) {
 		if (has_condition<node>(n)) {
 			tref a = t[0].first(), c = t[0].second();
 			tref x = self(self, a, here);
-			if ((g.lowered_only || g.functions_only || g.infinite) && x == a)
-				return keep(n);
+			if ((g.lowered_only || g.infinite) && x == a) return keep(n);
 			tref out = nullptr;
 			for (tref p : comparisons_with_condition<node>(a, c)) {
 				tref y = guard(c, nullptr, reads.of(p), here);

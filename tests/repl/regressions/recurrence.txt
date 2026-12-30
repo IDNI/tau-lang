@@ -2026,3 +2026,124 @@ a_read_ahead_given_to_a_head_that_repeats_a_parameter_is_refused
 	> set ltl-semantics finite
 	> h[0](u:sbf, u:sbf) := T. h[0](u:sbf, v:sbf) := F. h[n](u:sbf, v:sbf) := h[n-1](u, v)
 	> sat always h(o1[t+1]:sbf, o2[t]:sbf)
+
+# README, Recurrence relations. The rows x and x' alternate. The default
+# value 0 reads nothing. Even on the last step 0 = 1 is false. Guarding
+# the call before choosing the fallback makes a one-step trace a witness.
+found_star_on_unused_loop_argument
+	right F
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[n](x:sbf):sbf := f[n-1](x)'
+	> sat always f(o1[t+1*]:sbf) = 1
+
+# The same zero fallback equals zero at every step. Requiring the actual
+# argument to exist on the last step loses every nonempty finite trace.
+found_plain_read_on_unused_loop_argument
+	right T
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[n](x:sbf):sbf := f[n-1](x)'
+	> sat always f(o1[t+1]:sbf) = 0
+
+# At step zero the first two predicates differ on x = 0. They alternate,
+# so the whole relation falls back to F. If the actual argument guards
+# both rows before the search they agree and can hold at step one.
+found_outer_read_hides_a_predicate_loop
+	right F
+	> set ltl-semantics finite
+	> r[0](x:sbf) := x = 0. r[1](x:sbf) := [t > 0] && x = 0. r[n](x:sbf) := r[n-2](x)
+	> sat sometimes r(o1[t-1]:sbf)
+
+# Only the even rows read x. The rows x and 1 disagree at zero, so
+# the explicit fallback is always used. Its type is sbf even though
+# the internal question about whether a row reads x is a predicate.
+found_term_fallback_copied_to_a_predicate
+	right T
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[1](x:sbf):sbf := 1. f[n](x:sbf):sbf := f[n-2](x)
+	> sat always (f(o1[t+1]:sbf):sbf fallback 0) = 0
+
+# The three functions x, x' and x & x' have period three. Each text
+# mentions x. The default 0 has no such occurrence, even under negation.
+three_round_default_uses_no_previous_sample
+	right T
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[1](x:sbf):sbf := x'. f[2](x:sbf):sbf := x & x'. f[n](x:sbf):sbf := f[n-3](x)
+	> sat always f(o1[t-1]:sbf) = 0
+
+three_round_default_under_negation
+	right T
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[1](x:sbf):sbf := x'. f[2](x:sbf):sbf := x & x'. f[n](x:sbf):sbf := f[n-3](x)
+	> sat always !(f(o1[t+1*]:sbf) = 1)
+
+# In this cycle the middle row alone ignores x. The written value 1
+# makes the comparison true independently of the final sample.
+three_round_written_value_ignores_the_argument
+	right T
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[1](x:sbf):sbf := 1. f[2](x:sbf):sbf := x'. f[n](x:sbf):sbf := f[n-3](x)
+	> sat always (f(o1[t+1]:sbf):sbf fallback 1) = 1
+
+# Only the fallback's read matters. No trace has a previous step at
+# zero. A one-step trace has no successor for the starred read.
+written_value_requires_its_own_previous_sample
+	right F
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[n](x:sbf):sbf := f[n-1](x)'
+	> sat always (f(o1[t+1*]:sbf):sbf fallback o2[t-1]:sbf) = 0
+
+written_value_keeps_its_own_star
+	right T
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[n](x:sbf):sbf := f[n-1](x)'
+	> sat always (f(o1[t+1]:sbf):sbf fallback o2[t+1*]:sbf) = 1
+
+# first reads x even in x | x'. last returns 0 without reading x.
+three_round_first_and_last_have_different_reads
+	right text %1: F
+	right text %2: T
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x | x'. f[1](x:sbf):sbf := x. f[2](x:sbf):sbf := 0. f[n](x:sbf):sbf := f[n-3](x)
+	> sat always (f(o1[t+1]:sbf):sbf fallback first) = 1
+	> sat always (f(o1[t+1]:sbf):sbf fallback last) = 0
+
+# At step zero the rows say x = 0, F and x = 1. Inserting a missing
+# lookback before comparing them would make all three false there.
+three_predicate_rounds_differ_before_substitution
+	right F
+	> set ltl-semantics finite
+	> r[0](x:sbf) := x = 0. r[1](x:sbf) := [t > 0] && x = 0. r[2](x:sbf) := ([t > 0] && x = 0) || ([t = 0] && x = 1). r[n](x:sbf) := r[n-3](x)
+	> sat sometimes r(o1[t-1]:sbf)
+
+three_predicate_rounds_use_the_written_truth_under_negation
+	right F
+	> set ltl-semantics finite
+	> r[0](x:sbf) := x = 0. r[1](x:sbf) := [t > 0] && x = 0. r[2](x:sbf) := ([t > 0] && x = 0) || ([t = 0] && x = 1). r[n](x:sbf) := r[n-3](x)
+	> sat sometimes !(r(o1[t-1]:sbf) fallback T)
+
+# This negated predicate is true everywhere because the two rows
+# disagree at step zero. A two-step trace with o1[0] = 0 exposes a
+# comparison that treated them as equal.
+two_predicate_rounds_default_under_negation
+	right T
+	> set ltl-semantics finite
+	> r[0](x:sbf) := x = 0. r[1](x:sbf) := [t > 0] && x = 0. r[n](x:sbf) := r[n-2](x)
+	> valid always !r(o1[t-1]:sbf)
+
+# The inner loop chooses 0 at every step. The two rows of r are
+# therefore both T, including on the last step of a finite trace.
+a_rule_reads_the_fallback_of_its_inner_function
+	right T
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[1](x:sbf):sbf := 1. f[n](x:sbf):sbf := f[n-2](x)
+	> r[0]() := T. r[1]() := (f(o1[t+1]:sbf):sbf fallback 0) = 0. r[n]() := r[n-2]()
+	> sat always r()
+
+# The fallback itself reads back, so the two rows of r differ at
+# zero. The outer loop defaults to F even after the first step.
+a_rule_sees_the_previous_sample_in_a_written_fallback
+	right F
+	> set ltl-semantics finite
+	> f[0](x:sbf):sbf := x. f[n](x:sbf):sbf := f[n-1](x)'
+	> r[0]() := T. r[1]() := (f(o1[t+1*]:sbf):sbf fallback (o2[t-1]:sbf | o2[t-1]')) = 1. r[n]() := r[n-2]()
+	> sat sometimes r()

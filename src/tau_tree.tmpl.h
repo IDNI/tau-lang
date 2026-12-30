@@ -730,8 +730,6 @@ struct trace_guards {
 	std::function<samples_read(tref)> reads = nullptr;
 	/// What stands for the call of a relation, given a function like @ref reads.
 	std::function<tref(tref, const std::function<samples_read(tref)>&)> call = nullptr;
-	/// Only the comparisons with samples that a function reads (samples_read::plain).
-	bool functions_only = false;
 	/// Formulas in it that are read over infinite traces.
 	const std::set<tref>* over_infinite = nullptr;
 	/// The types of the streams, by name, for a formula without types.

@@ -5568,6 +5568,11 @@ written outside the recurrence. Over finite traces this includes reads
 past the last step. Over infinite traces a required read before step 0
 can leave the formula without a value.
 
+Compare the rounds on all tuples before substituting the arguments of
+one call. A read in an argument counts where the selected round uses
+that argument. A written fallback reads its own expression. Neither
+default fallback reads an argument.
+
 If no `fallback` clause is given, the default is `0` for functions and `F` for
 predicates. For example:
 

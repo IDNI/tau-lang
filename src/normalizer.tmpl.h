@@ -3989,7 +3989,7 @@ struct recurrence_values {
 	// call in it has no value it may have no such text.
 	result<tref> value_at(size_t i, size_t c, tref written) {
 		result<tref> r;
-		// The start check reads the selected text through call_writer.
+		// The trace checks read the selected text through call_writer.
 		// A cell or an argument reduced to zero can still read a missing
 		// sample in the comparison containing the call.
 		if (written && !circles) {
@@ -4741,7 +4741,7 @@ private:
 		const rr_sig sig = get_rr_sig<node>(f.call);
 		try {
 			auto value = others.calculate(f.call, kind, sig.offset_arity,
-				others.get_fallback(kind, call.first()), sig, false, this);
+				others.get_fallback(kind, call.first()), sig, nullptr, this);
 			if (value.has_value() && tau::subtree_equals(value.value(), f.call))
 				return answer{ unsupported("a round needs the value of this row, and it "
 					"hangs on a constant or on a missing definition", f.call) };
@@ -5113,7 +5113,7 @@ private:
  * or the first or last row. An unresolved call stays open wherever a later
  * definition could change the result.
  *
- * With @p writing the start check needs the selected index wherever a
+ * With @p writing the trace checks need the selected index wherever a
  * comparison may lack a sample, even if its value has folded.
  * @endinternal
  */
@@ -5123,7 +5123,7 @@ result<tref> calculate_fixed_point(const rr<node>& defs,
 	tref fallback, std::optional<rr_sig> call_sig = {}, bool writing = false)
 {
 	return fixed_point_transformer<node>(defs).calculate(form, nt,
-		offset_arity, fallback, call_sig, writing);
+		offset_arity, fallback, call_sig, writing ? form : nullptr);
 }
 
 // Refuses a call @p form of a fixed point that has no rounds, or whose rules or fallback are
@@ -5196,7 +5196,7 @@ result<void> check_fixed_point_call(const rr<node>& rules, tref form, typename n
 
 template <NodeType node>
 result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
-	size_t offset_arity, tref fallback, std::optional<rr_sig> call_sig, bool writing,
+	size_t offset_arity, tref fallback, std::optional<rr_sig> call_sig, tref original,
 	recurrence_values<node>* outer) const
 {
 	result<tref> r;
@@ -5205,7 +5205,6 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 	// an index below 0. Hooks on whatever the caller's setting, so that a
 	// caller writing calls out with the hooks off (check_spec_time) gets
 	// the value the decision reads.
-	const tref original = form;
 	use_hooks_guard<node> hooks_on(true);
 	form = tau::reget(form);
 	// the arguments of the templates (with_fresh_args) are named apart
@@ -5217,9 +5216,13 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 	// would move the first index the search takes.
 	const rr<node> nso_rr = call_sig
 		? rules_reached_by_call<node>(defs, call_sig.value()) : defs;
-	const tref written = writing && (reads_other_steps<node>(original)
-		|| std::ranges::any_of(nso_rr.rec_relations, [](const auto& rule) {
-			return reads_other_steps<node>(rule.second->get()); })) ? original : nullptr;
+	// The finite rules already folded their guarded bodies. Only the writer
+	// still has the reads of the original rules, including those of a term.
+	auto reads = [](const auto& rule) { return reads_other_steps<node>(rule.second->get()); };
+	const tref written = original && (reads_other_steps<node>(original)
+		|| (writing && writing != &defs.rec_relations
+			? std::ranges::any_of(rules_reached<node>(calls_in<node>(original), *writing), reads)
+			: std::ranges::any_of(nso_rr.rec_relations, reads))) ? original : nullptr;
 	LOG_TRACE << "calculate_fixed_point/nso_rr: " << LOG_RR(nso_rr);
 	LOG_TRACE << "calculate_fixed_point/form: " << LOG_FM(form);
 	LOG_DEBUG << "Calculating the fixed point of the call: " << LOG_FM(form);
@@ -5295,19 +5298,21 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 	result<tref> r;
 	// The writer inserts actual arguments after selection. A folded
 	// entry alone cannot certify their reads in two different texts.
-	bool passed_read = false;
-	if (written && reads_other_steps<node>(written)) {
+	// In finite mode even the uses of a parameter can have folded away
+	// in the search rules. Only the original rules certify their reads.
+	bool needs_text = written && ltl_finite_routing();
+	if (!needs_text && written && reads_other_steps<node>(written)) {
 		const auto given = second_order::call_arguments<node>(ref_of(written));
 		const auto used = rules->observed_arguments();
 		for (size_t j = 0; j < given.size(); ++j)
-			passed_read |= used.contains({ main_sig, j }) && reads_other_steps<node>(given[j]);
+			needs_text |= used.contains({ main_sig, j }) && reads_other_steps<node>(given[j]);
 	}
-	if (!direct && !rules->partial && !others.missing.variable && !passed_read && subjects.size() > 1)
+	if (!direct && !rules->partial && !others.missing.variable && !needs_text && subjects.size() > 1)
 		if (tref v = settled_value(subjects[1], written); v && !holds_fresh(v)
 			&& !tau::get(v).find_top(is_definition_call<node>)) return reduced(v, values[0].kind);
 	// The text of the call for a value of it. Beside a question for the truths of missing
 	// comparisons the value holds the same marks, unless an argument has reads of its own.
-	auto as_written = [&](bool marked) { return marked && !passed_read ? nullptr : written; };
+	auto as_written = [&](bool marked) { return marked && !needs_text ? nullptr : written; };
 	const size_t start = max_lookback - std::min(max_lookback, window);
 	std::vector<round_t> rounds; // of the call from start on
 	std::map<std::vector<size_t>, size_t> states; // to the last index
@@ -5368,7 +5373,7 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 				// limit. Where that is the fallback, nothing hangs on it.
 				// Arguments with their own reads still need the written text.
 				if (!lookup && ((open && !spread)
-					|| (!passed_read && !reads_other_steps<node>(fallback))))
+					|| (!needs_text && !reads_other_steps<node>(fallback))))
 				{
 					auto same = class_of(values[0], fallback);
 					if (same.has_value() && std::ranges::any_of(looped,
@@ -5395,7 +5400,7 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 		}
 		if (spread) {
 			// Copies at other arguments leave the value asked for as it is.
-			if (!lookup && !passed_read && std::ranges::all_of(looped,
+			if (!lookup && !needs_text && std::ranges::all_of(looped,
 				[&](const round_t& row) { return row.front() == c; }))
 			{
 				const tref v = values[0].reps[c];
@@ -5466,7 +5471,7 @@ result<tref> recurrence_values<node>::search(tref fallback, bool first,
 			may_begin();
 		}
 		may_begin();
-		if (!hang.empty() && (varies || passed_read)) return fail(hangs_on_missing(hang));
+		if (!hang.empty() && (varies || needs_text)) return fail(hangs_on_missing(hang));
 		if (varies) return itself ? fail(cyclic(form).value) : r.with_value(form);
 		const tref text = as_written(marked);
 		TAU_TRY(tref value, value_at(selected, chosen->front(), text));
