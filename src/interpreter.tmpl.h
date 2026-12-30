@@ -5485,7 +5485,7 @@ unplayed_steps<node> interpreter<node>::steps_before_(
 			const auto x = read(read_at_step<node>(v, pos - start), 0);
 			// A guessed comparison can mask this read in both bounds.
 			if (x.kind == found::lost && tau::get(v).is_input_variable())
-				s.unread_input = true;
+				s.unread_input = x.value;
 			if (x.kind == found::dropped) {
 				if (!s.discarded) s.discarded = read_at_step<node>(v, pos - start);
 				return x.value;
@@ -10192,23 +10192,47 @@ result<typename interpreter<node>::update_plan>
 	return r;
 }
 
+// An update is refused whatever this question says. It chooses the words, and those that
+// name an input hold in both cases, so its work is bounded.
+struct question_about_words {
+	const text_of_its_own_scope alone;
+	const inner_question_scope quiet;
+	const ltlsynt_question_scope small{ ltlsynt_side_question };
+	const data_game_work_scope quick{ size_t{1} << 20 };
+};
+
 template <NodeType node>
 void interpreter<node>::refuse_unread_input_(report& to, tref update, tref read) {
+	const auto fits = [&] {
+		const question_about_words bounded;
+		return is_tau_formula_sat<node>(steps_before_().with_some_values(update));
+	}();
+	if (fits.has_value() && !fits.value()) to.warning(revision_input::no_continuation);
+	else name_unread_input_(to, update, read);
+}
+
+template <NodeType node>
+bool interpreter<node>::refuse_unread_set_(report& to, const program_set_expr<node>& whole) {
+	auto ask = steps_before_();
+	tref in = nullptr;
+	const auto fits = [&] {
+		const question_about_words bounded;
+		result<bool> r;
+		TAU_TRY(const auto some, program_set_detail::map_literals<node>(whole, [&](tref f) {
+			const tref here = ask.with_some_values(holds_past_operator<node>(f)
+				? unplayed_steps<node>::at_first_step(f, time_point) : f);
+			if (!in && ask.unread_input) in = f;
+			return result<tref>{}.with_value(here); }));
+		return api<node>::program_set_realizable(some);
+	}();
+	if (!in || (fits.has_value() && !fits.value())) return false;
+	name_unread_input_(to, in, ask.unread_input);
+	return true;
+}
+
+template <NodeType node>
+void interpreter<node>::name_unread_input_(report& to, tref update, tref read) {
 	using tau = tree<node>;
-	{
-		// The update is refused whatever this says. It chooses the words, and those
-		// below hold in both cases, so its work is bounded.
-		const text_of_its_own_scope alone;
-		const inner_question_scope quiet;
-		const ltlsynt_question_scope small(ltlsynt_side_question);
-		const data_game_work_scope quick(size_t{1} << 20);
-		const auto fits = is_tau_formula_sat<node>(
-			steps_before_().with_some_values(update));
-		if (fits.has_value() && !fits.value()) {
-			to.warning(revision_input::no_continuation);
-			return;
-		}
-	}
 	last_update.reason = update_refusal::history;
 	auto reads_it = [&](tref v) { return is_child<node, tau::io_var>(v)
 		&& get_var_name<node>(v) == get_var_name<node>(read); };
@@ -10646,7 +10670,14 @@ result<bool> interpreter<node>::check_update_(tref update, bool apply,
 	run_session_scope<node> session(ctx);
 	// Read while the running specification is the one the update came from.
 	trefs update_texts = apply ? input_texts_of(update) : trefs{};
-	auto plan = r.merge_take(plan_update(update, !apply && !lost));
+	auto trial = plan_update(update, !apply && !lost);
+	if (apply && pending_.over_unread && !trial.has_value() && !trial.report().has_error()
+		&& !last_update.reason && refuse_unread_set_(r.report(), *pending_.over_unread))
+	{
+		applied.keep();
+		return r.with_value(false);
+	}
+	auto plan = r.merge_take(std::move(trial));
 	if (!plan) {
 		// An ordinary refusal has a verdict. A failed question has only its report.
 		if (r.has_error()) {
@@ -12623,6 +12654,7 @@ result<tref> interpreter<node>::update_specification(tref value) {
 			if (ask.unread_input) {
 				const auto unread = unread_inputs_of<node>(ask);
 				TAU_TRY(auto projected, for_every_unread_set<node>(here, unread));
+				pending_.over_unread = std::make_shared<const set>(whole);
 				expr = std::move(projected.programs);
 				auto undecided = [&](const std::string& found) -> result<tref> {
 					return r.with_error(code::solver_error, "the update is a union "
@@ -12653,8 +12685,10 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	if (is_update_value_zero<node>(value, this)) return r.with_value(nullptr);
 	// A meet of specifications, as `u[t] = i1[t] & i2[t]` makes of what two
 	// say, is one, with nothing to compile.
-	if (tref meet = meet_of_literals<node>(nnf_program_set<node>(expr)))
+	if (tref meet = meet_of_literals<node>(nnf_program_set<node>(expr))) {
+		if (pending_.over_unread) pending_.update = tau::geth(meet);
 		return r.with_value(meet);
+	}
 	// A literal of a union or complement can become constant at the
 	// values played. The result can again be a single meet.
 	tref read = value;

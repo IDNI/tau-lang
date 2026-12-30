@@ -631,6 +631,9 @@ struct run_revision {
 	struct pending_compilation {
 		htref update, term;
 		std::vector<std::string> hidden;
+		/// The set as it was given, where the update has the programs of it that fit
+		/// every value of an input that its step did not read.
+		std::shared_ptr<const program_set_expr<node>> over_unread;
 	} pending_;
 	/// The update last read from `u` or a text, and what it was typed as
 	/// (interpreter::keep_update_text).
@@ -1633,6 +1636,9 @@ private:
 	/// Refuse @p update, as no output fits each value of the input that @p read reads.
 	/// Where it has no program for any value of it, the input is not named.
 	void refuse_unread_input_(report& to, tref update, tref read);
+	/// The same for the set @p whole. False where no value of an input would help.
+	bool refuse_unread_set_(report& to, const program_set_expr<node>& whole);
+	void name_unread_input_(report& to, tref update, tref read);
 
 	/// Defer to revision for values that can reach u. Find carriers lazily.
 	tref carried_update(tref var, tref value,

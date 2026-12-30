@@ -143,8 +143,7 @@ struct unplayed_steps {
 	// that no step has (truth_in_comparison), where one can be written.
 	struct said { found kind = found::own; tref least = nullptr, greatest = nullptr,
 			exact = nullptr;
-		tref read = nullptr; int_t step = 0; tref discarded = nullptr;
-		bool unread_input = false; };
+		tref read = nullptr; int_t step = 0; tref discarded = nullptr, unread_input = nullptr; };
 	// A read that finds nothing: at its step of the update, or, in a past operator, at a step
 	// of the run.
 	struct open_read { tref read = nullptr; int_t step = 0; bool in_past = false;
@@ -185,7 +184,8 @@ struct unplayed_steps {
 	// either sign any number of times. Compare two independent
 	// assignments on the very same continuation.
 	std::optional<open_read> dropped;
-	bool unread_input = false, unresolved = false, bound_truth = false;
+	bool unresolved = false, bound_truth = false;
+	tref unread_input = nullptr; // an input that its step did not read, at that step
 	subtree_map<node, tref> other_values;
 
 	// One written occurrence of a literal. Its two readings share the
@@ -523,7 +523,7 @@ private:
 					const bool discarded = s.kind == found::dropped;
 					if (discarded && !dropped) dropped = open_read{ v, j, from_start, true };
 					if (!discarded) {
-						if (tau::get(v).is_input_variable()) unread_input = true;
+						if (tau::get(v).is_input_variable()) unread_input = s.value;
 						else unresolved = true;
 					}
 					values.emplace(tau::get(tau::bf, v), any_value(s.value, discarded));
@@ -604,7 +604,7 @@ private:
 			: tau::build_wff_trigger(a, b);
 		if (s.kind == found::nothing) open.push_back({ s.read, s.step, true });
 		if (s.kind == found::lost) unresolved = true;
-		unread_input |= s.unread_input;
+		if (s.unread_input) unread_input = s.unread_input;
 		// A name free in the operand may be bound around the past
 		// operator. The missing comparison still has one truth for
 		// the entire range of that binder.
