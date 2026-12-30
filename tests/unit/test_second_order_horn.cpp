@@ -427,7 +427,8 @@ TEST_SUITE("second order: variables defined around a cycle") {
 			const fid out = e.run(phi);
 			INFO("case ", i, " W=", w, ": ", g.str(phi), " into ", g.str(out));
 			REQUIRE_FALSE(quantified(g, out));
-			CHECK(e.eliminated == V.size());
+			// What folds while it is built has no variable left to eliminate.
+			CHECK(e.eliminated == (quantified(g, phi) ? V.size() : 0));
 			REQUIRE(agree(g, w, phi, out, truths) == true);
 			size_t values = 1;
 			for (vid v : g.fv(phi)) for (size_t c = size_t(1) << g.vars[v].arity; c > 0; --c)
@@ -463,7 +464,9 @@ TEST_SUITE("second order: variables defined around a cycle") {
 			// A function t of one bit has t(t(0)) <= t(t(1)); one time around,
 			// the last function can be the complement of its first argument.
 			eliminator e(g);
-			CHECK(e.eliminate_all(phi) == (twice ? g.T() : g.F()));
+			const fid out = e.eliminate_all(phi);
+			INFO("twice ", twice, ", atoms ", atoms, ": ", g.str(out));
+			CHECK(out == (twice ? g.T() : g.F()));
 			CHECK(e.st.horn >= xs.size());
 		}
 	}

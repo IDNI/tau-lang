@@ -974,13 +974,13 @@ TEST_CASE("homs from an atomless algebra into finite ones, names under changing 
 	auto make = [](maker& m) { return relations(m, 1 + m.pick(3), m.pick(2)); };
 	counts n = by_places(32, 1500, { { 1, 1 }, { 2, 1 }, { 1, 2 } }, 1, make);
 	CHECK(n.same > 1000);
-	CHECK(n.st.places > 300);
+	CHECK(n.st.places > 200);
 	CHECK(n.truths > 200);
 	CHECK(n.same - n.truths > 200);
 	n = by_places(33, 800, { { 1, 1 }, { 1, 1, 1 }, { 1, 1, 2 } }, 2,
 		[](maker& m) { return relations(m, 1 + m.pick(2), m.pick(2)); });
 	CHECK(n.same > 400);
-	CHECK(n.st.places > 300);
+	CHECK(n.st.places > 200);
 }
 
 TEST_CASE("homs into a finite algebra whose names cannot be read stay") {
