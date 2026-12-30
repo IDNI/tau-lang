@@ -435,6 +435,18 @@ a_path_that_was_left_asks_nothing_at_the_last_step
 	> F
 	> F
 
+# The second side holds no program: o4 is 0 and o3 is 1 there, and from local step 1 on
+# o3 is what o4 was. What it says at local step 0 is asked of nobody.
+an_empty_side_that_looks_back_beside_a_complement_is_no_side
+	right text Updated specification
+	right no no update was performed
+	right o4 x 0 0
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t])
+	> ({ G (o4[t]:bv[1] = 0) }:tau | { G (o4[t]:bv[1] = 0) }:tau & { G (o3[t]:bv[1] = 1 && o3[t]:bv[1] = o4[t-1]:bv[1]) }:tau) & { G (o9[t]:bv[1] = 1) }:tau'
+	> F
+	> F
+
 # The first set still ends at local step 64. The second runs forever.
 # Write 0 on o2 at 64 for a nonzero i1, and 1 otherwise. A zero input
 # on the first step already breaks the second rule. o1 can stay 1.
