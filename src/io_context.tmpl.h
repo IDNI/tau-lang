@@ -4,6 +4,7 @@
 #define __IDNI__TAU__IO_CONTEXT_TMPL_H__
 
 #include "io_context.h"
+#include "declared_names.h"
 #include "engine_streams.h"
 #include "utility/term.h"
 #include "adt_parser.generated.h"
@@ -121,11 +122,9 @@ inline std::optional<named_input_line> read_named_input_line(
 	if (at == digits || at - digits > 10 || at == line.size()
 		|| line[at] != ']') return std::nullopt;
 	++at, skip();
-	const size_t assign = line.find(":=", at);
 	// between them at most a type: `i2[0] : bv[3] := 3`
-	if (assign == std::string::npos
-		|| (assign != at && line[at] != ':')) return std::nullopt;
-	at = assign + 2;
+	if (!declared_names_detail::states_word(line, at)) return std::nullopt;
+	at = line.find(":=", at) + 2;
 	skip();
 	r.value = line.substr(at);
 	while (!r.value.empty() && blank(r.value.back())) r.value.pop_back();

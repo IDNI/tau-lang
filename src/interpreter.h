@@ -1148,7 +1148,7 @@ public:
 
 	/// Until an input is needed the copy can predict the same steps without
 	/// I/O. Search at most @p within steps on that detached copy.
-	/// A possible update or failure stops prediction at the next
+	/// An update or a failure stops prediction at the next
 	/// step. Return nullopt if no read is found or a limit stops the search.
 	std::optional<int_t> next_read(int_t within) const;
 

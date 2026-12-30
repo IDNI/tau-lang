@@ -1536,7 +1536,8 @@ std::optional<tref> repl_evaluator<BAs...>::console_input_type(
 	return std::nullopt;
 }
 
-// The update of @p text, `preview` and an update; nullopt for any other text.
+// The update of @p text, `preview` and an update; nullopt for any other text, also
+// where `preview` is the name of a stream or a definition, `preview := out console`.
 inline std::optional<std::string> previewed_update(const std::string& text) {
 	static constexpr std::string_view word = "preview", blank = " \t\r\n";
 	const size_t at = text.find_first_not_of(blank);
@@ -1544,7 +1545,8 @@ inline std::optional<std::string> previewed_update(const std::string& text) {
 		return std::nullopt;
 	const size_t end = at + word.size(),
 		rest = text.find_first_not_of(blank, end);
-	if (rest == std::string::npos || rest == end) return std::nullopt;
+	if (rest == std::string::npos || rest == end
+		|| declared_names_detail::states_word(text, rest)) return std::nullopt;
 	return text.substr(rest);
 }
 

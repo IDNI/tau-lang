@@ -13461,8 +13461,6 @@ result<interpreter<node>> run(tref form, const io_context<node>& ctx,
 template <NodeType node>
 std::optional<int_t> interpreter<node>::next_read(int_t within) const {
 	using step_t = std::optional<int_t>;
-	for (const auto& [var, _] : outputs)
-		if (get_var_name<node>(var) == "u") return time_point;
 	// one command under the limits, which end the search as they end a step
 	auto found = limited_step<node>([&]() -> result<step_t> {
 		result<step_t> r;
@@ -13472,8 +13470,15 @@ std::optional<int_t> interpreter<node>::next_read(int_t within) const {
 		const inner_question_scope quiet;
 		for (int_t k = 0; k < within; ++k) {
 			const int_t at = ahead.announced_step_ = ahead.time_point;
-			if (!ahead.step().has_value()) return r.with_value(
+			auto taken = ahead.step();
+			if (!taken.has_value()) return r.with_value(
 				step_t(ahead.input_ended ? at : time_point));
+			// with an update the steps after it are others
+			if (taken.value().first)
+				for (const auto& [var, value] : *taken.value().first)
+					if (get_var_name<node>(var) == "u" && value
+						&& !tree<node>::get(value).equals_0())
+							return r.with_value(step_t(time_point));
 		}
 		return r.with_value(step_t{});
 	});

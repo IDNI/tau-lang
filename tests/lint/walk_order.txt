@@ -89,7 +89,7 @@ COUNTER	1	src/tau_memory_budget.h	static thread_local int depth = 0;	a depth: ba
 STDHASH	1	src/tau_string_hash.h	-	behind the build option TAU_USE_PORTABLE_HASH=OFF, for benchmarks
 COUNTER	1	src/tau_tree_builders.tmpl.h	static uint64_t outside = 0;	for a name asked outside every fresh_name_scope, which an assert forbids
 ADDR	1	src/tau_tree_extractors.tmpl.h	for (tref w : zero)	into a set that is asked for membership only
-ADDR	1	src/tau_tree_extractors.tmpl.h	for (const auto& [w, n] : taken) {	into a set, each by its own test
+ADDR	1	src/tau_tree_extractors.tmpl.h	for (const auto& [w, n] : taken)	into a set, each by its own test
 ADDR	1	src/tau_tree_extractors.tmpl.h	trefs in_order(zero.begin(), zero.end());	sorted by content in the next line
 ADDR	1	src/tau_tree_traverser.tmpl.h	for (const auto& v : values_) tv.emplace_back(v);	a vector in the order of the walk that found them
 HASH	1	src/union_find_with_sets.h	for (auto& [k, v] : parent) { keep.insert(k); keep.insert(v); }	into a set
