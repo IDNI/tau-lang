@@ -1745,6 +1745,8 @@ private:
 				return nest(nt, nt == bf_or ? bf : wff, ch, last);
 			}
 			case bf_and: {
+				// A member or a product that touches its (0) comes without a term around it.
+				if (!tau::get(ch[0]).is(bf)) ch[0] = tau::get(bf, ch[0]);
 				const size_t how = product_spelling(id, p, options.like_applications);
 				calls.marked_products |= how != 0;
 				return tau::get(node(nt, how), ch);
