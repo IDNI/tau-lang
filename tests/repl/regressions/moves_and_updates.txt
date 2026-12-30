@@ -590,6 +590,26 @@ an_open_prefix_keeps_its_output_names_without_compiling_a_game
 	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> { o1[-1]:bv[1] = 1 || G (i2[t]:bv[1] = 0) }:tau | { O (o9[t]:bv[1] = 1) && G (i2[t]:bv[1] = 1) }:tau
 
+# A program that always writes the same o2 is in the first or in the
+# second set of i1 for each word, so i1 is not 0 whatever o1 is. The
+# last two sets of i1 are those of i0, which is 0 where o1 is 0.
+a_union_over_an_unread_word_has_an_answer_of_its_own
+	right o5 0
+	> i0:tau := in console
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i0[t] | i1[t] && o8[t]:bv[1] = o1[t]:bv[1] && (o6[t]:bv[1] = 1 <-> i0[t] = 0) && (o5[t]:bv[1] = 1 <-> i1[t] = 0))
+	> { G (i7[t]:bv[1] <= o1[-1]:bv[1]) }:tau | { o9[-1]:bv[1] = 1 && G (i7[t]:bv[1] = 1) }:tau
+	> { o2[0]:bv[8] = i2[-1]:bv[8] }:tau | { o2[0]:bv[8] != i2[-1]:bv[8] }:tau | { G (i7[t]:bv[1] <= o1[-1]:bv[1]) }:tau | { o9[-1]:bv[1] = 1 && G (i7[t]:bv[1] = 1) }:tau
+
+# The same with the two offers exchanged.
+a_union_over_an_unread_word_has_an_answer_of_its_own_in_either_order
+	right o6 0
+	> i0:tau := in console
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i0[t] | i1[t] && o8[t]:bv[1] = o1[t]:bv[1] && (o6[t]:bv[1] = 1 <-> i0[t] = 0) && (o5[t]:bv[1] = 1 <-> i1[t] = 0))
+	> { o2[0]:bv[8] = i2[-1]:bv[8] }:tau | { o2[0]:bv[8] != i2[-1]:bv[8] }:tau | { G (i7[t]:bv[1] <= o1[-1]:bv[1]) }:tau | { o9[-1]:bv[1] = 1 && G (i7[t]:bv[1] = 1) }:tau
+	> { G (i7[t]:bv[1] <= o1[-1]:bv[1]) }:tau | { o9[-1]:bv[1] = 1 && G (i7[t]:bv[1] = 1) }:tau
+
 # A one at the unread date forbids the offer's first one. A zero
 # admits it. Inclusion has to hold at both readings.
 inclusion_needs_every_reading_of_an_unread_bit

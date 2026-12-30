@@ -2168,8 +2168,11 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 				};
 				// A uniform side can witness membership. Its losing
 				// region gives no condition on the move.
+				// The answer is remembered under this text. It is the one the
+				// question is about, with its unread inputs: its part can be
+				// the whole of another set.
 				const tref prefix = complete && !proof.sufficient_only ? nullptr : one
-					? tau_ba_detail::complement_term(after) : tau_ba_detail::element_term(after);
+					? tau_ba_detail::complement_term(sampled) : tau_ba_detail::element_term(sampled);
 				const bool in_term = term && tau_ba_detail::any_literal<BAs...>(
 					term, [&](const auto& e) {
 						return tests->reads_output(tau_ba_detail::element_main(e)); });
