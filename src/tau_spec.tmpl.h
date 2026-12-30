@@ -14,6 +14,12 @@
 
 namespace idni::tau_lang {
 
+// A constant can supply an update, even through a Boolean operation.
+// Its reader asks for the same typed tree that a command can retain
+// (get_options::before_shift). Consume the request only for this build.
+template <NodeType node>
+inline thread_local tref* constant_before_shift = nullptr;
+
 /// Whether @p n is a directive that says how what follows it is typed:
 /// `overflow on|off` or `rounding ...`.
 template <NodeType node>
@@ -118,6 +124,8 @@ result<tref> tau_spec<node>::build() {
 	const bool flatten = added_unflattened(declared.defs);
 	if (flatten) record_added_formals(declared.defs);
 	auto opts = get_options(); // transform to tau tree
+	if (constant_before_shift<node>)
+		opts.before_shift = std::exchange(constant_before_shift<node>, nullptr);
 	tref as_written = nullptr;
 	opts.as_written = &as_written;
 	auto parsed = r.merge_take(tau::get(tau_parser::tree::get(ptree), opts));

@@ -7402,6 +7402,12 @@ type of a rule on an input is checked when the step reads it: a conflict is an e
 not taken, and the run goes on with the next value. A row of a file cannot be given again: there a rule that
 is no formula, or conflicts, ends the run with the error (see [Streams](#streams)).
 
+In the rule of a run `u[t] = 0` says that no program which starts at the next step meets the update after
+the steps played. The inputs of step `t` count as they came, and its outputs are still to be chosen. `u[t] = 1`,
+and `=` and `<=` with a value that goes to `u`, look at the same steps. So the update
+`o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)` is 0 at each step with `o1[t]` = 0, and it is not 0 where `o1[t]` = 1.
+A question at the prompt has no such steps, and compares its constants for every past.
+
 No other update ends a run, whoever wrote it: one that is not decided, that takes too long or that
 Tau cannot compile is `failed`, its errors are printed as warnings, and the run goes on under its rules. Set
 `update-time-limit` where others can send updates, to the seconds one may take: without a limit, an update that

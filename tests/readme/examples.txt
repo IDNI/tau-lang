@@ -2862,6 +2862,8 @@
 > k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0)) }:tau
 > run always (ok[t] = k() && o2[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
 < always (ok[t] = ok[-1] && u[t] = 0 && (o2[t-1]:bv[1] = 1 -> o1[t]:bv[1] = 0))
+< 
+< q
 ~ Updated specification
 ~ u[2]  := F
 

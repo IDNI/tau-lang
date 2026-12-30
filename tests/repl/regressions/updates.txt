@@ -7848,6 +7848,29 @@ missing_step_in_a_complement_of_a_text
 	> { F (o1[t]:bv[1] = 0 || ([t = 0] && o9[t-1]:bv[1] != o9[t-1]:bv[1])) }:tau'
 	> F
 
+# Either truth of the missing comparison gives a subset of the second operand.
+# Every program that writes o1 = 1 is in the union either way.
+the_other_side_of_a_union_covers_the_entire_missing_comparison
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { G (o1[t]:bv[1] = 1 && o9[-2]:bv[1] = 1) }:tau | { G (o1[t]:bv[1] = 1) }:tau
+	> F
+
+# The first offer can allow every o2. The second allows only o2 = 1.
+# When the missing comparison is false the union loses programs with o2 = 0.
+union_of_two_offers_keeps_the_first_offers_missing_comparison
+	right o1 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> i2:tau := in console
+	> run 2 steps G (u[t] = i1[t] | i2[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1 && ([t > 0] || o9[t-1]:bv[1] & 0 = 0))
+	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1)
+	> F
+	> F
+
 # o1 is 1 wherever the read of a step nobody played is asked, so the update hangs on nothing.
 a_rule_that_holds_covers_1000_steps_of_a_folded_read
 	right o1 0 1
@@ -8930,7 +8953,6 @@ updated_text_keeps_no_part_that_cannot_hold
 u_is_0_when_a_played_value_rules_the_update_out
 	right o3 1 1 1
 	right o2 1 1 1
-	open
 	input i1 0 0 0
 	> i0 : tau := in console
 	> i1 : bv[1] := in file("i1")
@@ -8959,7 +8981,6 @@ u_is_not_0_when_the_played_value_allows_the_update
 one_text_is_0_at_one_step_and_not_at_the_next
 	right o3 1 0 1
 	right o2 1 1 0
-	open
 	input i1 0 1 0
 	> i0 : tau := in console
 	> i1 : bv[1] := in file("i1")
@@ -8974,7 +8995,6 @@ one_text_is_0_at_one_step_and_not_at_the_next
 u_is_0_by_a_value_played_two_steps_back
 	right o3 1 1 1
 	right o2 1 1 1
-	open
 	input i1 1 0 0
 	> i0 : tau := in console
 	> i1 : bv[1] := in file("i1")
@@ -8990,7 +9010,6 @@ u_is_0_by_a_value_played_two_steps_back
 a_proposal_against_the_guard_from_this_past_is_left_out
 	right o3 1 1 1
 	right o2 1 1 1
-	open
 	input i1 1 0 0
 	> i0 : tau := in console
 	> i1 : bv[1] := in file("i1")
@@ -9020,7 +9039,6 @@ a_proposal_beside_the_guard_from_this_past_is_taken
 a_value_given_to_u_is_0_exactly_where_u_is
 	right o3 1 0 1
 	right o5 1 0 1
-	open
 	input i1 0 1 0
 	> i0 : tau := in console
 	> i1 : bv[1] := in file("i1")
@@ -9030,6 +9048,224 @@ a_value_given_to_u_is_0_exactly_where_u_is
 	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
 	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
 	> F
+
+# Seed 301200, game 0. The rule writes o1 = 1 1 0 0.
+# The fixed lookback reads o1 at run step t and needs 0. Only a match changes o2 from the next move.
+u_is_zero_on_the_played_bits_fixed_301200
+	right o1 1 1 0 0
+	right o2 1 1 1 0
+	right o3 1 1 0 0
+	input i1 0 0 1 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]') && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> o1[-1]:bv[1] = 0 && G (o2[t]:bv[1] = 0)
+	> o1[-1]:bv[1] = 0 && G (o2[t]:bv[1] = 0)
+	> o1[-1]:bv[1] = 0 && G (o2[t]:bv[1] = 0)
+	> o1[-1]:bv[1] = 0 && G (o2[t]:bv[1] = 0)
+
+# Seed 301303, game 1. The rule writes o1 = 0 1 1 1.
+# The fixed lookback reads o1 at run step t and needs 1. Only a match changes o2 from the next move.
+u_is_zero_on_the_played_bits_fixed_301303
+	right o1 0 1 1 1
+	right o2 1 1 0 0
+	right o3 1 0 0 0
+	input i1 1 0 0 1
+	input i2 1 1 1 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = (i1[t]:bv[1] ^ i2[t]:bv[1])) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+
+# Seed 301401, game 2. The rule writes o1 = 0 1 0 0.
+# The fixed lookback reads o1 at run step t-1 and needs 1. Only a match changes o2 from the next move.
+u_is_zero_on_the_played_bits_fixed_301401
+	right o1 0 1 0 0
+	right o2 1 1 1 0
+	right o3 1 1 0 1
+	input i1 0 1 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> F
+	> o1[-2]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+	> o1[-2]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+	> o1[-2]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+
+# Seed 301500, game 3. The rule writes o1 = 1 0 1 1.
+# The fixed lookback reads o1 at run step t-1 and needs 0. Only a match changes o2 from the next move.
+u_is_zero_on_the_played_bits_fixed_301500
+	right o1 1 0 1 1
+	right o2 1 1 1 0
+	right o3 1 1 0 1
+	input i1 1 0 1 0
+	input i2 0 0 0 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = (i1[t]:bv[1] ^ i2[t]:bv[1])) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> F
+	> o1[-2]:bv[1] = 0 && G (o2[t]:bv[1] = 0)
+	> o1[-2]:bv[1] = 0 && G (o2[t]:bv[1] = 0)
+	> o1[-2]:bv[1] = 0 && G (o2[t]:bv[1] = 0)
+
+# Seed 301600, game 4. The rule writes o1 = 1 0 0 0.
+# The moving lookback reads o1 at run step t and needs 0. Only a match changes o2 from the next move.
+u_is_zero_on_the_played_bits_moving_301600
+	right o1 1 0 0 0
+	right o2 1 1 0 0
+	right o3 1 0 0 0
+	input i1 1 0 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> G ([t = 0] -> o1[t-1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> G ([t = 0] -> o1[t-1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> G ([t = 0] -> o1[t-1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> G ([t = 0] -> o1[t-1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+
+# Seed 301702, game 5. The rule writes o1 = 1 0 1 0.
+# The moving lookback reads o1 at run step t and needs 0. Only a match changes o2 from the next move.
+u_is_zero_on_the_played_bits_moving_301702
+	right o1 1 0 1 0
+	right o2 1 1 0 0
+	right o3 1 0 1 0
+	input i1 0 1 1 1
+	input i2 1 1 0 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = (i1[t]:bv[1] ^ i2[t]:bv[1])) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> G ([t = 0] -> o1[t-1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> G ([t = 0] -> o1[t-1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> G ([t = 0] -> o1[t-1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> G ([t = 0] -> o1[t-1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+
+# Seed 301804, game 6. The rule writes o1 = 0 1 1 0.
+# The once test reads o1 at run step t-1 and needs 1. Only a match changes o2 from the next move.
+u_is_zero_on_the_played_bits_once_301804
+	right o1 0 1 1 0
+	right o2 1 1 1 0
+	right o3 1 1 0 0
+	input i1 0 1 1 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> F
+	> O ([run = 0] && o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 0)
+	> O ([run = 1] && o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 0)
+	> O ([run = 2] && o1[t]:bv[1] = 1) && G (o2[t]:bv[1] = 0)
+
+# Seed 301901, game 7. The rule writes o1 = 1 0 1 0.
+# The once test reads o1 at run step t-1 and needs 0. Only a match changes o2 from the next move.
+u_is_zero_on_the_played_bits_once_301901
+	right o1 1 0 1 0
+	right o2 1 1 1 0
+	right o3 1 1 0 1
+	input i1 0 0 0 1
+	input i2 0 1 0 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = (i1[t]:bv[1] ^ i2[t]:bv[1])') && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> F
+	> O ([run = 0] && o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> O ([run = 1] && o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> O ([run = 2] && o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+
+# Seed 302000, game 8. The rule writes o1 = 1 0 1 0.
+# The historically test reads o1 at run step t and needs 0. Only a match changes o2 from the next move.
+u_is_zero_on_the_played_bits_historically_302000
+	right o1 1 0 1 0
+	right o2 1 1 0 0
+	right o3 1 0 1 0
+	input i1 0 1 0 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]') && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> H ([run = 0] -> o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> H ([run = 1] -> o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> H ([run = 2] -> o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> H ([run = 3] -> o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+
+# Seed 302103, game 9. The rule writes o1 = 1 0 0 0.
+# The historically test reads o1 at run step t and needs 0. Only a match changes o2 from the next move.
+u_is_zero_on_the_played_bits_historically_302103
+	right o1 1 0 0 0
+	right o2 1 1 0 0
+	right o3 1 0 0 0
+	input i1 0 0 0 0
+	input i2 0 1 1 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> i2 : bv[1] := in file("i2")
+	> o2 : bv[1] := out console
+	> o3 : bv[1] := out console
+	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = (i1[t]:bv[1] ^ i2[t]:bv[1])') && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> H ([run = 0] -> o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> H ([run = 1] -> o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> H ([run = 2] -> o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+	> H ([run = 3] -> o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+
+# When i1 is 1 the offer holds for every program. When i1 is 0 it holds for none.
+# The two rows of 1 separated by a 0 ask the same player about the same text.
+u_is_one_and_inclusion_is_false_at_the_played_input
+	right o3 1 0 1
+	right o4 0 1 0
+	input i1 1 0 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 1) && G (o4[t]:bv[1] = 1 <-> i0[t]:tau <= { G (o2[t]:bv[1] = 1) }:tau)
+	> i1[-1]:bv[1] = 1
+	> i1[-1]:bv[1] = 1
+	> i1[-1]:bv[1] = 1
+
+# At the second offer step 0 is outside the single retained step.
+# The required value cannot be read, even though it was 1.
+u_is_zero_when_the_run_dropped_the_required_fixed_step
+	right o3 1 1 1
+	right o2 1 1 1
+	input i1 1 0 0
+	> set revision-history-steps 1
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]) && G (o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = 0)
+	> F
+	> o1[-2]:bv[1] = 1 && G (o2[t]:bv[1] = 0)
+	> F
+
+# If o1 is 1 the offer and the constant demand the same thing. Otherwise the offer is empty.
+u_equals_the_guard_only_after_the_right_move
+	right o3 0 1 0
+	input i1 0 1 0
+	> i0 : tau := in console
+	> i1 : bv[1] := in file("i1")
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = i1[t]:bv[1]) && G (o3[t]:bv[1] = 1 <-> u[t]:tau = { G (o2[t]:bv[1] = 1) }:tau)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 1)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 1)
+	> o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 1)
 
 # The update says o1 = 1 for ever and asks o8 = 1 once. It contradicts o1 = 0, which gives way; o8 is
 # spoken of by nothing else. The updated specification names only streams of the user.

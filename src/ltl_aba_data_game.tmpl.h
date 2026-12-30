@@ -59,6 +59,13 @@ std::weak_ordering atomless_value_order(const typename node::constant& a,
 using game_atoms = std::vector<std::pair<tref, std::string>>;
 enum class data_game_verdict { realizable, unrealizable, undecided };
 
+// While a move is being chosen, an update can ask for steps which the
+// strategy itself never reads. The interpreter supplies them on demand.
+// The reader returns a literal on the update's own clock, or null when
+// the run has no value for a read.
+template <NodeType node>
+inline thread_local const std::function<tref(tref)>* update_at_step = nullptr;
+
 // A revision borrows the same reader that starts the winning strategy.
 // Inner questions (in particular the meaning of a value of type tau) start
 // on their own clock.
@@ -4765,7 +4772,8 @@ struct data_game_strategy {
 		// a wish and a rule that reads the number of the step (own_rule). So what
 		// was chosen there is not asked for again.
 		choice now{ at, {}, {} };
-		const bool same = !sink && wishes.empty() && std::ranges::none_of(outputs,
+		const bool same = !sink && !update_at_step<node> && wishes.empty()
+			&& std::ranges::none_of(outputs,
 			[&](size_t s) { return own_rule(s); });
 		if (same) {
 			const auto& read = slots_at(at);
@@ -8402,6 +8410,28 @@ result<data_game_verdict> solve_data_game(
 	}
 	const auto& comparisons = start ? with_start : atoms;
 	auto window = make_code_window<node>(comparisons, drops, true, !codes_only);
+	// A constant named in the table has one code for the entire game.
+	// A carried constant, however, can coincide with 0 or another point
+	// at just one move. Prefer the strategy that keeps those comparisons
+	// as formulas. The second, unbounded table remains available.
+	if constexpr (pack_has_tau_ba_v<node>) {
+		if (window && strategy && formulas && !codes_only
+			&& (!window->named.empty() || !window->sets.empty())
+			&& std::ranges::any_of(window->streams, [](const auto& s) {
+				return is_spec_type<node>(s.tid) && (s.input || s.comparisons > 1); })) {
+			auto carried = [](tref b) {
+				if (!is_set_constant<node>(b)) return false;
+				const auto& c = tau::get(b)[0];
+				return is_spec_type<node>(c.get_ba_type()) && c.get_ba_constant_id()
+					&& with_spec<bool>(c, [](const auto& x) { return x.run_update; });
+			};
+			for (const auto& [atom, _] : atoms)
+				if (tau::get(atom).find_top(carried)) {
+					window.reset();
+					break;
+				}
+		}
+	}
 	const bool has_first_window = window.has_value();
 	auto widen = [&] {
 		window = make_code_window<node>(comparisons, drops, false, !codes_only);

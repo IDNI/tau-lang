@@ -188,14 +188,15 @@ static std::optional<bool> main_truth(const tau_ba<BAs...>& x) {
 // such as `{ X }:tau | { X }:tau'`, keeps its spelling.
 template <typename... BAs>
 static std::optional<bool> literal_truth(const tau_ba<BAs...>& x) {
-	return x.is_term_form() ? std::nullopt : main_truth(x);
+	return x.is_term_form() || x.before_folding ? std::nullopt : main_truth(x);
 }
 
 // The operations also use the identities of bare 1 and 0, but must
 // preserve local rules.
 template <typename... BAs>
 std::optional<bool> written_constant(const tau_ba<BAs...>& x) {
-	if (is_expression(x) || !x.nso_rr.rec_relations.empty()) return std::nullopt;
+	if (is_expression(x) || x.before_folding || !x.nso_rr.rec_relations.empty())
+		return std::nullopt;
 	return main_truth(x);
 }
 
@@ -284,7 +285,8 @@ bool reads_input(tref t) {
 // Of a literal, the element itself, its marks aside.
 template <typename... BAs>
 static tau_ba<BAs...> formula_part(const tau_ba<BAs...>& x) {
-	return tau_ba<BAs...>(x.nso_rr.rec_relations, x.nso_rr.main);
+	return tau_ba<BAs...>(tau_ba<BAs...>(x.nso_rr.rec_relations, x.nso_rr.main),
+		false, false, x.before_folding);
 }
 
 // @p x marked as written with a read at a relative step other than t
@@ -302,7 +304,8 @@ static tau_ba<BAs...> marked_written_relative(const tau_ba<BAs...>& x,
 // inside a run (run_update_scope). Whether it has a program depends on the
 // steps before the one it takes effect at, which the element does not know,
 // and deciding it from step 0 answers another question: after `i2[0] = 1`,
-// `G(O(i2[t] = 1))` has a program, though it has none from step 0. So it
+// `G(O(i2[t] = 1))` has a program, though it has none from step 0. Until
+// the step supplies those values (update_at_step) it
 // is 0 or 1 only where that holds whatever the run played before: where its
 // normalization shows it (run_normalizes_to) or a decision over every past
 // does (same_after_any_run); a decision from step 0 is asked first where it
@@ -324,24 +327,30 @@ static bool is_clock_of_run(tref n) {
 	return t.is(tree<node>::ctnvar) && t.get_string() == run_time_variable;
 }
 
+// A step before the start can be read explicitly or by a past operator.
+// The clock alone distinguishes histories but cannot miss a stream value.
+template <NodeType node>
+static bool reads_steps_before(tref fm, bool lookbacks, bool clock) {
+	return fm && (tree<node>::get(fm).find_top([clock](tref n) {
+			return is_child_past_quantifier<node>(n) || (clock && is_clock_of_run<node>(n));
+		}) || (lookbacks && (has_lookback<node>(fm)
+			|| any_read<node>(fm, fixed_before_start<node>))));
+}
+
 // Whether the formula of @p x, its main or a recurrence relation, asks for the
 // steps before the one it is read at: by a past operator (`S`, `T`, `O`, `H`) or by
 // the clock of the run, which a starred lookback has, too. Typed in place or in the
-// body of a definition it calls. Fixed and moving lookbacks alone read
-// the same shared past already supplied by constant_at_step_zero.
+// body of a definition it calls. A fixed or moving lookback reads that
+// same past too, but cannot distinguish its length (step_zero_tells).
 template <typename... BAs>
-static bool reads_steps_before(const tau_ba<BAs...>& x) {
+static bool reads_steps_before(const tau_ba<BAs...>& x, bool lookbacks = true) {
 	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	auto reads = [](tref fm) {
-		return fm && tau::get(fm).find_top([](tref n) {
-			return is_child_past_quantifier<node>(n) || is_clock_of_run<node>(n);
-		}) != nullptr;
-	};
 	if (!x.nso_rr.main) return false;
-	if (reads(expanded_main(x))) return true;
+	if (is_expression(x)) return any_literal<BAs...>(element_term_tree(x),
+		[lookbacks](const auto& e) { return reads_steps_before(e, lookbacks); }, false);
+	if (reads_steps_before<node>(expanded_main(x), lookbacks, true)) return true;
 	for (const auto& rel : x.nso_rr.rec_relations)
-		if (reads(rel.second->get())) return true;
+		if (reads_steps_before<node>(rel.second->get(), lookbacks, true)) return true;
 	return false;
 }
 
@@ -689,9 +698,10 @@ tau_ba<BAs...>::tau_ba(const tau_ba<BAs...>& x, bool run_update)
 template <typename... BAs>
 requires BAsPack<BAs...>
 tau_ba<BAs...>::tau_ba(const tau_ba<BAs...>& x, bool run_update,
-	bool written_relative)
+	bool written_relative, htref before_folding)
 	: nso_rr(x.nso_rr), term(x.term), run_update(run_update),
-	  written_relative(written_relative) {}
+	  written_relative(written_relative),
+	  before_folding(before_folding ? std::move(before_folding) : x.before_folding) {}
 
 template<typename ... BAs> requires BAsPack<BAs...>
 tau_ba<BAs...>::tau_ba() : nso_rr() {}
@@ -845,6 +855,7 @@ static tau_ba<BAs...> combine(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b,
 	// Only the meet of two input-free literals can be kept as a literal
 	// with the caller's hooks. A call may hide an input.
 	const bool keep_term = op != tau::bf_and || a.term || b.term
+		|| a.before_folding || b.before_folding
 		|| holds_call(a) || holds_call(b)
 		|| reads_input<BAs...>(expanded_main(a))
 		|| reads_input<BAs...>(expanded_main(b));
@@ -1199,7 +1210,7 @@ std::optional<tau_ba<BAs...>> with_formula_changed(const tau_ba<BAs...>& x,
 	if (changed == main) return std::nullopt;
 	if (!tau_ba_detail::is_expression(x))
 		return value(value(x.nso_rr.rec_relations, changed), x.run_update,
-			x.written_relative);
+			x.written_relative, x.before_folding);
 	auto v = tau_ba_detail::value_of_term<BAs...>(
 		tau_ba_detail::element_term_tree(x), [&change](const value& literal) {
 			return result<value>{}.with_value(
@@ -1775,7 +1786,7 @@ template <typename... BAs>
 static result<tau_ba<BAs...>> with_formulas(const tau_ba<BAs...>& x, auto&& change) {
 	using element = tau_ba<BAs...>;
 	auto changed = [&change](const element& e) {
-		return result<element>{}.with_value(element(change(element_main(e)))); };
+		return result<element>{}.with_value(element(change(expanded_main(e)))); };
 	return is_expression(x) ? value_of_term<BAs...>(element_term_tree(x), changed)
 		: changed(x);
 }
@@ -1902,12 +1913,8 @@ static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 // is 0, which no update sees.
 template <typename... BAs>
 static bool step_zero_tells(const tau_ba<BAs...>& x, bool one) {
-	using node = typename tau_ba<BAs...>::node;
-	using tau = tree<node>;
-	const bool past = reads_steps_before(x);
-	if (!past && !tau::get(expanded_main(x)).find_top([](tref v) {
-		return is_child<node>(v, tau::io_var) && (fixed_before_start<node>(v)
-			|| get_io_var_shift<node>(v) > 0); })) return true;
+	const bool past = reads_steps_before(x, false);
+	if (!past && !reads_steps_before(x)) return true;
 	return (!past || first_step_can_come_twice(x)) && !decision_awaits_inputs(x, one);
 }
 
@@ -1942,12 +1949,29 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 			tau_ba_detail::element_term_tree(*this)) : nullptr;
 	if (fewer && (one ? tau::get(fewer).equals_1() : tau::get(fewer).equals_0()))
 		return result<bool>{}.with_value(true);
-	// The steps before an update are known only to the run. Even a
-	// decision of one of its parts from step zero can change the update. So
-	// it is 0 or 1 only where it is so after every run. Step zero is asked first where
-	// it can show that it is not (step_zero_tells). That question is the smaller one:
-	// it has no clock that tells the update from the run.
+	// Read all operands against one move, before asking about the set or
+	// its complement. Only the resulting question can be remembered. An
+	// enclosing normalization has the uninstantiated value for its key,
+	// even when it is building the game before a move is available.
 	if (tau_ba_detail::read_with_run(*this)) {
+		anti_prenexing::taint<node>();
+		if (const auto* read = update_at_step<node>) {
+			const scoped_value outside{ update_at_step<node>, nullptr };
+			bool complete = true;
+			auto at_step = [&](tref f) {
+				const tref here = (*read)(f);
+				if (!here) complete = false;
+				return here ? here : f;
+			};
+			result<bool> r;
+			TAU_TRY(const auto after, tau_ba_detail::with_formulas(*this, at_step));
+			if (complete) return after.decide(one);
+		}
+		// With the past still unspecified, even a decision of one part
+		// from step zero can change the update. It is 0 or 1 only where
+		// it is so after every run. Step zero is asked first where it
+		// can show that it is not (step_zero_tells). That question is
+		// smaller: it has no clock that tells the update from the run.
 		result<bool> r;
 		// The normal form of a union writes out all its intersections. Where they are more
 		// than program-set-max-disjuncts, only the question about every past is asked: it
@@ -2147,7 +2171,8 @@ bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs) {
 		tau_ba_detail::element_term_tree(lhs)
 			== tau_ba_detail::element_term_tree(rhs) &&
 		lhs.run_update == rhs.run_update &&
-		lhs.written_relative == rhs.written_relative;
+		lhs.written_relative == rhs.written_relative &&
+		lhs.before_folding == rhs.before_folding;
 }
 
 /// Normalizes a tau_ba constant: applies its rec relations to the main
@@ -2187,7 +2212,8 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 					tau_ba<BAs...>(rewriter::rules{}, normalized, t),
 					fm.written_relative), true));
 		return r.with_value(tau_ba<BAs...>(
-			tau_ba<BAs...>(tree<node>::geth(normalized)), true));
+			tau_ba<BAs...>(tree<node>::geth(normalized)), true,
+			fm.written_relative, fm.before_folding));
 	}
 	// An expression is normalized literal by literal and keeps its term:
 	// no decision of the whole collapses it into T or F, or into another
@@ -2213,10 +2239,10 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 	// A literal written as the constant `1` or `0` keeps that term, which
 	// it prints as.
 	auto with_term = [&](tref main) {
-		return tau_ba_detail::marked_written_relative(
+		return tau_ba<BAs...>(
 			tau_ba<BAs...>(rewriter::rules{}, main,
 				tau_ba_detail::element_term_tree(fm)),
-			fm.written_relative);
+			false, fm.written_relative, fm.before_folding);
 	};
 	const tref key = fm.nso_rr.main->get();
 	const bool memoize = tau_ba_detail::needs_no_definitions(fm, key);
@@ -3291,6 +3317,9 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 			r.error(code::parse_error, "Failed to parse tau constant");
 		return r;
 	}
+	tref typed = nullptr;
+	const scoped_value capture{ constant_before_shift<node>,
+		ltl_finite_routing() ? nullptr : &typed };
 	auto read = s.get_nso_rr();
 	if (!read.has_value()) add_term_failure();
 	TAU_TRY(auto nso_rr, std::move(read));
@@ -3329,8 +3358,9 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	// value is decided from step 0 as it is, and is not marked.
 	const bool written = !as_value
 		&& tau_ba_detail::written_reads_relative<node>(s.as_written());
-	return element(tau_ba_detail::marked_written_relative(
-		tau_ba<BAs...>(nso_rr.rec_relations, nso_rr.main), written));
+	const bool keep = reads_steps_before<node>(typed, true, false);
+	return element(tau_ba<BAs...>(tau_ba<BAs...>(nso_rr.rec_relations, nso_rr.main),
+		false, written, keep ? tau::geth(typed) : htref{}));
 }
 
 } // namespace tau_ba_detail
@@ -3347,6 +3377,9 @@ result<tref> constant_of_specification(tref spec) {
 	tau_constant_body_scope constant_body;
 	tau_constant_shift_scope constant_shift(true);
 	const bool relative = tau_ba_detail::written_reads_relative<node>(spec);
+	const htref typed = !ltl_finite_routing()
+		&& tau_ba_detail::reads_steps_before<node>(spec, true, false)
+		? tau::geth(spec) : htref{};
 	TAU_TRY(spec, shift_forward_references<node>(unnest_nested_always<node>(
 		second_order::as_applications<node>(spec))));
 	TAU_TRY(spec, expand_enclosing_definitions<node>(spec,
@@ -3370,8 +3403,7 @@ result<tref> constant_of_specification(tref spec) {
 		using T = std::decay_t<decltype(v)>;
 		if constexpr (is_tau_ba_v<T>) return tau::build_bf_ba_constant(
 			typename node::constant(std::in_place_type<T>,
-				tau_ba_detail::marked_written_relative(T(
-					read.rec_relations, read.main), relative)),
+				T(read.rec_relations, read.main), false, relative, typed),
 			tau_type_id<node>());
 		else return nullptr;
 	}, *packed);

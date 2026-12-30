@@ -414,13 +414,24 @@ An update written at step s holds from step s+1, which is its own step 0.
   of its own ([tau_algebra.md](tau_algebra.md)), so the constant is neither 0 nor 1.
   A fixed or moving lookback reads the same free past in a comparison of constants.
   Every assignment to those steps extends to a nonempty history, and every history
-  supplies one such assignment. A past operator or the clock of the run can
-  distinguish those histories. The run marks values with such a read on their
-  way to `u` (`reads_steps_before`), including reads in definitions.
+  supplies one such assignment. On the way to `u`, the run marks fixed and
+  moving lookbacks, past operators and the clock of the run, including reads
+  in definitions (`reads_steps_before`).
+- At step s, `u[s] = 0` means that no program starting at s+1 meets the
+  update after the steps already played. This implementation takes the
+  inputs of s as they arrived and leaves all choices of its outputs open.
+  For each candidate move, step -1 of the update reads that move. The
+  same convention applies to 1, equality and inclusion, and to each part
+  of an expression that flows to `u`. The interpreter uses
+  `update_literal_at_step` both while choosing the move and when reading
+  the committed update. The reader lives only for that question. A window
+  in the strategy can omit a step that a proposed value reads, so it
+  cannot serve as a key for remembering the move.
 - A goal may read an earlier step. After o1 = 1,
   `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met at the first step of
   the update. A goal once met stays met.
-- The tests for 0 and 1 use `after_any_run` on the set and its
+- Before the move is known, or for a past still unspecified, the tests
+  for 0 and 1 use `after_any_run` on the set and its
   complement respectively. Its trace holds the last steps of a run, as many as are read back
   and one at least, and then the update, so the fixed steps and the clock of the update
   are those of the trace, moved. An input that is read back is an output there, since
@@ -579,10 +590,17 @@ An update written at step s holds from step s+1, which is its own step 0.
   alone, whatever o1 makes of the two (`reads_met_in_update`). An output beside them that is 1
   at the step takes nothing from the meet. The running rule is read with the values of the step,
   so in `i3 = 0 ? u = i1 : u = i2` the update is the one that i3 picked. A past operator there,
-  as in `O (i3 = 1) ? u = i1 : u = i2`, has the truth that the steps played give it. A union or a
-  complement
-  has no one text, and a constant in the rule that writes `u` is not kept as it was typed. There
-  the value itself is asked, so a comparison that was folded in it is lost.
+  as in `O (i3 = 1) ? u = i1 : u = i2`, has the truth that the steps played give it.
+- A literal that can read a step nobody played keeps its typed text
+  (`before_folding`), including a constant in the rule that writes `u`.
+  The normal form alone could have turned `o9[t-1] = o9[t-1]` into T.
+  In a union, meet or complement, vary each missing comparison at the
+  place it was written. Ask whether a program belongs to the largest
+  resulting set and lies outside the smallest. A complement exchanges
+  the two bounds and complements each. The union of a variable side
+  with a side containing all its possibilities is thus unchanged.
+  This is a question about programs. A program outside one side can
+  break it on just one input path.
 - The run keeps 32 past steps by default (`revision-history-steps`). The
   boundary comes from `oldest_kept_step` at the step the update takes effect.
   An update that needs an older step such as `o1[-40]` is refused. Past operators of the

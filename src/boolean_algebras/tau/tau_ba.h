@@ -142,9 +142,10 @@ struct tau_ba {
 	 * @param run_update Whether the element is an update the run carries.
 	 * @param written_relative Whether the formula was written with a read
 	 * at a relative step other than t.
+	 * @param before_folding Typed source to retain, defaulting to the source of @p x.
 	 */
 	tau_ba(const tau_ba<BAs...>& x, bool run_update,
-		bool written_relative);
+		bool written_relative, htref before_folding = {});
 
 	/// Constructs the empty element, with a default `nso_rr` and no main
 	/// formula. `is_zero` and `is_one` read it as zero.
@@ -271,13 +272,13 @@ struct tau_ba {
 	 * @brief Whether the element is an update the run carries: the value,
 	 * read at a step of a run, of a stream whose values flow into the
 	 * update stream `u`, with a formula that reads the steps before the
-	 * one it is read at through a past operator or the run clock
-	 * (interpreter::step). Lookbacks alone have the same free past
-	 * in an ordinary constant.
+	 * one it takes effect at through a lookback, a past operator or
+	 * the run clock (interpreter::step).
 	 * Whether such an update has a program depends on those steps, which
 	 * the element does not know, and the revision decides it with them
-	 * (interpreter::read_history). So inside a run (run_update_scope)
-	 * it is 0 or 1 only where it is so whatever the run played before
+	 * (interpreter::read_history). The step supplies those values
+	 * (update_at_step). Before a step is known it is 0 or 1 only
+	 * where it is so whatever the run played before
 	 * (tau_ba::decide): its normalization removes no part as decided from
 	 * step 0, and its complement keeps the negation in place. The Boolean
 	 * operations keep the mark. Every other element, a tau value of a run
@@ -298,6 +299,11 @@ struct tau_ba {
 	 * the equality, not of the hash.
 	 */
 	const bool written_relative = false;
+
+	/// Typed source of a literal that can read a step nobody played.
+	/// Expressions keep it on their leaves. Two equal normal forms can
+	/// ask different questions of the same missing step.
+	const htref before_folding{};
 
 private:
 	result<bool> decide(bool one) const;

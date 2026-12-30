@@ -139,14 +139,25 @@ decision that they are equal.
 
 `with_updates_marked` follows values passed to `u`, including constants
 passed on by another update. For a marked value (`run_update`),
-`tau_ba::decide` accepts a zero or one shown by `run_normalizes_to`
-or established across histories by `same_after_any_run`. See
+`tau_ba::decide` reads each literal against the same past and candidate
+move before deciding the set or its complement. At the next step the
+update reads that move as step -1. Only a question with the values
+substituted can be reused across steps. Where the history is still
+unspecified, `run_normalizes_to` and `same_after_any_run` can establish
+an answer across histories. See
 [revision](revision.md) for the conditions and the use of the actual past.
 
 When comparing the two sides of `u[t] = i1[t]`, `same_as_written` can
 recognize the value the step committed for `u` as the one typed for `i1`.
 It compares normal forms for literals and trees and local rules for
 expressions. A mismatch leaves equality open.
+
+An update can still need a comparison that normalization erased. For
+such a literal `before_folding` holds its typed text, including inside
+a set expression. This distinguishes the stored texts without deciding
+which programs they denote. When the run has no sample for a written
+read, revision tests dependence on that read for the whole expression
+before choosing a branch or compiling a complement.
 
 **A `-` before a term is that of the term.** `-x = 0` is `(-x) = 0`, and `-(x = 0)` is
 the complement of a specification. The grammar says so (`bf_minus` and `wff_semantic_neg`
@@ -181,17 +192,16 @@ decided, `{ A } & { B }`. It is a refusal and never another answer.
 `{ always o1[t] = o1[t-1] }` as an update after `o1 = 1` asks for 1, after `o1 = 0` for 0.
 So a value is one set of programs *for each past*, a past being the values of the
 streams, inputs too, before step 0. The operations work past by past, and all the
-constants of a question share the past. A value is 0 when it has no program whatever the
-past is; `=` and `<=` compare the sets for every past.
+constants of a question share the past. Outside a run a value is 0 when it has no program
+whatever the past is, and `=` and `<=` compare the sets for every past.
 
 When the interpreter runs a set of programs, the program chooses a past once, before the
 first input. The compilation gives it as hidden uninterpreted constants
 (`past_as_constants`). A decision keeps the reads as they are, and an update finds there
 what the run has played.
 
-For a value carried to `u`, `read_with_run` distinguishes the test for
-0 or 1 after every nonempty history from revision after the steps
-actually played. A past operator, the clock `run` or a starred lookback
+For a value carried to `u`, `read_with_run` lets a comparison at the
+move use the same history as revision. A past operator, the clock `run` or a starred lookback
 can distinguish updates whose constants agree from step 0 for every
 past. See [revision.md](revision.md) and the example in
 [Pointwise revision details](../../README.md#pointwise-revision-details).

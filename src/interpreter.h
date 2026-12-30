@@ -699,6 +699,8 @@ struct run_step {
 	/// Cache carried tau values only beside the same specification.
 	assignment<node> carried_;
 	tref carried_beside_ = nullptr;
+	/// The rule asks about a carried value beyond handing it to u.
+	bool compares_updates_ = false;
 	run_history<node> history_;
 	/// Past operator, start and whether it belongs to an alternative.
 	/// Keep the operator alive alongside its value.
@@ -818,6 +820,7 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_step<node>::memory;
 	using run_step<node>::carried_;
 	using run_step<node>::carried_beside_;
+	using run_step<node>::compares_updates_;
 	using run_step<node>::history_;
 	using run_step<node>::past_carry_;
 	using run_step<node>::time_point;
@@ -1087,11 +1090,16 @@ public:
 	/// a non-tau value and report compilation errors (docs/design/revision.md).
 	result<tref> update_specification(tref value);
 
+	/// One literal of the update starting after the proposed or completed
+	/// move. A null result leaves a read for the missing-history check.
+	tref update_literal_at_step(tref fm, const std::function<tref(tref)>& current = {},
+		bool* needs_history = nullptr) const;
+
 	/// Resolve negative positions in a union or complement from history.
 	/// A literal that is empty or universal for every missing value still
 	/// gives 0 or 1. An input that its step did not read stays, and the side it stands in is
 	/// asked for each value. Warn and return null for another missing fixed step.
-	result<tref> with_steps_before(tref value);
+	result<tref> with_steps_before(tref value, bool covered = false);
 
 	/// Until an input is needed the copy can predict the same steps without
 	/// I/O. Search at most @p within steps on that detached copy.
@@ -1564,8 +1572,10 @@ private:
 	/// it open at a step, where @p missing says which steps have no value.
 	zero_value first_open_read_(tref own, const step_missing& missing) const;
 
-	/// @brief What the next update finds at the steps before it.
-	unplayed_steps<node> steps_before_() const;
+	/// @brief What the next update finds at the steps before it. While
+	/// choosing a move, @p current supplies the step still to be played.
+	unplayed_steps<node> steps_before_(
+		const std::function<tref(tref)>& current = {}) const;
 
 	/// @brief The read of a step nobody played on which the truth of the update @p text
 	/// hangs on some trace after the steps played (unplayed_steps). Why each comparison
@@ -1576,7 +1586,7 @@ private:
 	/// @brief The update @p update as it was typed (keep_update_text), with its calls
 	/// written out and its stars decided; nullptr where there is no such text. The
 	/// formula to install can have lost a comparison that was typed.
-	result<tref> as_typed_(tref update);
+	result<tref> as_typed_(tref update, htref literal = {});
 
 	/// Refuse the update @p update, which hangs on the read @p on.
 	void refuse_unplayed_(report& to, tref update,
@@ -1638,7 +1648,8 @@ private:
 	/// an input that its step did not read stays in it.
 	fold_run_history<node> history_reader(int_t anchor, int_t start,
 		int_t oldest, std::function<std::optional<bool>(tref, int_t)> guess,
-		bool open_way, bool of_update = false) const;
+		bool open_way, bool of_update = false,
+		const std::function<tref(tref)>& current = {}) const;
 
 	/// Carry S and T while all reads are available and no other temporal
 	/// operators occur inside. Only then can a later revision reuse the
@@ -1758,14 +1769,14 @@ template <NodeType node>
 tref unpack_tau_constant(tref constant);
 
 /**
- * @brief An unrealizable program set is zero. Leave carried and undecided
- * values to revision, where the steps they depend on are available.
+ * @brief An unrealizable program set is zero. For a comparison made
+ * by @p run use the completed move. Leave unread values to revision.
  * @tparam node Tree node type.
  * @param value The committed value of u, possibly wrapped.
  * @return `true` when @p value is 0.
  */
 template <NodeType node>
-bool is_update_value_zero(tref value);
+bool is_update_value_zero(tref value, const interpreter<node>* run = nullptr);
 
 /**
  * @brief Give @p work the update's share of the limits. A failure or
