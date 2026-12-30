@@ -150,6 +150,41 @@ a_complement_of_a_first_step_named_by_a_number
 	> F
 	> F
 
+# An update starts at step 1, where the clock of the run is 1 and its own is 0 (README,
+# "The time of an update"). So its first step breaks the complemented set and the later
+# ones are 0. With the clock of the run read as its own the update was refused.
+a_complement_of_a_step_named_by_the_clock_of_the_run
+	right text o2\[1\]:bv\[1\] := 1
+	right text o2\[2\]:bv\[1\] := 0
+	right no replaces the specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 3 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G ([run = 1] -> o2[t]:bv[1] = 0) }:tau' & { G ([t > 0] -> o2[t]:bv[1] = 0) }:tau
+	> F
+	> F
+
+# Every program is in the set, since the clock of the run is past 0 in an update.
+a_complement_of_what_the_clock_of_the_run_always_says_is_refused
+	right text no update was performed
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 3 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G ([run >= 1]) }:tau'
+	> F
+	> F
+
+# A set that ends far away is not written out step by step.
+a_complement_of_a_hundred_thousand_steps
+	right text Updated specification
+	right no replaces the specification
+	flags --time-limit 12 --memory-limit 512
+	> i1:tau := in console
+	> run 3 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
+	> { G ([t < 100000] -> o2[t]:bv[1] = 0) }:tau'
+	> F
+	> F
+
 # The first side breaks the running rule for o2, the second one keeps it.
 the_side_that_the_running_rule_allows_second
 	right o2 1 1 1 1
