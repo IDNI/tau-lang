@@ -12236,6 +12236,33 @@ result<tref> interpreter<node>::with_steps_before(tref value, bool covered) {
 		: rewriter::replace<node>(value, literals));
 }
 
+// What @p spec says of single steps, `o1[0] = 1` for `G ([t = 0] -> o1[t] = 1)`, nullptr
+// where it goes on for ever or reads a step before the first one.
+template <NodeType node>
+tref facts_of_single_steps(tref spec) {
+	using tau = tree<node>;
+	trefs parts, facts;
+	gather_top_conjuncts<node>(spec, parts);
+	for (tref part : parts) {
+		const bool always = tau::get(part).child_is(tau::wff_always);
+		const tref body = always ? tau::trim2(part) : part;
+		if (fold_run_history<node>::same_at_every_step(part)) {
+			facts.push_back(body);
+			continue;
+		}
+		if (!always || fold_run_history<node>::has_temporal(body)) return nullptr;
+		const int_t last = last_constraint_change<node>(body);
+		if (zero_at<node>(body, last + 1).kind != zero_value::t_v) return nullptr;
+		for (int_t k = 0; k <= last; ++k) {
+			poll_limits();
+			const auto x = zero_at<node>(body, k);
+			if (x.kind == zero_value::open_v) return nullptr;
+			facts.push_back(x.template as_formula<node>());
+		}
+	}
+	return build_wff_and<node>(facts);
+}
+
 template <NodeType node>
 result<tref> interpreter<node>::update_specification(tref value) {
 	result<tref> r;
@@ -12404,8 +12431,8 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	// Use a choice for step zero and the preceding prediction thereafter.
 	// Beside the rules of the set this is one goal: the path is left or a rule broken.
 	// Two goals, one or the other, would double the normal form with every complement.
-	// A set that speaks of fixed steps alone has a complement that is no goal: it says
-	// something of those steps, and under the goal a revision would not see that.
+	// A set that says nothing after some step has a complement that is no goal: the path
+	// counts up to that step, and a revision sees what is asked of each one.
 	if (!compiled.negatives.empty()) {
 		subtree_map<node, tref> on_update_clock;
 		const tref first = step_clock<node>(tau::ctn_eq, "t", 0);
@@ -12421,22 +12448,29 @@ result<tref> interpreter<node>::update_specification(tref value) {
 						TAU_TO_STR(neg.spec))}});
 			const size_t n = std::min(neg.predictions.size(), compiled.inputs.size());
 			if (!n) continue;
+			const tref facts = facts_of_single_steps<node>(neg.spec);
+			const int_t last = facts ? last_fixed_step<node>(facts) : 0;
 			tref body = tau::_T();
+			auto also = [&body](tref fm) { body = tau::build_wff_and(body, fm); };
 			for (size_t k = 0; k < n; ++k) {
 				const auto& [x, type] = compiled.inputs[k];
 				const auto& z = neg.predictions[k];
-				const tref now = build_in_var_at_t<node>(tau::build_var_name(x), type);
-				body = tau::build_wff_and(body, tau::build_wff_imply(first,
-					tau::build_bf_eq(now, choice(z, type))));
-				body = tau::build_wff_and(body, tau::build_wff_imply(later,
+				const tref name = tau::build_var_name(x);
+				if (facts) {
+					for (int_t j = 0; j <= last; ++j) also(tau::build_bf_eq(
+						build_in_var_at_n<node>(name, j, type), j == 0 ? choice(z, type)
+							: build_out_var_at_n<node>(z, j - 1, type)));
+					continue;
+				}
+				const tref now = build_in_var_at_t<node>(name, type);
+				also(tau::build_wff_imply(first, tau::build_bf_eq(now, choice(z, type))));
+				also(tau::build_wff_imply(later,
 					tau::build_bf_eq(now, build_out_var_at_t_minus<node>(z, 1, type))));
 			}
-			const tref path = tau::build_wff_always(body);
-			on_update_clock.emplace(neg.clause,
-				fold_run_history<node>::same_at_every_step(neg.spec)
-				? tau::build_wff_imply(path, tau::build_wff_neg(neg.spec))
-				: tau::build_wff_neg(flatten_always_conjuncts<node>(
-					tau::build_wff_and(path, neg.spec))));
+			on_update_clock.emplace(neg.clause, tau::build_wff_neg(facts
+				? tau::build_wff_and(body, facts)
+				: flatten_always_conjuncts<node>(tau::build_wff_and(
+					tau::build_wff_always(body), neg.spec))));
 		}
 		fm = rewriter::replace<node>(fm, on_update_clock);
 	}
