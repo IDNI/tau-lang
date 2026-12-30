@@ -1248,26 +1248,6 @@ result<tref> functions_linked(tref fm, bool asks, const std::vector<htref>* head
 	TAU_TRY(fm, second_order::link_functions<node>(fm, asks, heads));
 	if (!fm) return r.with_value(nullptr);
 	const auto defs = definitions_by_sig<node>(definitions_read_by_calls<node>(fm));
-	// A symbolic image can add a new element at every round. Fixed
-	// arguments add only a fixed list of constants, even in a step
-	// rule. They are the same parameters of every row of the search.
-	for (const auto& d : defs) {
-		if (!d.sig.offset_arity || !tau::get(d.body).find_top([](tref x) {
-			if (!second_order::is_constant_operator<node>(x)) return false;
-			return !second_order::detail::rigid_map<node>::fixed_argument(
-				second_order::call_arguments<node>(x).front(), std::set<std::string>{},
-				[](const std::string&) { return false; }, false);
-		})) continue;
-		auto fixed = [&](tref x) {
-			if (!is<node, tau::ref>(x)) return false;
-			const auto call = get_rr_sig<node>(x);
-			return !call.offset_arity && find_called(defs, call) == d.sig;
-		};
-		if (tau::get(fm).find_top(fixed) || std::ranges::any_of(defs, [&](const auto& rule) {
-			return tau::get(rule.body).find_top(fixed) != nullptr;
-		})) return r.with_error(code::unsupported_operation, "a recurrence with a constant "
-			"operator can produce a new image at every round. Give the call an index");
-	}
 	if (tref call = call_of_the_time<node>(fm, defs))
 		return r.with_error(code::type_error, time_as_argument,
 			{{label::value, truncate_for_message(TAU_TO_STR(call))}});

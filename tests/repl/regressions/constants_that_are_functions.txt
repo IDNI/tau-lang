@@ -216,21 +216,73 @@ constant_hemi_is_shared_between_rounds
 	> sat g[1]({p}:sbf) = {p}:sbf && g[2]({p}:sbf) != {p}:sbf
 
 # Every round contains q. A zero operator makes the sequence constant.
-# The two unindexed calls still need a convergence argument for symbolic
-# rows. The indexed version can already use the same lower bound.
 constant_hemi_union_cannot_lose_the_seed
-	open
 	right F
 	> k[0](x:sbf) := {q}:sbf
 	> k[n](x:sbf) := {q}:sbf | <:h>:hemi<sbf,sbf>(k[n-1](x))
 	> sat k({p}:sbf) = 0
 
 constant_hemi_union_can_keep_the_seed
-	open
 	right T
 	> k[0](x:sbf) := {q}:sbf
 	> k[n](x:sbf) := {q}:sbf | <:h>:hemi<sbf,sbf>(k[n-1](x))
 	> sat k({p}:sbf) = {q}:sbf
+
+# If h(q) is one, the first successor is one and so is every
+# successor of it. The call outside the recurrence sees that same h.
+constant_hemi_union_cannot_return_to_the_seed_after_growth
+	right F
+	> k[0]() := {q}:sbf
+	> k[n]() := {q}:sbf | <:h>:hemi<sbf,sbf>(k[n-1]())
+	> sat k() = {q}:sbf && <:h>:hemi<sbf,sbf>({q}:sbf) = 1
+
+# A parameter can itself be the seed. The zero map fixes the first
+# successor at that parameter and works simultaneously at all tuples.
+constant_hemi_union_can_keep_a_parameter_as_its_seed
+	right T
+	> k[0](x:sbf) := x
+	> k[n](x:sbf) := x | <:h>:hemi<sbf,sbf>(k[n-1](x))
+	> sat k({p}:sbf) = {p}:sbf
+
+# Dually, intersecting with p never gives one, even for a hom.
+constant_hom_intersection_stays_below_the_seed
+	right T
+	> g[0]() := {p}:sbf
+	> g[n]() := {p}:sbf & <:r>:hom<sbf,sbf>(g[n-1]())
+	> valid g() != 1
+
+# A substitution interchanging p and q alternates. A substitution
+# sending each generator to the next can supply new arguments forever.
+constant_hemi_with_unproved_rounds_names_the_operator
+	right refused
+	right text constant operator <:h> .*Give the call an index
+	> g[0](x:sbf) := x
+	> g[n](x:sbf) := <:h>:hemi<sbf,sbf>(g[n-1](x))
+	> sat g({p}:sbf) = {q}:sbf
+
+# Naming the step separately leaves the same unbounded orbit.
+constant_hemi_in_a_helper_cannot_hide_unproved_rounds
+	right refused
+	right text constant operator <:h> .*Give the call an index
+	> J(x:sbf) := <:h>:hemi<sbf,sbf>(x)
+	> g[0]() := {p}:sbf
+	> g[n]() := J(g[n-1]())
+	> sat g() = {q}:sbf
+
+# On one bit, complement after the zero map fixes one. Complement
+# after identity alternates, so the default term fallback is zero.
+constant_hemi_fixed_point_depends_on_the_column
+	right T
+	> g[0]() := 1:bv[1]
+	> g[n]() := <:h>:hemi<bv[1],bv[1]>(g[n-1]())'
+	> valid (g() = 1 <-> <:h>:hemi<bv[1],bv[1]>(1) = 0)
+
+# The chain 001, 011, 111 has two strict increases before it settles.
+constant_hemi_word_union_reaches_later_columns
+	right F
+	> g[0]() := {1}:bv[3]
+	> g[n]() := {1}:bv[3] | <:h>:hemi<bv[3],bv[3]>(g[n-1]())
+	> sat <:h>:hemi<bv[3],bv[3]>({1}:bv[3]) = {2}:bv[3] && <:h>({2}:bv[3]) = {4}:bv[3] && g() != 1
 
 constant_hemi_union_keeps_the_seed_in_each_round
 	right F
@@ -316,6 +368,44 @@ constant_operator_in_a_term_needs_one_algebra
 	right refused
 	right text same element algebra on both sides
 	> J(x:sbf) := <:r>:hemi<sbf,bv[2]>(x)
+
+# The guard fixes the only argument. Every member of this sends one
+# to zero, so its intersection with the opposite image is empty.
+this_shows_a_guarded_operator_between_algebras
+	needs ltlsynt
+	right o1 1
+	right text o3\[0\](:tau)? +:= [^\n]*<:r[>(]
+	> run 1 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,bv[1]>(o1[t]:sbf) = 0 && o3[t]:tau = this[t])
+	> q
+
+this_keeps_the_domain_and_range_of_a_guarded_operator
+	needs ltlsynt
+	right o1 1
+	right o5 1
+	> run 1 steps G (o1[t]:sbf = 1 && <:r>:hemi<sbf,bv[1]>(o1[t]) = 0) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { <:r>:hemi<sbf,bv[1]>(1:sbf) = 1 }:tau = 0))
+	> q
+
+# A free input has no finite cover. The player can choose zero but
+# cannot give that choice to every program quoted by this.
+this_names_an_unbounded_operator_between_algebras_before_play
+	needs ltlsynt
+	input i1 1
+	right refused
+	right text this cannot quote .*operator <:r>
+	right no o3\[0\](:tau)? +:=
+	> i1:sbf := in file("i1")
+	> run 1 steps G (<:r>:hemi<sbf,bv[1]>(i1[t]:sbf) = 0 && o3[t]:tau = this[t])
+	> q
+
+an_update_reading_this_names_an_unbounded_operator_between_algebras
+	needs ltlsynt
+	input i1 1 1 1
+	right refused
+	right text this cannot quote .*operator <:r>
+	right no Updated specification
+	> i1:sbf := in file("i1")
+	> run 3 steps G (<:r>:hemi<sbf,bv[1]>(i1[t]:sbf) = 0 && u[t] = { G (o3[t]:tau = this[t]) }:tau)
+	> q
 
 # The zero map works for every input. Identity at input 1 refutes
 # validity. Negating the predicate asks for the other extremum.

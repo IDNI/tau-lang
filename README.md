@@ -3927,10 +3927,13 @@ different element algebra. After
 gives `T`. The identity fixes every element.
 
 Calls at different indices of a recurrence use the same operator.
-The start and every step can apply it to fixed arguments. Give the
-call an index when a step applies the operator to the previous result.
-Without an index Tau cannot in general bound the number of images
-it would have to consider.
+Fixed arguments reuse their images. On a word domain the images of
+the individual bits determine the operator, so Tau can compare rounds
+for each choice of those images. On an infinite domain a step that
+applies the operator to the previous result can need new images forever.
+For a step on the same arguments Tau can sometimes prove that the
+comparisons in the question stay true or stay false from the first
+successor on. If Tau cannot establish an answer it asks for an index.
 
 An argument can change at every step while the operator stays fixed.
 For example, after `J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0`,
@@ -3943,9 +3946,9 @@ or a guard at the same step that limits the argument to fixed values,
 such as `o1[t] = {p}:sbf`. If Tau needs a single map for play and
 cannot express the choices in `this`, it refuses a rule that reads
 `this` or passes such a reader to `u`. The message names the operator.
-An update introducing such a reader later can also be refused. An
-operator between two different element algebras is not refused there
-yet, and `this[t]` then shows the rule without it.
+An update introducing such a reader later can also be refused. The
+same rule applies when the argument and result have different element
+types. A quoted image keeps both types.
 
 Two statements can share such a constant though neither says what it is, also under
 temporal operators. Each of these two is realizable, their conjunction is not:

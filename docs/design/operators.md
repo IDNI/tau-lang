@@ -126,7 +126,10 @@ Beside semantic operators it is joined by `&&&`, or its complement by `|||`. Ove
 
 A rule can apply a constant to its parameter. Keep its kind and name on
 the call, as in `@hemi<:h>(x,0:sbf)`. The zero carries the algebra through
-inference. After substitution, `name_operator_images` gives each image an
+inference. For a run or quotation with different domain and range the
+call carries both zeros, as in `@hemi<:h>(x,0:sbf,0:bv[1])`. Inference
+uses the domain for the first two arguments and the range for the last
+argument and the result. After substitution, `name_operator_images` gives each image an
 element name containing the kind and the complete escaped argument. A
 round, a quotation and a definition can all supply pairs to one graph.
 The tree cache holds the arguments while available. The name also carries
@@ -148,6 +151,13 @@ and each image carries the range type. The number of digits after
 a run. A hemi or xhemi permits arbitrary columns. A hom requires a
 partition of one, including when just a subset of its images remains
 after simplification.
+
+A word-valued term round has no formula in which to bind a step value.
+For each bit position i, shift the input right by i and mask with the
+number one. Multiplying the resulting zero or one by column i selects
+that column without overflow. Join the contributions by union for a
+hemi or hom and by exclusive or for an xhemi. The columns keep their
+names throughout the loop search and in the surrounding question.
 
 An open formula in `normalize` or `qelim` has no polarity for an extra
 premise. After expansion, `open_hom_columns` sees the columns of the
@@ -240,6 +250,13 @@ play in this case. A later request to introduce such a reader is
 declined at revision. The diagnostic names the operator that still
 needs a guard. An operator between two different element algebras is
 not refused there yet, and `this[t]` then shows the rule without it. A value kept at its own depth has its own choices.
+
+The linker defers the choice even when the element types differ.
+For an image of an infinite domain with a different range, the name
+includes the domain before the escaped argument. For example, the
+prefix `<:r(@hemi:@sbf:` records a hemi on `sbf`, and the type on the
+image gives its range. A read back can reconstruct the graph even
+after the cache of arguments has been swept.
 
 The run keeps the zero and greatest hemis as one block each, respectively
 `1 -> 0` and `1 -> 1`. A lifted update reads a new argument at that block
@@ -451,8 +468,9 @@ There is no corresponding block syntax for `xhemi`.
 - Printing solutions for operators other than element-valued constant
   hemis. A block whose argument applies an element to several values
   can still fail to print the resulting element.
-- A fixed point that keeps giving new arguments to a constant
-  operator. Fixed arguments can reuse their image names across rounds.
+- A fixed point giving a constant operator potentially unboundedly
+  many arguments, unless the [round proof](definitions.md#fixed-points-and-loops)
+  establishes the value or the comparisons asked of it.
 - Mixed directions under `fall` or `fex`. In particular `h(x) & x'` is 0 at both endpoints, and `fex x (h(x) & x')` is
   0 only when h(x) <= x for all x. It would be a condition on all x, as in a formula.
 - In the reduction to fixed images a call in an argument cannot hide
@@ -461,8 +479,8 @@ There is no corresponding block syntax for `xhemi`.
   that names the value does not say when the argument has none.
 - The converse and the adjoint of a relation.
 - A written step operator between different algebras cannot stand in
-  a term definition or in an argument passed across steps. A deferred
-  constant application also needs one element algebra. For a finite
+  a term definition or in an argument passed across steps. A constant
+  application stored in a term definition also needs one element algebra. For a finite
   word domain the linker can form columns before deferring the call.
   A predicate can then use a different element range.
 - An operator as the argument of a call that is matched by text, `J(x, x) := T` beside

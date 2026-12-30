@@ -1258,6 +1258,11 @@ inline bool is_missing_sample(const std::string& name) {
 }
 
 template <NodeType node> struct recurrence_values;
+template <NodeType node> tref build_enumerated_main_step(tref form, size_t i, size_t arity);
+template <NodeType node> result<bool> are_rounds_equal(tref v, tref w);
+template <NodeType node>
+static result<rr<node>> with_definitions_in_bodies_expanded(
+	const rr<node>& nso_rr, const expansion_rules<node>& rules);
 
 // A trace check uses the rules before folding. A call lifted out of a
 // rule can receive its reads only once its text is back in that rule.
@@ -1279,6 +1284,148 @@ struct fixed_point_transformer {
 	std::vector<term_branch>* path = nullptr;
 	missing_in_rounds missing;
 	tref only = nullptr; // the one call to value, or nullptr for each
+	tref question = nullptr; // only the outer search can use its comparisons
+
+	// A fixed list of arguments, or the columns of a word, gives
+	// parameters of the ordinary loop search. A map over an infinite
+	// algebra applied to earlier rows can supply new parameters forever.
+	// In that case prove the observed comparisons invariant by induction.
+	result<tref> operator_rounds(const rr<node>& reached, tref form,
+		const rr_sig& sig) const
+	{
+		result<tref> r;
+		auto fixed = [](tref a) {
+			return second_order::detail::rigid_map<node>::fixed_argument(
+				a, std::set<std::string>{}, [](const std::string&) { return false; }, false);
+		};
+		auto changing = [fixed](tref x) {
+			using maps = second_order::detail::constant_operator_pass<node>;
+			if (!second_order::is_constant_operator<node>(x)) return false;
+			const auto args = second_order::call_arguments<node>(x);
+			const auto& zero = tau::get(args[1]);
+			const tref domain = maps::annotation(zero.first(), zero.get_ba_type());
+			return !maps::atom_count({ .base = domain }) && !fixed(args.front());
+		};
+		auto changing_image = [&](const rewriter::rules& rs) -> tref {
+			for (const auto& rule : rs) {
+				const tref body = rule.second->get();
+				if (cached_find_top<node>(body, changing))
+					return tau::get(body).find_top(changing);
+			}
+			return nullptr;
+		};
+		tref image = changing_image(reached.rec_relations);
+		if (!image) return r.with_value(nullptr);
+		// A helper can apply its operator to the previous row, or
+		// always to the same constant. Inspect its actual use.
+		rewriter::rules steps = reached.rec_relations;
+		if (std::ranges::any_of(steps, [](const auto& rule) {
+			return !get_rr_sig<node>(rule.first->get()).offset_arity; })) {
+			TAU_TRY(auto expanded, with_definitions_in_bodies_expanded<node>(
+				rr<node>(steps, tau::geth(form)), *rules));
+			steps = rules_reached<node>({ sig }, expanded.rec_relations);
+			image = changing_image(steps);
+			if (!image) return r.with_value(nullptr);
+		}
+		auto refuse = [&] {
+			const auto& name = tau::get(image)[0].get_string();
+			return r.with_error(code::unsupported_operation, "the constant operator "
+				+ name.substr(name.find('<')) + " can have a new argument at every round. "
+				"Tau cannot prove that the rounds or their comparisons settle. "
+				"Give the call an index", {{label::value, truncate_for_message(TAU_TO_STR(form))}});
+		};
+		// One autonomous step on each tuple. Compare the heads and
+		// the recursive calls at independent parameters, even when
+		// the question supplies two equal arguments.
+		if (!tau::get(form).is(tau::bf) || sig.offset_arity != 1
+			|| steps.size() != 2) return refuse();
+		for (const auto& [head, body] : steps) {
+			const tref ref = unwrap_to_ref<node>(head->get());
+			if (!ref || get_rr_sig<node>(ref) != sig || !takes_any_arguments<node>(ref))
+				return refuse();
+			const auto at = indexes_of_ref<node>(ref).front();
+			if (at.kind == call_index::number && !at.value) continue;
+			if (at.kind != call_index::relative || at.value) return refuse();
+			// The index can select the previous row, never enter a value.
+			for (tref part : tau::get(body->get()).select_top(
+				is<node>({ tau::offsets, tau::capture })))
+				if (tau::get(part).is(tau::capture) && tau::get(part).data() == at.name)
+					return refuse();
+			for (tref c : tau::get(body->get()).select_all(is<node, tau::ref>)) {
+				if (second_order::is_constant_operator<node>(c)) continue;
+				if (get_rr_sig<node>(c) != sig || indexes_of_ref<node>(c).front()
+					!= call_index{ call_index::relative, 1, at.name }) return refuse();
+			}
+		}
+		// The grammar of signature names excludes '@'. These parameters
+		// are local to the proof and cannot alias a user's constant.
+		const size_t id = tau::get(form).get_ba_type();
+		const tref x = tau::build_bf_uconst("", "@row", id);
+		const tref y = tau::build_bf_uconst("", "@next", id);
+		tref instance = tau::_T();
+		size_t position = 0;
+		const tref open = with_arguments<node>(form, [&](tref actual, size_t arg_type) {
+			tref arg = tau::build_bf_uconst("", "@parameter" + std::to_string(++position), arg_type);
+			if (fixed(actual))
+				instance = tau::build_wff_and(instance, tau::build_bf_eq(arg, actual));
+			return arg;
+		});
+		const tref prev = build_enumerated_main_step<node>(open, 0, 1);
+		const tref next = build_enumerated_main_step<node>(open, 1, 1);
+		expansion_round round;
+		const auto table = rules_of<node>(steps);
+		expansion_pass<node> pass(*table, round);
+		const auto start = pass.rule_of(prev), step = pass.rule_of(next);
+		if (start.fit != rule_fit::takes || step.fit != rule_fit::takes
+			|| start.rule == step.rule) return refuse();
+		auto apply = [&](tref arg) { return rewriter::replace<node>(step.body, prev, arg); };
+		const tref seed = start.body, fx = apply(x), fy = apply(y);
+		auto opaque = [](tref n) {
+			return is<node, tau::ref>(n) && !second_order::is_constant_operator<node>(n);
+		};
+		for (tref value : { seed, fx }) {
+			if (tau::get(value).find_top(opaque)
+				|| second_order::detail::operator_syntax<node>::can_lack_value(value, true))
+				return refuse();
+		}
+		// y = F(x). At x = seed the pair must be ordered in one
+		// direction. Preserve that order on each step (ruling out a
+		// nonconstant cycle), and preserve each test from y to F(y).
+		auto below = [](tref a, tref b) {
+			return tau::build_bf_eq_0(tau::build_bf_and(a, tau::build_bf_neg(b))); };
+		const tref up = tau::build_wff_and(below(seed, x), below(x, y));
+		const tref down = tau::build_wff_and(below(x, seed), below(y, x));
+		const tref ordered = tau::build_wff_or(up, down);
+		tref proof = tau::build_wff_and(tau::build_wff_imply(tau::build_bf_eq(x, seed), ordered),
+			tau::build_wff_and(tau::build_wff_imply(up, below(y, fy)),
+				tau::build_wff_imply(down, below(fy, y))));
+		auto here = [&](tref n) { return tau::subtree_equals(n, form); };
+		if (!question || !tau::get(question).find_top(here)
+			|| tau::get(question).find_top_until(here, is_atomic_fm<node>)) {
+			// A bare term or a nested search needs the actual value.
+			proof = tau::build_wff_imply(tau::build_bf_eq(x, seed), tau::build_bf_eq(y, fy));
+		} else for (tref atom : tau::get(question).select_top(is_atomic_fm<node>)) {
+			if (!tau::get(atom).find_top(here)) continue;
+			const tref a = rewriter::replace<node>(atom, form, y);
+			const tref b = rewriter::replace<node>(atom, form, fy);
+			if (tau::get(a).find_top(opaque)
+				|| second_order::detail::operator_syntax<node>::can_lack_value(a, true))
+				return refuse();
+			proof = tau::build_wff_and(proof, tau::build_wff_imply(
+				tau::build_wff_and(ordered, instance), tau::build_wff_equiv(a, b)));
+		}
+		proof = tau::build_wff_imply(tau::build_bf_eq(y, fx), proof);
+		// The operator law is a premise even for sat. Only the uses
+		// in the user's question go into the requested solution.
+		const scoped_value<second_order::hemi_graphs*> quiet{ second_order::asked_hemis, nullptr };
+		TAU_TRY(proof, second_order::name_operator_images<node>(proof));
+		TAU_TRY(proof, second_order::operator_domain<node>(proof, true));
+		TAU_TRY(bool holds, are_rounds_equal<node>(tau::reget(proof), tau::_T()));
+		if (!holds) return refuse();
+		// Only the observations are interchangeable. Keep the actual
+		// indexed call so its images join the caller's graph as usual.
+		return r.with_value(build_enumerated_main_step<node>(form, 1, 1));
+	}
 
 	// @p original is the call to write out if a round is selected.
 	// @p outer: the search that one of whose calls is @p form, moved by a round of it
@@ -1498,6 +1645,7 @@ result<tref> replace_fixed_points(const rr<node>& nso_rr, round_text writing,
 		check_limits();
 		fixed_point_transformer<node> fpt(nso_rr);
 		fpt.writing = writing;
+		fpt.question = main;
 		fpt.path = &path;
 		fpt.missing = missing;
 		fpt.only = only;

@@ -5252,6 +5252,10 @@ result<tref> fixed_point_transformer<node>::calculate(tref form, type nt,
 
 	TAU_TRY_VOID(check_fixed_point_call<node>(nso_rr, form, nt, offset_arity, fallback,
 		call_sig));
+	if (call_sig) {
+		TAU_TRY(tref observed, operator_rounds(nso_rr, form, *call_sig));
+		if (observed) return r.with_value(observed);
+	}
 	const auto ft = tau::get(fallback).get_type();
 	const bool first = ft == tau::first_sym, last = ft == tau::last_sym;
 	recurrence_values<node> steps(defs, nso_rr, form, offset_arity, outer);

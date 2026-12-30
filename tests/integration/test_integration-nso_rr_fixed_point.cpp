@@ -25,6 +25,12 @@ bool fp_test_fail(const char* sample) {
 
 TEST_SUITE("rec relations fixed point") {
 
+	TEST_CASE("a union round cannot lose a nonzero seed under any constant hemi") {
+		CHECK(fp_test_F("k[0](x:sbf) := {q}:sbf."
+			"k[n](x:sbf) := {q}:sbf | <:h>:hemi<sbf,sbf>(k[n-1](x))."
+			"k({p}:sbf) = 0."));
+	}
+
 	TEST_CASE("equal arguments give one missing predicate one value in both rounds") {
 		CHECK(fp_test_T("r[0](x:sbf) := x = 0 && p(x)."
 			"r[1](x:sbf) := !p(0:sbf). r[n](x:sbf) := r[n-2](x)."

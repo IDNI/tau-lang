@@ -16,6 +16,7 @@
 #include <limits>
 
 #include "../engine_streams.h"
+#include "../heuristics/modular_word.h"
 #include "../ltl_aba_limits.h"
 #include "../parse_error_hint.h"
 #include "so_link_terms.h"
@@ -612,6 +613,8 @@ struct constant_operator_pass : operator_syntax<node> {
 	// After substitution operator_domain collects the typed images,
 	// including those supplied by earlier rounds.
 	bool defer_facts = false;
+	// A term round has no formula around it to bind a step's value.
+	bool term_round = false;
 	bool has_adjacent = false;
 	/// Of a text that is no command.
 	typename tau::facts_place place = tau::facts_place::refused;
@@ -698,25 +701,34 @@ struct constant_operator_pass : operator_syntax<node> {
 		if (colon == key.npos) return {};
 		const auto op = std::string_view(key).substr(at + 1, colon - at - 1);
 		if (!is_operator_name(op)) return {};
-		const auto text = std::string_view(key).substr(colon + 1, key.size() - colon - 2);
+		auto text = std::string_view(key).substr(colon + 1, key.size() - colon - 2);
 		tref range = annotation(v, var.get_ba_type());
 		if (!range) return image_signature{ key.substr(0, at), nullptr, text };
 		const bool column = text.starts_with("#b") && text.size() > 2
 			&& text.find_first_not_of("01", 2) == text.npos;
 		tref domain = column ? base::named_type("bv", text.size() - 2) : range;
+		// A column encodes its domain in its width. For an image
+		// between different element algebras keep the domain by name.
+		if (text.starts_with('@')) {
+			const auto end = text.find(':');
+			if (end == text.npos || end == 1) return {};
+			domain = base::named_type(std::string(text.substr(1, end - 1)));
+			text.remove_prefix(end + 1);
+		}
 		return image_signature{ key.substr(0, at), tau::get(node(tau::type,
 			dict(std::string(op.substr(1)))), domain, range), text, column };
 	}
 
-	// Recover the application as written. The second argument is a zero
-	// of the declared algebra, so inference checks even an unused rule.
+	// Recover the application as written. Typed zeros carry the domain
+	// and, when different, the range through inference and expansion.
 	static tref as_written(tref ref) {
 		const auto& sym = tau::get(ref)[0].get_string();
 		const auto at = sym.find('<');
 		const auto args = call_arguments<node>(ref);
-		tref algebra = annotation(tau::get(args[1]).first());
-		if (!algebra) algebra = tau::get(get_ba_type_tree<node>(tau::get(args[1]).get_ba_type())).first();
-		tref type = tau::get(node(tau::type, dict(sym.substr(1, at - 1))), algebra, algebra);
+		auto algebra = [](tref a) {
+			return annotation(tau::get(a).first(), tau::get(a).get_ba_type()); };
+		tref type = tau::get(node(tau::type, dict(sym.substr(1, at - 1))),
+			algebra(args[1]), algebra(args.back()));
 		return tau::get(tau::op_call, { tau::get(tau::uconst_name,
 			sym.substr(at + 1, sym.size() - at - 2)), tau::get(tau::typed, type), args.front() });
 	}
@@ -993,7 +1005,11 @@ struct constant_operator_pass : operator_syntax<node> {
 		std::string of)
 	{
 		of = image_key(of);
-		if (defer_facts || k.deferred) of = std::string(k.op) + ":" + of;
+		if (defer_facts || k.deferred) {
+			if (!k.atoms && !linker<node>::same_base(k.domain, k.range))
+				of = "@" + base::type_text(k.domain) + ":" + of;
+			of = std::string(k.op) + ":" + of;
+		}
 		auto image = [&](const std::string& key, tref type) {
 			tref id = tau::get(tau::uconst_name, name + "(" + key + ")");
 			if (defer_facts && type) {
@@ -1031,11 +1047,15 @@ struct constant_operator_pass : operator_syntax<node> {
 		return 0;
 	}
 	/// An operator held fixed, with a constant or a bound name per image.
-	static tref at_atoms(constant& k, tref arg, const auto& add) {
+	static tref at_atoms(constant& k, tref arg, const auto& add, bool as_term = false) {
 		const bool ring = k.op == apply_xhemi;
+		const size_t word = as_term ? base::type_id(k.domain) : 0;
+		tref low_bit = nullptr;
 		tref sum = nullptr;
 		auto join = [&](tref y) {
-			sum = sum ? term(ring ? tau::bf_xor : tau::bf_or, sum, y) : y;
+			if (!sum) sum = y;
+			else if (as_term) sum = ring ? tau::build_bf_xor(sum, y) : tau::build_bf_or(sum, y);
+			else sum = term(ring ? tau::bf_xor : tau::bf_or, sum, y);
 		};
 		size_t column = 0;
 		for (point a(k.input.n); a; ++a) {
@@ -1059,30 +1079,46 @@ struct constant_operator_pass : operator_syntax<node> {
 					add(block, key);
 				}
 				const auto& [x, y] = k.at[column];
+				if (as_term) {
+					// The i-th input bit, as the number 0 or 1, selects
+					// this column. The product cannot overflow.
+					use_hooks_guard<node> on(true);
+					if (k.atoms == 1) {
+						join(tau::build_bf_and(row, y));
+						continue;
+					}
+					if (!low_bit) low_bit = pack_modular_constant<node>(
+						word, modular_word(k.atoms, 1).to_bits());
+					tref shifted = i ? tau::build_bf_shr(row, pack_modular_constant<node>(
+						word, modular_word(k.atoms, i).to_bits())) : row;
+					join(tau::build_bf_mul(tau::build_bf_and(shifted, low_bit), y));
+					continue;
+				}
 				tref p = tau::get(tau::op_pair, x, y);
 				if (ring) join(applied({ p }));
 				else pairs.push_back(p);
 			}
-			if (!ring) join(applied(pairs));
+			if (!as_term && !ring) join(applied(pairs));
 		}
 		return sum;
 	}
 	/// The term @p t, the operator @p k applied to @p arg.
 	tref value(tref t, const std::string& name, constant& k, tref arg) {
 		if (k.step) return bf(tau::get(tau::op_call, k.step, arg));
-		// Different element algebras cannot share the type of a stored
-		// call. Finite columns already carry both types on their pairs.
+		// Finite columns already carry both types on their pairs.
 		if (k.deferred && !(k.atoms && !k.input.functions && k.range
 			&& !linker<node>::same_base(k.domain, k.range))) {
+			const bool mixed = !linker<node>::same_base(k.domain, k.range);
 			if (!k.domain || !k.range || k.input.functions || k.rows.functions
-				|| !linker<node>::same_base(k.domain, k.range)) {
+				|| (mixed && storing)) {
 				fail("in a definition give the constant operator " + shown(name)
 					+ " the same element algebra on both sides, as in "
 					+ shown(name) + ":hemi<sbf,sbf>(x)");
 				return t;
 			}
-			return base::call(std::string(k.op) + shown(name),
-				{ arg, base::bit_term(false, k.domain) });
+			trefs args{ arg, base::bit_term(false, k.domain) };
+			if (mixed) args.push_back(base::bit_term(false, k.range));
+			return base::call(std::string(k.op) + shown(name), args);
 		}
 		if (k.moving) return base::call("@" + name, { arg });
 		auto finite = [&] { return "unless the arguments have a finite domain "
@@ -1096,7 +1132,7 @@ struct constant_operator_pass : operator_syntax<node> {
 			return t;
 		}
 		if (k.atoms) return at_atoms(k, arg, [&](tref p, const std::string& bits) {
-			named_value(name, k, p, bits); });
+			named_value(name, k, p, bits); }, term_round);
 		if (tref v = tau::get(arg).find_top([this](tref x) {
 			const auto& y = tau::get(x);
 			const auto* f = base::local_call(x);
@@ -1292,8 +1328,7 @@ struct constant_operator_pass : operator_syntax<node> {
 		if (tau_constant_body_depth || t.is(tau::run_cmd)
 			|| (t.is(tau::spec) && place == tau::facts_place::conjunct))
 			for (auto& [_, k] : constants)
-				if (k.domain && k.range && !k.input.functions
-					&& !k.rows.functions && (k.atoms || linker<node>::same_base(k.domain, k.range))) {
+				if (k.domain && k.range && !k.input.functions && !k.rows.functions) {
 					// The choice belongs to the whole expanded question.
 					k.deferred = true;
 					k.moving = false;

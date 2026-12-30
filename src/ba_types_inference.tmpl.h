@@ -3620,8 +3620,17 @@ struct inference_walk {
 			return t.is(tau::bf_ref);
 		};
 		for (tref use : tau::get(n).select_all(term_use))
-			if (tref ref = unwrap_to_ref<node>(use))
-				functions.try_emplace(get_rr_sig<node>(ref), untyped_type_id<node>());
+			if (tref ref = unwrap_to_ref<node>(use)) {
+				const auto sig = get_rr_sig<node>(ref);
+				// A deferred map between algebras carries its own
+				// declaration in h(argument, 0:domain, 0:range).
+				if (sig.arg_arity == 3 && second_order::is_constant_operator<node>(ref)) {
+					auto types = off_head_params<node>(ref);
+					types[0] = types[1];
+					functions[sig] = types[2];
+					merge_definition_parameters(state.params, sig, std::move(types));
+				} else functions.try_emplace(sig, untyped_type_id<node>());
+			}
 
 		const auto rels = tau::get(n).select_all(is<node, tau::rec_relation>);
 		std::set<rr_sig> heads;

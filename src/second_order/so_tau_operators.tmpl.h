@@ -284,13 +284,14 @@ result<tref> name_operator_images(tref phi, typename tree<node>::facts_place pla
 		phi = post_order<node>(phi).apply_unique(restore);
 		if (!images) return r.with_value(phi);
 		p.defer_facts = true;
+		p.term_round = tau::get(phi).is(tau::bf);
 		p.read_kinds(phi, true);
 		if (p.error) return r.with_error(code::type_error, *p.error);
 		phi = p.replaced(phi);
 		if (p.error) return r.with_error(code::type_error, *p.error);
 		// In the ordinary case only typed image variables were made.
-		if (std::ranges::none_of(p.constants, [](const auto& entry) {
-			return entry.second.atoms || entry.second.moving; })
+		if (std::ranges::none_of(p.constants, [&](const auto& entry) {
+			return (!p.term_round && entry.second.atoms) || entry.second.moving; })
 			&& !tau::get(phi).find_top(is<node, tau::op_call>))
 			return r.with_value(phi);
 		if (std::ranges::any_of(p.constants, [](const auto& entry) {

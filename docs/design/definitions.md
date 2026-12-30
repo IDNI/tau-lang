@@ -499,6 +499,41 @@ branch on a formula. In that case `replace_fixed_points` evaluates the
 enclosing formula on both branches of the condition. A bare term whose
 values differ keeps its call.
 
+**Constant operators.** Fixed arguments give a fixed list of image
+names. A word domain gives a fixed list of columns even when arguments
+change. These are parameters of the same search and of the same
+agreement condition as other constants. A choice of the columns may
+give a fixed point while another choice needs the fallback.
+
+On an infinite domain, a step can introduce a fresh image at every
+round. For example, shifting each free Boolean generator to the next
+is a hom. Starting at the first generator and adjoining it to the
+image of the previous row gives a strictly increasing sequence.
+Searching for a repeated symbolic row need never end.
+
+`fixed_point_transformer::operator_rounds` expands plain helpers and
+checks for a seed s at zero and a single step F at each later index.
+The step can read the previous value at the same tuple. The proof
+uses independent parameters for the tuple, and two arbitrary elements
+x and y subject to y = F(x). Write A for s ≤ x ≤ y and B for y ≤ x ≤ s,
+in the Boolean order. The proof obligations are
+
+- At x = s, A or B holds.
+- A implies y ≤ F(y), and B implies F(y) ≤ y.
+- Under A or B, each comparison P using the call has P(y) equivalent
+  to P(F(y)). Here a fixed actual argument can specialize its parameter.
+
+The first two establish that no tuple can enter a nonconstant cycle.
+The third makes each observed truth constant from the first successor
+on, including along an infinite chain. For instance, for F(x) = s | h(x)
+with a hemi h, every row contains s. Once a row strictly contains s it
+cannot return to s. If the first successor is s then s is fixed.
+The proof uses `operator_domain` as a premise for all choices of the
+maps. The indexed successor used in the question shares its images
+with the caller. A bare term needs the stronger proof F(F(s)) = F(s)
+at every tuple. Failure to establish the required property calls for
+an explicit index. There is no cutoff on the number of rounds.
+
 **Values by need.** `recurrence_values` calculates the call of a step by its rule. A call that
 stands in the body is calculated when it is met, and remembered. So the state holds the calls
 that some step has needed, and nobody has to say beforehand which these are. A step that reads
