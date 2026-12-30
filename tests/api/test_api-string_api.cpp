@@ -1373,6 +1373,23 @@ TEST_SUITE("Tau API - string - normal form success paths") {
 		CHECK( tau_api::is_term(*t).value_or(false) );
 	}
 
+#ifdef TAU_PACK_HAS_BA_BV
+	// All three kinds can send 01 to zero (even a hom can copy the
+	// high bit to both outputs), and identity sends it to 01. Thus the
+	// set depends on this image, with no other type beside it in y = 0.
+	TEST_CASE_FIXTURE(api_fixture, "a printed tau value keeps the type of each operator image") {
+		for (const std::string kind : { "hom", "hemi", "xhemi" }) {
+			CAPTURE(kind);
+			const auto value = "{ <:c>:" + kind + "<bv[2],bv[2]>({1}:bv[2]) = 0 }:tau";
+			const auto printed = API_VALUE(tau_api::normalize_term(value));
+			CAPTURE(printed);
+			CHECK(printed.contains("<:c(@" + kind + ":#b01)>:bv[2]"));
+			const auto reread = API_VALUE(tau_api::normalize_term(printed));
+			CHECK(API_VALUE(tau_api::valid(reread + " = " + value)));
+		}
+	}
+#endif // TAU_PACK_HAS_BA_BV
+
 	TEST_CASE_FIXTURE(api_fixture, "syntactic simplification success paths") {
 		auto term = tau_api::syntactic_term_simplification("x & x");
 		REQUIRE( term.has_value() );

@@ -821,3 +821,43 @@ an_update_uses_the_hemi_named_later_in_the_run
 	right o2 x 1 1
 	> run 3 steps <:r>:hemi<sbf,sbf>({p}:sbf) = 1 && G (o1[t]:sbf = 1) && G (u[t] = { G (o2[t]:sbf = <:r>({p}:sbf)) }:tau) && { <:r>:hemi<sbf,sbf>(1) = 0 }:tau != 0
 	> q
+
+# The three depths can take identity on tau, the constant function p
+# on sbf, and the permutation exchanging the two bits, respectively.
+constant_hemi_at_depth_two_keeps_its_own_algebra
+	right T
+	> sat <:c>:hom<tau,tau>(1) = 1 && { <:c>:bf<sbf>[1->1](0) = {p}:sbf && { <:c>:hemi<bv[2],bv[2]>({1}:bv[2]) = {2}:bv[2] }:tau != 0 }:tau != 0
+
+# The images of 01 and 10 under one hom are complements. If the
+# second is all ones the first is zero, so the union covers every pair.
+constant_hom_partitions_one_across_a_union
+	right T
+	> valid ({ <:c>:hom<bv[2],bv[2]>({1}:bv[2]) = 0 }:tau | { <:c>({2}:bv[2]) != 1 }:tau) = 1
+
+# Equal images of 01 and 10 cancel under xor. No member of the
+# first set can be outside the second one.
+constant_xhemi_cancels_equal_images_under_complement
+	right F
+	> realizable ({ <:c>:xhemi<bv[2],bv[2]>({1}:bv[2]) = <:c>({2}:bv[2]) }:tau & { <:c>(1) = 0:bv[2] }:tau') != 0
+
+# A hemi sends 111 to the union of the three images. If that is
+# zero then the image of 100 is zero too.
+constant_hemi_normalizes_with_the_same_columns_in_both_sets
+	right T
+	> normalize ({ <:c>:hemi<bv[3],bv[3]>(1) = 0 }:tau & { <:c>({4}:bv[3]) = 0 }:tau') = 0
+
+# The run fixes the only column to one. The update reads that same
+# column from step one on, even though its call started inside braces.
+constant_xhemi_update_reads_the_bit_chosen_by_the_run
+	needs ltlsynt
+	right o1 1 1 1
+	right o2 x 1 1
+	> run 3 steps <:r>:xhemi<bv[1],bv[1]>(1) = 1 && G (o1[t]:bv[1] = 1) && G (u[t] = { G (o2[t]:bv[1] = <:r>:xhemi<bv[1],bv[1]>(1)) }:tau)
+	> q
+
+# The type of the argument comes from the head of the definition alone.
+# The map that sends all to 0 is a hemi, so the rule holds for each input.
+constant_hemi_below_a_definition_with_a_stream_as_argument
+	needs ltlsynt
+	right T
+	> sat J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0. G J(i1[t]:sbf)

@@ -105,6 +105,14 @@ round, a quotation and a definition can all supply pairs to one graph.
 The tree cache holds the arguments while available. The name also carries
 the text needed to recover an argument after collection or a read back.
 
+For a finite domain, each block contributes its image `y` when it meets
+the argument and zero otherwise. When the image is already typed,
+`operator_linker::chosen` gives its algebra to the variable `z` it binds
+for that contribution. Inference can then read `z = 0` before `z = y`
+without defaulting `z` to `tau`. The usual printer for constants writes
+the image with its element type, as in `<:c(@hemi:#b01)>:bv[2]`. The
+bits in the name identify the argument. The type belongs to the result.
+
 Fix a depth and an assignment to all element names at that depth. For each
 operator collect every pair of argument and image, following arguments
 that themselves use images. Write D for the conjunction of the conditions

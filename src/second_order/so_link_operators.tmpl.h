@@ -2151,6 +2151,10 @@ struct operator_linker : operator_syntax<node> {
 	}
 	/// The element that is @p y when @p test is not 0, and 0 otherwise.
 	tref chosen(tref test, tref y, bool here, tref type = nullptr) {
+		// Inference sees z = 0 before z = y. If substitution has already
+		// typed the image y, bind z in that algebra too.
+		if (const auto id = tau::get(y).get_ba_type(); !type && id)
+			type = tau::get(get_ba_type_tree<node>(id)).first();
 		return name_for([&](tref z) { return make(tau::wff_or,
 			make(tau::wff_and, make(tau::bf_eq, test, bit_term(false)),
 				make(tau::bf_eq, z, bit_term(false))),
