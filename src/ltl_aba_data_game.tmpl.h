@@ -8752,7 +8752,7 @@ static bool disjoint_update_copies(tref fm, const std::set<std::string>& carrier
 			if (is_io_initial<node>(target)) {
 				const int_t k = get_io_time_point<node>(target);
 				if (k < 0 || k == last_time_point) return false;
-				when.add(k, k);
+				when.add(static_cast<size_t>(k), static_cast<size_t>(k));
 			} else {
 				if (steps_ahead<node>(target)) return false;
 				// The copy can matter only where every other disjunct

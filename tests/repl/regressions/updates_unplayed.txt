@@ -1219,3 +1219,25 @@ unplayed_prediction_taken_02
 	> G (o1[t]:bv[1] = 1) && G ([t = 0] -> (o1[t-1]:bv[1] = 0 || o3[t]:bv[1] = i2[t+1]:bv[1])) && G (o1[t]:bv[1] = 1 || o3[t-1]:bv[1] = 1)
 	> F
 	> F
+
+# README, Steps without a value: one written comparison has one open
+# truth, also across the values of a, b and c. The run has the entry
+# (0,0,0) of o9 and no other, so the update hangs on that truth.
+an_update_that_compares_a_table_with_one_that_misses_entries
+	right o1 0 0 0 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
+	> G (o1[t]:bv[1] = 1) && O ([run = 0] && (ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) != 0))
+	> F
+	> F
+	> F
+
+an_update_that_forbids_what_a_table_with_missing_entries_shares
+	right o1 0 0 0 0
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
+	> G (o1[t]:bv[1] = 1) && H ([run > 0] || (all a:bv[1] all b:bv[1] all c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) = 0))
+	> F
+	> F
+	> F

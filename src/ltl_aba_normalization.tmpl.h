@@ -122,7 +122,10 @@ tref second_order::detail::separate_table_rows(tref n) {
 		}
 		return all ? tau::build_wff_or(out) : tau::build_wff_and(out);
 	};
-	return pre_order<node>(n).apply_unique_until_change(separate);
+	// A past operator can ask for a step that an update finds played, where
+	// a comparison that misses one entry has one truth as a whole.
+	auto outside = [](tref x) { return !is_child_past_quantifier<node>(x); };
+	return pre_order<node>(n).apply_unique_until_change(separate, outside);
 }
 
 // ── guard → ABA formula ───────────────────────────────────────────────────────

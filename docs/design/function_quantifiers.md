@@ -480,7 +480,9 @@ of a relation between tables before normalization. For example, each
 corner of `all x (a[t](x) & b[t](x)) = 0` reads a different pair of
 entries. Neither side alone selects one entry. At this point
 `independent_step_rows` requires ordinary reads of the current step,
-since a missing read can give a whole comparison a truth of its own.
+since a missing read can give a whole comparison a truth of its own. For
+the same reason nothing below a past operator is split here: in an update
+it can speak of a step already played.
 The early split of a comparison requires disjoint rows with at least
 two stream reads each. The game can also split rows with shared guards
 and delayed reads once their start is known.
