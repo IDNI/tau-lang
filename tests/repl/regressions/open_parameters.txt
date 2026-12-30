@@ -1,0 +1,88 @@
+# A rule can leave the type of a parameter out. What a command gives the definition is then
+# the type of every term over the parameter, too, whichever rule was written first.
+
+# Three steps add 3, so c[3](x) says that x + 3 is 0.
+sum_over_an_open_parameter_beside_a_typed_rule
+	right T
+	> c[0](x:bv[16]) := x = 0
+	> c[n](x) := c[n-1](x + {1})
+	> valid all x:bv[16] (c[3](x) <-> x = {65533})
+
+complement_of_an_open_parameter_beside_a_typed_rule
+	right T
+	> u[0](x:sbf) := x = 0
+	> u[n](x) := u[n-1](x')
+	> valid all a:sbf (u[3](a) <-> a = 1)
+
+complement_of_an_open_parameter_before_the_typed_rule
+	right T
+	> u[n](x) := u[n-1](x')
+	> u[0](x:sbf) := x = 0
+	> valid all a:sbf (u[3](a) <-> a = 1)
+
+# Each parameter has a type of its own.
+two_open_parameters_of_two_types
+	right T
+	> w[0](x:sbf, y:bv[4]) := x = 0 && y = 0
+	> w[n](x, y) := w[n-1](x', y + {1})
+	> valid all x:sbf all y:bv[4] (w[2](x, y) <-> x = 0 && y = {14})
+
+# y has the type of x, as they are compared.
+bound_name_compared_with_an_open_parameter
+	right T
+	> u[0](x:sbf) := x = 0
+	> u[n](x) := ex y (y = x' && u[n-1](y))
+	> valid all a:sbf (u[3](a) <-> a = 1)
+
+open_parameter_in_a_call_of_another_definition
+	right T
+	> q(x:sbf) := x = 0
+	> r(x, y) := q(x & y')
+	> valid all a, b:sbf (r(a, b) <-> a <= b)
+
+open_parameter_of_a_rule_inside_a_constant
+	right T
+	> valid { u[0](x:sbf) := x = 0. u[n](x) := u[n-1](x'). G u[1](o1[t]:sbf) }:tau = { G o1[t]:sbf = 1 }:tau
+
+# The other rule left its type out, so the first one can be written anew at another type.
+first_rule_written_anew_at_another_type
+	right T
+	> p[0](x:bv[8]) := x = 0
+	> p[n](x) := p[n-1](x + {1})
+	> p[0](x:bv[16]) := x = 0
+	> valid all x:bv[16] (p[1](x) <-> x = {65535})
+
+# A command that gives another type is refused, and the message names the call in the rule.
+open_parameter_given_another_type_by_a_command
+	right refused
+	right text calls q\(x'\) with an argument of type bv\[4\] where the definition q\(x\)
+	> q(x:sbf) := x = 0
+	> r(x) := q(x')
+	> n r(y:bv[4])
+
+# No command can give y a type, as nothing compares it with x.
+bound_name_that_meets_no_open_parameter
+	right refused
+	right text with an argument of type tau where the definition q\(x\) := x = 0 takes sbf
+	> q(x:sbf) := x = 0
+	> r(x) := x = x && (ex y q(y))
+	> n r(1:sbf)
+
+# A type that is written, and a name that no call gives a type, are refused with the definition.
+complement_of_a_parameter_of_another_type
+	right refused
+	right no \[2\]
+	> q(x:sbf) := x = 0
+	> r(x:tau) := q(x')
+
+stream_without_a_type_in_a_rule_with_an_open_parameter
+	right refused
+	right no \[2\]
+	> q(x:sbf) := x = 0
+	> r(x) := q(o1[t]')
+
+constant_without_a_type_in_a_rule_with_an_open_parameter
+	right refused
+	right no \[2\]
+	> q(x:sbf) := x = 0
+	> r(x) := q(<:a>')
