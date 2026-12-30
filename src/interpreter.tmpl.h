@@ -5861,8 +5861,9 @@ tref interpreter<node>::update_literal_at_step(tref fm,
 	// With no relevant stream there is no substitution to make.
 	// In particular, do not unfold a quantifier over future witnesses
 	// in order to discover that the run never had its outputs.
+	bool supplied = clock;
 	if (!clock) {
-		bool before = false, supplied = false;
+		bool before = false;
 		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 			if (is_io_initial<node>(v) ? !fixed_before_start<node>(v)
 				: !past && !get_io_var_shift<node>(v)) continue;
@@ -5875,12 +5876,17 @@ tref interpreter<node>::update_literal_at_step(tref fm,
 		if (!past && !before) return fm;
 		// Such a set is compared after every past, unless another one
 		// beside it has truths for what nobody played (tau_ba::decide).
+		// In a comparison only the run clock can supply a date here.
 		if (before && !supplied && reading_unplayed != unplayed_past::named
-			&& !tau::get(fm).find_top(is<node, tau::constraint>)) {
+			&& (current || !tau::get(fm).find_top(is<node, tau::constraint>))) {
 			if (needs_history) *needs_history = true;
 			return nullptr;
 		}
 	}
+	// The other literals need the same past even when this one
+	// supplies only the run clock or a known sample.
+	if (current && supplied && reading_unplayed == unplayed_past::written)
+		reading_unplayed = unplayed_past::given;
 	auto ask = steps_before_(current);
 	if (past)
 		fm = unplayed_steps<node>::at_first_step(fm, ask.start);
@@ -5901,7 +5907,6 @@ tref interpreter<node>::update_literal_at_step(tref fm,
 	if (open.empty()) return here;
 	here = ask.with_some_values(fm, true, true);
 	if (ask.unresolved) return nullptr;
-	if (reading_unplayed == unplayed_past::written) reading_unplayed = unplayed_past::given;
 	return run_clock_as_own<node>(here, ask.start, true);
 }
 
