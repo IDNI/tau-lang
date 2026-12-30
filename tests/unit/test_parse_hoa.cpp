@@ -1336,6 +1336,40 @@ TEST_SUITE("spawn_capture") {
 		CHECK(!r.has_value());
 	}
 
+#ifndef _WIN32
+	// Memory that runs out can end ltlsynt at one call and not at the next, which then
+	// gives the answer. The first is named, since another run may go the other way.
+	TEST_CASE("[SPAWN-10] a call of ltlsynt that a signal ended is named beside the answer"
+		* doctest::skip(!ltlsynt_available()))
+	{
+		namespace fs = std::filesystem;
+		const std::string found = spot_tool_path("ltlsynt");
+		const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+		const fs::path dir = fs::temp_directory_path()
+			/ ("tau_spawn10_" + std::to_string(now));
+		const std::string asked = "'" + (dir / "asked").string() + "'";
+		fs::create_directories(dir);
+		{
+			// what checks the tool has other outputs and goes through
+			std::ofstream f(dir / "ltlsynt");
+			f << "#!/bin/sh\ncase \"$*\" in *--outs=o7*) [ -e " << asked
+				<< " ] || { : > " << asked << "; kill -KILL $$; };; esac\nexec '"
+				<< (found.empty() ? "ltlsynt" : found) << "' \"$@\"\n";
+		}
+		fs::permissions(dir / "ltlsynt", fs::perms::owner_all);
+		option_text_guard bin("spot-bin", dir.string());
+		auto r = call_ltlsynt("G F o7 & G F !o7", {}, {"o7"});
+		const bool killed = fs::exists(dir / "asked");
+		fs::remove_all(dir);
+		CHECK(killed);
+		REQUIRE(r.has_value());
+		CHECK(r.value().first);
+		std::ostringstream os;
+		os << r.report();
+		CHECK(os.str().find("killed by a signal") != std::string::npos);
+	}
+#endif
+
 	TEST_CASE("[SPAWN-04] 70KB of child output round-trips through the pipe" * doctest::skip(!can_spawn_subprocess())) {
 #ifdef _WIN32
 		auto path = std::filesystem::temp_directory_path()

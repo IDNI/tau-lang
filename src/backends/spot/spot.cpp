@@ -1095,6 +1095,11 @@ result<synthesis_verdict> synthesize(const std::string& formula,
 			auto got = ltlsynt_once(result<synthesis_verdict>{}, names,
 				o, tmp.path(), budget, *watchdog, &retry);
 			if (!retry) return got;
+			// A signal (128 and more, spawn_capture) can come from outside,
+			// for memory for example, so another run may keep the first
+			// answer and find another strategy: say that this one did not.
+			if (report_attr_value(got.report(), label::exit_code).value_or(0)
+				>= 128) append_as_warnings(r, std::move(got).report());
 			o.decompose = "no";
 			watchdog = budget.left();
 		}
