@@ -334,37 +334,6 @@ a_nullary_definition_leaves_the_parameters_letter_in_place
 	> p(c:sbf) := c() = c(0) && c(1) = 1
 	> sat p({x1}:sbf)
 
-# -----------------------------------------------------------------------
-# For the version notes only. None of the following is a repair request.
-#
-# CTL* (df2bd0ac0). GH README 2382-89 gives "fragment ctl_star" then
-# "realizable A F(o1[t] = 1)" as realizable. Our README 857-94 defines
-# local_spec by an exhaustive list. It keeps F, G, O and H and has no
-# path quantifiers A or E. There is no longer a fragment to select.
-#
-# Missing reads (3680aae5e). GH README 1241-43 starts a clause at
-# its lookback, so "sat always o1[t-1] = 1" could give T. Our README
-# 1327-42 says "Every statement is asked from step 0 on". At step 0
-# the equation is false, so the answer is F. Its negation is true there.
-#
-# Division by zero (189457bca). After "overflow off", GH README 3315-21
-# makes the atom in "sat {5}:bv[8] / {0}:bv[8] = {1}:bv[8]" false.
-# Our README 4788-92,4812-16 says "Tau answers only where the answer
-# is the same for every choice". Refuse this one. Comparing the same
-# quotient with itself for equality now gives T.
-#
-# Reserved type names (7530d725b). "type int = bv[8]" could declare
-# an alias on GH (adt/adt_types.tmpl.h:75-85, ba_types.tmpl.h:506-22).
-# Here int is a base type. README 7022-25 explicitly refuses this
-# declaration. See adt/adt_types.tmpl.h:88.
-#
-# Free t (fa815807f). After "p(x:sbf) := T", refuse "sat p(t:sbf)".
-# README 5315-18 says that a decision "refuses such a free t, also
-# where the definition does not read what the call gives it". An
-# intervening reading could give T by expanding p first. GH already
-# looks for free names in the written argument (repl_evaluator.tmpl.h:
-# 2380-92). This is a distinction to preserve, irrespective of GH.
-# See tau_tree_from_parser.tmpl.h:1168-91.
 # A bare 0 or 1 beside an argument whose type comes from elsewhere. README: "If the
 # literal fits both a scalar and a tuple parameter, the head declared later decides
 # its shape" and "The other arguments must still fit their parameters".
