@@ -375,6 +375,13 @@ join_over_functions_of_a_definition_as_a_normal_form
 	> j(x:sbf) := fex f:bf<sbf>[1->1] (f(x) & f(0)')
 	> n j(a:sbf)
 
+# With h(y) = y the value is z(0), and z & h(1)(0) | z' & h(0)(0) is z.
+applied_element_below_a_function_is_no_boolean_variable
+	right ends
+	right no %[0-9]+: [^\n]*z(:sbf)? ?&
+	> g(a:sbf) := a(0)
+	> n g(h:bf<sbf>[1->1](z:sbf))
+
 # Where x1 is 0 the bare x is x(0), elsewhere it is another value of the same x.
 join_over_an_element_applied_and_bare_as_a_normal_form
 	right text %1: \{ ?x1 ?\}.*%1: \{ ?x1 ?\}

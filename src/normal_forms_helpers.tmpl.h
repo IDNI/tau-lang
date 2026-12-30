@@ -12,8 +12,8 @@ namespace idni::tau_lang {
 #define LOG_CHANNEL_NAME "normal_forms"
 
 // Whether @p n is a Boolean function of the variable @p v, given by its values
-// at 0 and at 1. It is not one where it applies v as a function, nor where v
-// stands in an argument of a call that awaits its definition.
+// at 0 and at 1. It is not one where it applies v as a function or a term with v,
+// nor where v stands in an argument of a call that awaits its definition.
 template <NodeType node>
 bool is_boolean_in(tref n, tref v) {
 	using tau = tree<node>;
@@ -22,9 +22,11 @@ bool is_boolean_in(tref n, tref v) {
 		return tau::get(c).is(tau::bf) && tau::get(c).child_is(tau::bf_ref);
 	}), [v](tref c) {
 		const tref call = tau::get(c)[0].first();
-		// an application is a Boolean function of its arguments
-		return !second_order::is_application<node>(call)
-			&& subtree_vec_contains<node>(get_free_vars<node>(c), v);
+		// an application is a Boolean function of its arguments, but not of
+		// the term that it applies
+		return subtree_vec_contains<node>(get_free_vars<node>(
+			second_order::is_application<node>(call)
+				? second_order::call_arguments<node>(call).front() : c), v);
 	});
 }
 
