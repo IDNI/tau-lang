@@ -704,8 +704,29 @@ TEST_SUITE("a member before a parenthesis") {
 		same("x.a b(y)", "x.a & b(y)");
 		same("x.a & b(y)", "(x.a) & b(y)");
 		CHECK_FALSE(tau::subtree_equals(term("x.ab(y)"), term("x.a & b(y)")));
-		CHECK(tau::get(term("x.ab:bf<sbf>[1->1](y)"))[0].is(tau::bf_ref));
 		CHECK(tau::get(term("b(y)"))[0].is(tau::bf_ref));
+	}
+
+	// With its type the member is a call at once, and nothing is left for the linker.
+	TEST_CASE("with its type it is a call") {
+		tau_guards::use_configured();
+		const std::string text = "x.ab:bf<sbf>[1->1](y)";
+		tau_dynamic_context names;
+		tau_parser::parse_options opts{ .start = tau::bf };
+		opts.dynamic_ctx = &names;
+		auto parsed = tau_parser::instance().parse(text.c_str(), text.size(), opts);
+		REQUIRE(parsed.found);
+		size_t calls = 0, products = 0;
+		auto visit = [&](tref n) {
+			const auto& p = tau_parser::tree::get(n);
+			if (!p.is_nt()) return true;
+			calls += p.is(tau_parser::bf_ref);
+			products += p.is(tau_parser::bf_and_nosep) || p.is(tau_parser::member_applied);
+			return true;
+		};
+		post_order<tau_parser::pnode>(parsed.get_shaped_tree2()).search(visit);
+		CHECK(calls == 1);
+		CHECK(products == 0);
 	}
 }
 
