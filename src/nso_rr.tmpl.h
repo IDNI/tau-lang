@@ -3995,9 +3995,13 @@ private:
 			for (size_t j = 0; j != args.size(); ++j) if (used.contains({ *sig, j })) {
 				const samples_read of = reads_in(args[j]);
 				if (of.none()) continue;
-				if (tested.contains({ *sig, j })) chosen_by = x;
 				const tref read = argument_read(x, *sig, j);
-				out.also(tau::get(read).equals_T() ? of : only_where(read, of));
+				const bool each_rule = tau::get(read).equals_T();
+				// Without a plain read that every rule needs the comparison is false,
+				// whichever of them it would choose.
+				if (tested.contains({ *sig, j }) && !(each_rule && !samples_there(of, true)))
+					chosen_by = x;
+				out.also(each_rule ? of : only_where(read, of));
 			}
 			return false;
 		};

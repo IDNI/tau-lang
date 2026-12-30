@@ -2442,3 +2442,33 @@ finite_function_head_test_behind_a_fixed_point
 	> g[n](w:sbf, u:sbf, v:sbf):sbf := h(u, v, w)
 	> r[n]() := g[n](o1[t+1]:sbf, 0:sbf, 1:sbf) = 0
 	> sat always r()
+
+# Both rules of join read u, so without a next step the comparison is false whichever is
+# taken. Two steps with o1[1] = 0 meet it once.
+finite_function_head_test_on_an_argument_that_each_rule_reads
+	right T
+	> set ltl-semantics finite
+	> join(u:sbf, u:sbf):sbf := u. join(u:sbf, v:sbf):sbf := u | v
+	> g[n](x:sbf):sbf := join(x, 0:sbf)
+	> r[n]() := g[n](o1[t+1]:sbf) = 0
+	> sat sometimes r()
+
+# The last step has none.
+finite_function_head_test_on_an_argument_that_each_rule_reads_at_the_last_step
+	right F
+	> set ltl-semantics finite
+	> join(u:sbf, u:sbf):sbf := u. join(u:sbf, v:sbf):sbf := u | v
+	> g[n](x:sbf):sbf := join(x, 0:sbf)
+	> r[n]() := g[n](o1[t+1]:sbf) = 0
+	> sat always r()
+
+# With a star the comparison holds without the step, but only where the rule taken reads
+# nothing else that is missing.
+finite_function_head_test_on_a_starred_argument_is_refused
+	right refused
+	right text a head of its definition repeats a parameter
+	> set ltl-semantics finite
+	> join(u:sbf, u:sbf, w:sbf):sbf := u. join(u:sbf, v:sbf, w:sbf):sbf := u | w
+	> g[n](x:sbf, w:sbf):sbf := join(x, 0:sbf, w)
+	> r[n]() := g[n](o1[t+1*]:sbf, o2[t+1]:sbf) = 0
+	> sat always r()

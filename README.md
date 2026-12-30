@@ -1407,8 +1407,9 @@ alone can keep two rounds apart. Tau then puts the caller's arguments
 into the selected text. A comparison that uses the argument reads
 `o1[t-1]` even through a function or an operator. An unused argument
 contributes no read. A head such as `h[0](u, u, w)` needs the first two
-arguments to choose a rule. If either can be missing, put the equality
-test in the body instead. The third argument can read another step.
+arguments to choose a rule. If either can be missing, and a rule does not
+read it or the read has a star, put the equality test in the body instead.
+The third argument can read another step.
 
 #### Strategy verification
 
