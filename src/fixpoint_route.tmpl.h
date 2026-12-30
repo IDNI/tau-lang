@@ -2543,12 +2543,39 @@ result<std::optional<tref>> condition_of(const game<node>& g) {
 	return r.with_value(values ? std::optional(values) : std::nullopt);
 }
 
+// Who wins @p g for every value of the constants; nullopt when that hangs on them,
+// or when the codes do not tell with the work of a trial.
+template <NodeType node>
+std::optional<bool> winner_for_every_value(const game<node>& g) {
+	const data_game_work_scope trial(
+		8 * fixpoint_reduction<letters<node>>::verdict_work);
+	// what this trial leaves open says nothing of the question
+	time_budget_handled budget;
+	// as in winner_of
+	[[maybe_unused]] pack_own_width_scopes<node> widths;
+	htref condition;
+	const auto v = solve_data_game<node>(std::string{}, g.atoms, {}, {},
+		false, nullptr, nullptr, false, false, &g.arena, &condition);
+	if (!v.has_value() || v.value() == data_game_verdict::undecided)
+		return std::nullopt;
+	if (v.value() == data_game_verdict::unrealizable) return false;
+	const bool every = condition ? tree<node>::get(condition).equals_T()
+		: std::ranges::none_of(g.atoms, [](const auto& a) {
+			return reads_constant<node>(a.first); });
+	return every ? std::optional(true) : std::nullopt;
+}
+
 // The values of the constants the game of @p fm is won for, and nullopt when
 // it does not give them.
 template <NodeType node>
 result<std::optional<tref>> won_for(tref fm) {
 	result<std::optional<tref>> r;
-	const auto g = take_game<node>(r, fm, game_of<node>(fm, 0));
+	// The game of @p fm itself can have a vertex for each set of goals met. It is
+	// needed only where the winner hangs on the constants: a stronger formula won
+	// for every value, or a weaker one won for none, is won for the same values.
+	const auto g = take_game<node>(r, fm, game_of<node>(fm, 0, false,
+		[](const game<node>& x, size_t) {
+			return winner_for_every_value<node>(x); }));
 	if (!g) return r.with_value(std::nullopt);
 	// the game of a formula over finite traces is one over infinite traces
 	// that hold their end (game_of), as in play
