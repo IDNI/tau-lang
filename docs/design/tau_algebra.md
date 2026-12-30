@@ -199,20 +199,21 @@ distinguishes it. An undecided trial cannot certify a move.
 
 For an assignment `v` of values to skipped inputs, let `S(v)` be the
 set obtained after reading the entire expression with those values.
-The offered set is the intersection of all `S(v)`. For equality to one,
-a counterexample consists of a single assignment and a program outside
-its set. For nonemptiness, one program must belong to every set.
-
-For comparison, `A <= B` means that for every `v`, the difference
-`A(v) & B(v)'` is empty. The intersection of these differences can
-be empty even if one of them contains a program. Equality uses the
-symmetric difference in the same way. The algebra keeps the reading
-of a difference formed during a move (`compared`) through normalization.
-Binding a value to a stream ends that calculation (`as_step_binding`).
-Thus a union received as one offer still asks for one common program.
-In a counterexample the reader gives each unknown sample a constant
-named by stream and date, shared between both sides and every path.
+The value is the family of all `S(v)`, and its operations and comparisons
+go assignment by assignment, as in a product of Boolean algebras.
+So `A <= B` means that for every `v` the difference `A(v) & B(v)'` is
+empty, equality uses the symmetric difference, and `A = 0` means that
+every `S(v)` is empty. One program and one assignment disprove each of
+these. The reader gives an unknown sample a constant named by stream and
+date (`comparison_reading`), shared between both sides and every path.
 This works for discarded outputs and for words of any width.
+
+An update is taken with one program for all assignments, so with a
+program in the intersection of all `S(v)` (`for_every_unread_set`).
+That is no comparison. Where each `S(v)` has a program and no program
+is in all of them, `u = 0` is false and the update is refused. Were
+`A = 0` to ask for the intersection, a set that tests an unread bit and
+its complement would both be 0.
 
 Universal closure distributes over intersection. It also passes through
 a union when the other side is independent of the assignment. In the
@@ -247,10 +248,9 @@ at one `v`, each way to meet `S(v)` takes from the running rules all that
 a way to meet the subset takes (`takes_no_more_`, asked at the least and
 at the greatest value). Otherwise the update is undecided, and the report
 names the input.
-Its losing region cannot justify a move that requires emptiness.
-Emptiness is still known where a set that the union is met with, or
-one answer to a test, leaves no program by itself.
-Projection can still be undecided.
+Where the subset has no program the update is undecided too, unless a set
+that the union is met with, or one answer to a test, leaves no program by
+itself. The projection can be undecided as well.
 A separate program for each assignment would change the answer.
 
 Only a question with the values

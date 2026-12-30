@@ -630,17 +630,18 @@ An update written at step s holds from step s+1, which is its own step 0.
   read it, including an input the update brings. The update is asked
   for every such value, with one program for all of them
   (`for_every_unread_set`), and refused where no program fits. A statement over one step
-  gets a quantifier over the value. The offer is empty (`u = 0`)
-  exactly when no such common program exists. Comparing
+  gets a quantifier over the value. Comparing
   two values asks whether the comparison holds at **every** reading.
   One reading and a program in `A & B'` disprove `A <= B`. For equality
-  the program can be in either difference. Both operands use the same
+  the program can be in either difference, and for `u = 0` it is one
+  in `u`. So an update can be refused where `u = 0` is false: each
+  reading has a program, and none fits all. Both operands use the same
   assignment to unread inputs and discarded samples. These are choices
   of this implementation. Fixed and moving reads are
   put on the update's clock before gathering the skipped inputs.
   For example, at the first step `i2[-1]` and `i2[t-1]` name the same
-  value. Copying that unknown bit asks for two different first outputs
-  and so the proposed set is empty. A comparison that stands with one sign, and whose inputs
+  value. Copying that unknown bit asks for two different first outputs,
+  so the update is refused. A comparison that stands with one sign, and whose inputs
   nothing else speaks of, has its worse truth for some value, and only that one is asked: what
   holds then holds with the other truth too. A past operator keeps the comparison: after a step
   that did

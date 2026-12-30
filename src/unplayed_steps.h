@@ -79,37 +79,6 @@ struct move_tests {
 	// relation, keyed by asked_output, at step zero of its query.
 	const subtree_map<node, tref>* required = nullptr;
 	static inline thread_local const move_tests* active = nullptr;
-
-	// A subset can supply a program. Only the exact set can prove
-	// that there are none. The mark belongs to one part of an
-	// expression, so an exact part can still prove it for a meet.
-	struct coverage {
-		bool sufficient_only = false;
-		// The zero test returns false on a witness. The revision
-		// asks for realizability and returns true on that same win.
-		result<bool> check(result<bool> verdict, bool win) const {
-			if (sufficient_only && verdict.has_value() && verdict.value() != win)
-				return result<bool>{}.with_error(code::solver_error,
-					"no uniform side decided the union over unread inputs");
-			return verdict;
-		}
-	};
-	struct projection {
-		program_set_expr<node> programs;
-		coverage proof;
-	};
-	// For an offer, ask for a single program over all assignments.
-	// For a comparison, seek one counterexample at one assignment.
-	// The same distinction governs skipped and discarded samples.
-	struct set_test {
-		tref term;
-		bool comparison;
-		std::optional<bool> changes = {};
-		using set = program_set_expr<node>;
-		result<projection> (*for_all)(const set&, const std::function<bool(tref)>&) = nullptr;
-		std::function<bool(tref)> unread; // the reads it is for
-	};
-	static inline thread_local set_test* expression = nullptr;
 };
 
 // The clock of the run is ahead of the update's own t by the
@@ -175,6 +144,9 @@ struct unplayed_steps {
 
 	// How many steps the run played before the update.
 	int_t start = 0;
+	// Whether a value is compared, not installed. It is 0 where it has no program for any
+	// value of what nobody knows, 1 where it has every program for each of them. So one
+	// program with one such value settles either question.
 	bool comparison_reading = false;
 	// What the read finds at a step of the update.
 	std::function<sample(tref, int_t)> read;
