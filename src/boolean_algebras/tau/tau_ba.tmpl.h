@@ -142,6 +142,9 @@ static result<tref> normalized_tau_ba_main(const tau_ba<BAs...>& fm) {
 // same way.
 template <NodeType node> struct api;
 
+// `f` with its constants bound (ltl_aba_data_game.tmpl.h).
+template <NodeType node> tref close_over_constants(tref f, bool exists);
+
 // The refusal of a time t outside every temporal operator (api.tmpl.h).
 template <NodeType node> result<bool> check_spec_time(tref input);
 
@@ -2088,6 +2091,49 @@ static result<bool> decide_all(result<bool> r, const auto& all, auto test) {
 	return r;
 }
 
+// How the comparisons of @p x with values that nobody knows can turn out together: the
+// truths of them all, for each way that some values have. Empty where such a value stands
+// beside a stream, and where there are more ways than a value has that each comparison takes
+// apart from the rest, as `c = 1`, `c = 2`, ... do: one game chooses among them there.
+template <typename... BAs>
+static auto cases_of_unknown_values(const tau_ba<BAs...>& x) {
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
+	using truths = subtree_map<node, tref>;
+	std::vector<std::pair<tref, truths>> ways{ { tau::_T(), {} } };
+	trefs tests;
+	auto beside_a_stream = [&tests](const tau_ba<BAs...>& e) {
+		subtree_set<node> met(tests.begin(), tests.end());
+		for (tref a : tau::get(expanded_main(e)).select_top(is_read_comparison<node>)) {
+			const trefs vs = tau::get(a).select_top(is<node, tau::variable>);
+			const auto unknown = std::ranges::count_if(vs, is_child<node, tau::uconst_name>);
+			if (!unknown) continue;
+			if (std::cmp_not_equal(unknown, vs.size()) || holds_tau_value<node>(a))
+				return true;
+			if (met.insert(a).second) tests.push_back(a);
+		}
+		return false;
+	};
+	std::vector<truths> cases;
+	if (is_expression(x) ? any_literal<BAs...>(element_term_tree(x), beside_a_stream)
+		: beside_a_stream(x)) return cases;
+	for (tref a : tests) {
+		std::vector<std::pair<tref, truths>> next;
+		for (const auto& [told, known] : ways) for (const bool truth : { true, false }) {
+			const tref here = tau::build_wff_and(told, truth ? a : tau::build_wff_neg(a));
+			const auto can = is_non_temp_nso_satisfiable<node>(
+				close_over_constants<node>(here, true));
+			if (!can.has_value()) return cases;
+			if (!can.value()) continue;
+			next.emplace_back(here, known).second.emplace(a, truth ? tau::_T() : tau::_F());
+		}
+		if (next.size() > tests.size() + 1) return cases;
+		ways = std::move(next);
+	}
+	if (!tests.empty()) for (auto& [told, known] : ways) cases.push_back(std::move(known));
+	return cases;
+}
+
 } // namespace tau_ba_detail
 
 template <typename... BAs>
@@ -2206,7 +2252,16 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 			// With the step reader but no trial, an output parameter
 			// stays a constant of the whole set. A program chooses it
 			// once, also in a union or a complement.
-			if (complete) return after.decide(one);
+			if (complete) {
+				const auto cases = tau_ba_detail::cases_of_unknown_values(after);
+				for (const auto& truths : cases) {
+					TAU_TRY(const auto known, tau_ba_detail::with_formulas(after,
+						[&truths](tref f) { return rewriter::replace<node>(f, truths); }));
+					TAU_TRY(const bool same, known.decide(one));
+					if (!same) return r.with_value(false);
+				}
+				return cases.empty() ? after.decide(one) : r.with_value(true);
+			}
 			// A missing stream in one operand cannot undo the samples
 			// already supplied to the others. The reader is off here.
 			if (changed) return tau_ba(after, true).decide(one);

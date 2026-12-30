@@ -190,6 +190,12 @@ expression at v.
 - `A != B` negates that entire equality. One assignment and one
   program in the difference suffice.
 
+Many sets often test one such value, as `i2 = 1`, `i2 = 2`, ... Of these
+one is true at most. So `cases_of_unknown_values` lists how the tests can
+turn out together, and where that is no more than one way for each of them
+and one more, `decide` asks every way with its truths put in. Elsewhere one
+game has the value as a constant.
+
 A step before an output existed has no such sample. In a comparison
 a read of that output stays a read of its own past. Values of which the
 run played nothing are compared as they are written, after every past,

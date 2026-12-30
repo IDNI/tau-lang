@@ -447,6 +447,15 @@ an_empty_side_that_looks_back_beside_a_complement_is_no_side
 	> F
 	> F
 
+# Nobody read i2 at step 0. The first set holds a program only if i2 was 1 there, and then
+# the second one holds them all, so its complement none. The nine others change nothing.
+one_unread_word_in_eleven_tests_leaves_no_program
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G (O (i2[t]:bv[4] = {1})) }:tau & { G (O (i2[t]:bv[4] <= {3})) }:tau' & { G (O (i2[t]:bv[4] = {4})) }:tau' & { G (O (i2[t]:bv[4] = {5})) }:tau' & { G (O (i2[t]:bv[4] = {6})) }:tau' & { G (O (i2[t]:bv[4] = {7})) }:tau' & { G (O (i2[t]:bv[4] = {8})) }:tau' & { G (O (i2[t]:bv[4] = {9})) }:tau' & { G (O (i2[t]:bv[4] = {10})) }:tau' & { G (O (i2[t]:bv[4] = {11})) }:tau' & { G (O (i2[t]:bv[4] = {12})) }:tau'
+	> F
+
 # The first set still ends at local step 64. The second runs forever.
 # Write 0 on o2 at 64 for a nonzero i1, and 1 otherwise. A zero input
 # on the first step already breaks the second rule. o1 can stay 1.
