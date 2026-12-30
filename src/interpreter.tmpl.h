@@ -12351,10 +12351,12 @@ result<tref> interpreter<node>::with_steps_before(tref value, bool covered) {
 }
 
 // What @p spec says of single steps, `o1[0] = 1` for `G ([t = 0] -> o1[t] = 1)`, nullptr
-// where it goes on for ever or reads a step before the first one.
+// where it goes on for ever, reads a step before the first one or speaks of a distant step:
+// a game over the clock takes that one without writing out the steps before it.
 template <NodeType node>
 tref facts_of_single_steps(tref spec) {
 	using tau = tree<node>;
+	constexpr int_t distant = 64;
 	trefs parts, facts;
 	gather_top_conjuncts<node>(spec, parts);
 	for (tref part : parts) {
@@ -12366,7 +12368,8 @@ tref facts_of_single_steps(tref spec) {
 		}
 		if (!always || fold_run_history<node>::has_temporal(body)) return nullptr;
 		const int_t last = last_constraint_change<node>(body);
-		if (zero_at<node>(body, last + 1).kind != zero_value::t_v) return nullptr;
+		if (last >= distant
+			|| zero_at<node>(body, last + 1).kind != zero_value::t_v) return nullptr;
 		for (int_t k = 0; k <= last; ++k) {
 			poll_limits();
 			const auto x = zero_at<node>(body, k);
@@ -12374,7 +12377,8 @@ tref facts_of_single_steps(tref spec) {
 			facts.push_back(x.template as_formula<node>());
 		}
 	}
-	return build_wff_and<node>(facts);
+	const tref all = build_wff_and<node>(facts);
+	return last_fixed_step<node>(all) < distant ? all : nullptr;
 }
 
 template <NodeType node>
@@ -12575,7 +12579,8 @@ result<tref> interpreter<node>::update_specification(tref value) {
 						TAU_TO_STR(neg.spec))}});
 			const size_t n = std::min(neg.predictions.size(), compiled.inputs.size());
 			if (!n) continue;
-			const tref facts = facts_of_single_steps<node>(neg.spec);
+			const tref facts = facts_of_single_steps<node>(
+				run_clock_as_own<node>(neg.spec, time_point, true));
 			const int_t last = facts ? last_fixed_step<node>(facts) : 0;
 			tref body = tau::_T();
 			auto also = [&body](tref fm) { body = tau::build_wff_and(body, fm); };
