@@ -29,6 +29,7 @@
 #include "revision_rule_text.h"
 #include "revision_union.h"
 #include "scoped_value.h"
+#include "second_order/so_tau.h"
 #include "tau_bdd.h"
 #include "union_find.h"
 #include "union_find_with_sets.h"
@@ -1205,7 +1206,11 @@ tref read_chosen_constants(tref fm, const assignment<node>& chosen,
 		held.emplace(c, v);
 		if (read) read->emplace_back(c, v);
 	}
-	return held.empty() ? fm : rewriter::replace<node>(fm, held);
+	if (held.empty()) return fm;
+	tref fixed = rewriter::replace<node>(fm, held);
+	// A chosen sbf now stands in the function position of its calls.
+	// Substitute its letters just as after expanding a definition.
+	return second_order::resolve_values<node>(fixed).value_or(fixed);
 }
 
 // Gives each stream the formulas @p fms name and @p ctx knows no type of the
@@ -1393,7 +1398,11 @@ struct value_choice {
 	tref solved(const solver_options& options, const std::string& what,
 		report& failure) const
 	{
-		auto model = solve<node>(fm, options);
+		// The scalar solver alone cannot reconstruct an applied element
+		// from its projections. Use the same reconstruction as solve.
+		auto model = second_order::has_application<node>(fm)
+			? api<node>::solve(fm, options.mode, options.asked_points)
+			: solve<node>(fm, options);
 		if (!model.has_value()) {
 			failure = std::move(model).report();
 			return nullptr;

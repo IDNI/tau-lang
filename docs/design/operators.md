@@ -98,7 +98,17 @@ In the definition of a term a written operator is the call `@step(p, a, .., t)`.
 name share nothing, so no type is recorded for the name: with `ff(x:bv[1]) := hemi(..)(x)` it
 would give its type to the operator in every other definition of the command.
 
-**A constant is removed from the text.** Each `<:r>(t)` becomes a constant `<:r(t)>`,
+**Applying an element constant.** A constant of type `sbf` has one value
+at its depth. Like a variable it uses `@letters`. A call with k arguments
+substitutes them simultaneously for `x1` through `xk`. Shorter calls leave
+the remaining letters in place, and the bare name denotes the whole value.
+The parts of this element at the first k letters are independent of those
+letters. This is the restriction that distinguishes it from a function of
+type `bf<sbf>[k->1]`. Inference or the caller of a stored rule can supply
+the type of a call kept as `@adjacent`. For an algebra without letters,
+`element_at` keeps the argument reads and returns the element itself.
+
+**A constant operator is removed from the text.** Each `<:r>(t)` becomes a constant `<:r(t)>`,
 and one sentence is added: `ex r (r(t1) = <:r(t1)> && r(t2) = <:r(t2)> && ..)`. It is a
 conjunct of the formula of `sat`, `run` and the like, and the premise of that of `valid`.
 Beside semantic operators it is joined by `&&&`, or its complement by `|||`. Over a domain
@@ -285,8 +295,10 @@ and the descending sequence generates a proper filter. An ultrafilter
 extending it gives precisely the observed answers on the whole trace.
 Its characteristic function into the two endpoints of the range is a
 hom, hence also a hemi and an xhemi. Losing this stronger game proves
-nothing. This construction is used only for a whole decision, including
-the negated dual.
+nothing. `trace_bounds::descending` requires the operator binder at the
+root of the whole question after removing outer negations. It accepts
+`ex h G P` and the dual `!(all h F P)` with the corresponding polarity.
+It supplies no bound for a conjunct on its own.
 
 **Attained joins and meets.** A monotone map carries an attained maximum
 to a maximum and an attained minimum to a minimum. An element ranges from

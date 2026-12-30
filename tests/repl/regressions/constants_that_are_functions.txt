@@ -679,6 +679,92 @@ constant_before_parentheses_is_applied
 	right T
 	> sat <:c>:sbf(1) = <:c>:sbf(0) && <:c>:sbf = 1
 
+# The element x1 has different values at one and zero.
+an_sbf_constant_can_distinguish_its_first_letter
+	right F
+	> valid <:c>:sbf(1) = <:c>:sbf(0)
+
+# Substitution of zero leaves no occurrence of x1 in any value.
+an_sbf_constant_at_zero_cannot_contain_its_first_letter
+	right F
+	> sat <:c>:sbf(0) = {x1}:sbf
+
+# The result gives the type. The same restriction holds at one.
+an_applied_constant_takes_sbf_from_its_result
+	right F
+	> sat <:c>(1) = {x1}:sbf
+
+# The bare element fixes both letters. Exchanging them simultaneously
+# leaves x2 where x1 was and x1 where x2 was.
+an_sbf_constant_replaces_two_letters_simultaneously
+	right T
+	> sat <:c>:sbf = {x1 x2'}:sbf && <:c>({x2}:sbf,{x1}:sbf) = {x2 x1'}:sbf
+
+# Taking x3 for c separates the two triples.
+an_sbf_constant_can_use_its_third_letter
+	right T
+	> sat <:c>:sbf(0,0,1) != <:c>:sbf(0,0,0)
+
+# The unary call leaves x2 alone. Both longer calls give it a value.
+a_shorter_call_of_an_sbf_constant_keeps_the_other_letters
+	right T
+	> sat <:c>:sbf(0) = {x2}:sbf && <:c>(0,0) = 0 && <:c>(0,1) = 1
+
+# With c = x1 the call gives zero, so its complement is one.
+an_sbf_constant_is_complemented_after_application
+	right T
+	> valid <:c>:sbf = {x1}:sbf -> <:c>(0)' = 1
+
+# The parameter and the written calls apply the very same element.
+# Taking x1 for it refutes J.
+an_sbf_constant_applied_through_a_parameter_agrees_with_its_body
+	right text %1: F
+	right text %2: T
+	> J(a:sbf) := a(1) = a(0)
+	> valid J(<:c>:sbf). valid J(<:c>:sbf) <-> (<:c>:sbf(1) = <:c>:sbf(0))
+
+# The parameter supplies the algebra in this stored rule. The element
+# x1 makes the complemented call one at zero and zero at one.
+an_sbf_constant_in_a_stored_rule_replaces_its_letter
+	right T
+	> J(a:sbf) := <:c>(a)' = 1
+	> sat J(0) && !J(1)
+
+# The outer element is zero. At depth one a single x1 belongs to both
+# sets of assignments, with its low part zero and its high part one.
+sibling_sets_can_read_opposite_projections_of_one_sbf_constant
+	right T
+	> sat <:c>:sbf = 0 && ({ <:c>:sbf(0) = 0 }:tau & { <:c>:sbf(1) = 1 }:tau) != 0
+
+# Independence of x1 is a condition on c. It holds for zero and fails
+# for x1, so the normalized formula must still apply the typed constant.
+normalization_keeps_the_type_of_an_applied_sbf_constant
+	right ends
+	right text %1: [^\n]*<:c>:sbf\(
+	> n <:c>:sbf(0) = <:c>:sbf(1)
+
+# The range of f(0) consists of the elements independent of x1.
+# Every such element witnesses its own membership in the range.
+elimination_recognizes_the_two_projections_of_an_sbf_constant
+	right T
+	> qelim (ex f:sbf f(0) = <:c>:sbf) <-> (<:c>:sbf(0) = <:c>:sbf(1))
+
+# By expansion in x1 the only possible element is x1' & 0 | x1 & 1.
+solving_for_an_applied_sbf_constant_returns_the_whole_element
+	right ends
+	right text <:c>(:sbf)? *:= *\{ *x1 *\}
+	> solve <:c>:sbf(0) = 0 && <:c>(1) = 1
+
+# The two projections force c = x1 before the first input is read.
+# Substituting each successive input for x1 copies that input.
+a_run_chooses_one_sbf_element_before_applying_it_to_inputs
+	needs ltlsynt
+	right o1 0 1 0
+	input i1 0 1 0
+	> i1:sbf := in file("i1")
+	> run 3 steps <:c>:sbf(0) = 0 && <:c>(1) = 1 && G (o1[t]:sbf = <:c>(i1[t]:sbf))
+	> q
+
 # An undeclared constant in a stored rule can be one too.
 constant_in_a_rule_is_applied_even_without_a_function_type
 	right F

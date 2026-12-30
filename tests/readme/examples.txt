@@ -832,6 +832,12 @@
 > sat ex f:sbf f(0) = {x1}:sbf
 = F
 
+> sat <:c>:sbf(0) = {x1}:sbf
+= F
+
+> valid <:c>:sbf(1) = <:c>:sbf(0)
+= F
+
 > sat ex f:bf<sbf>[1->1] f(0) = {x1}:sbf
 = T
 

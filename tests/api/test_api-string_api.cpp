@@ -1373,6 +1373,19 @@ TEST_SUITE("Tau API - string - normal form success paths") {
 		CHECK( tau_api::is_term(*t).value_or(false) );
 	}
 
+#ifdef TAU_PACK_HAS_BA_SBF
+	// The zero element has equal projections. The element x1 separates
+	// them, so the condition must survive both printing and reading.
+	TEST_CASE_FIXTURE(api_fixture, "a printed sbf constant still substitutes its letters") {
+		const auto printed = API_VALUE(tau_api::normalize_formula(
+			"<:c>:sbf(0) = <:c>:sbf(1)"));
+		CAPTURE(printed);
+		CHECK(printed.contains("<:c>:sbf("));
+		CHECK(API_VALUE(tau_api::sat(printed)));
+		CHECK_FALSE(API_VALUE(tau_api::valid(printed)));
+	}
+#endif // TAU_PACK_HAS_BA_SBF
+
 #ifdef TAU_PACK_HAS_BA_BV
 	// All three kinds can send 01 to zero (even a hom can copy the
 	// high bit to both outputs), and identity sends it to 01. Thus the

@@ -763,7 +763,18 @@ struct constant_operator_pass : operator_syntax<node> {
 		return true;
 	}
 
-	// The rule was stored before the caller was known.
+	// A constant is one element throughout the question. Apply it by the
+	// same letters as a variable. With no letters the value is unchanged,
+	// but the argument reads still belong to the comparison.
+	static tref applied_constant(const trefs& args) {
+		const size_t type = get_effective_ba_type<node>(tau::get(args.front()).first());
+		if (type && pack_constant_letters<node>(type, tau::_0(type)))
+			return build_application<node>(apply_letters, args, type);
+		return base::element_at(args.front(), std::span(args).subspan(1));
+	}
+
+	// The algebra came from inference, or the caller of a stored rule
+	// supplied a function or operator declaration.
 	tref resolve_adjacent(tref n) {
 		const auto& t = tau::get(n);
 		if (!t.is(tau::bf) || !t.child_is(tau::bf_ref)) return n;
@@ -792,7 +803,7 @@ struct constant_operator_pass : operator_syntax<node> {
 				{ args[1], tau::_0(id) });
 			return prime(tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref, call, id), id));
 		}
-		return prime(base::element_at(args[0], std::span(args).subspan(1)));
+		return prime(applied_constant(args));
 	}
 
 	/// @p n with each constant applied according to its declared type.
@@ -846,10 +857,6 @@ struct constant_operator_pass : operator_syntax<node> {
 			y = bf(tau::get(tau::bf_ref, tau::build_ref(name, ch),
 				variable(name, type ? type : f->second)));
 		}
-		else if (storing && !annotation(call) && !constants.contains(c[0].get_string())) {
-			ch.front() = bf(tau::get(tau::variable, tau::trim_right_sibling(ch.front())));
-			return base::call(complements % 2 ? adjacent_negated : adjacent, ch);
-		}
 		else if (auto k = constants.find(c[0].get_string()); k != constants.end()) {
 			if (ch.size() != (annotation(call) ? 3u : 2u)) {
 				fail("the operator " + shown(k->first) + " takes one argument");
@@ -859,8 +866,12 @@ struct constant_operator_pass : operator_syntax<node> {
 		}
 		else {
 			tref type = annotation(call);
-			y = base::element_at(bf(variable(ch.front(), type)),
-				std::span(ch).subspan(type ? 2 : 1));
+			ch.front() = bf(variable(tau::trim_right_sibling(ch.front()), type));
+			// A bare call can learn its algebra from another occurrence,
+			// its arguments or its result. Keep the arguments until then.
+			if (!type) return base::call(complements % 2 ? adjacent_negated : adjacent, ch);
+			ch.erase(ch.begin() + 1);
+			y = applied_constant(ch);
 		}
 		for (; complements; --complements) y = bf(tau::get(tau::bf_neg, y));
 		return y;

@@ -1597,7 +1597,7 @@ struct printer : tau_parser_nonterminals {
 	function_annotation function_type_at(tref v, bool given = false) {
 		if (!v) return function_annotation::none;
 		const auto& f = get(v);
-		if (!f.child_is(var_name) || f.children_size() != 1
+		if ((!f.child_is(var_name) && !f.child_is(uconst_name)) || f.children_size() != 1
 			|| std::ranges::contains(scope_binders, &f[0].get_string()))
 				return function_annotation::none;
 		// An application supplies the algebra. A bare function argument

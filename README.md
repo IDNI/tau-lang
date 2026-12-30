@@ -3556,15 +3556,20 @@ elements, and the product is `(x | y) & 0`. A parenthesis touching a typed name 
 an application, so `x:bv[8](y)` is the word x. Write `x:bv[8] (y)` or
 `x:bv[8] & (y)` for the product. With a space, as in `f (0)`, a function in front is refused.
 
-A variable of type `sbf` without a number can be applied as well. It is an element
-of `sbf`, which may have any letters. Applied to k arguments, its letters `x1`,
-..., `xk` are replaced all at once and the others stay in the value. So
-`f(0)` never has the letter `x1`:
+An element of type `sbf` without a number can be applied as well. This works
+the same for a variable and for a constant such as `<:c>:sbf`. Each call
+replaces the letters `x1`, ..., `xk` simultaneously by its k arguments.
+The other letters keep their values. A bare name gives the whole element.
+For example, if the element is `{x1}:sbf`, its values at 0 and 1 differ.
+For every element f, `f(0)` is independent of `x1`. In an algebra without
+letters, such as `bv[8]`, the element gives itself at every argument.
 
 | Command | Answer |
 |---|---|
 | `sat ex f:sbf (f(0) \| f(1)) = {x2}:sbf` | `T` |
 | `sat ex f:sbf f(0) = {x1}:sbf` | `F` |
+| `sat <:c>:sbf(0) = {x1}:sbf` | `F` |
+| `valid <:c>:sbf(1) = <:c>:sbf(0)` | `F` |
 | `sat ex f:bf<sbf>[1->1] f(0) = {x1}:sbf` | `T` |
 
 For a free element, write the type on the first application, as in
@@ -3784,8 +3789,9 @@ constant has one type. Two rules used together cannot give it both
 
 Write the arguments in order, as in `<:c>:bf<sbf>[2->1](0,1)`.
 The type can stand on another occurrence, including in the caller of a
-rule that writes `<:c>(x)`. An element constant has the same value at
-every corner, so `<:c>(x)` returns `<:c>`. Write `<:c> & x` for the product.
+rule that writes `<:c>(x)`. For an element constant, each call
+[applies the same chosen element](#applying-a-function).
+Write `<:c> & x` for the product.
 
 | Command | Answer |
 |---|---|
@@ -4021,7 +4027,9 @@ remainder and casts. Operators from `bv[n]` have a finite table of images,
 whole trace. In `ex h always ...` each trace may have its own h. A guard such
 as `[t = 0]` can leave only one relevant step. For some repeated observations,
 Tau can also keep a nonzero part of the domain on which every answer so far
-agrees. In `always ex h ...` the choice can change at every step,
+agrees. Tau tries this extra game only when the operator quantifier is
+outermost in the whole question, as in `ex h always ...` or its dual
+`!(all h sometimes ...)`. In `always ex h ...` the choice can change at every step,
 * constants of type `gh` and `lh`,
 * a `gh` or an `lh` to functions over another algebra, as in
 `gh<bf<sbf>[1->1],sbf[1]>`: both keep the elements that the functions are over, and
@@ -4045,8 +4053,9 @@ type. Write it where it is applied, or define a formula:
 `J(x:bv[2], y:sbf) := (y = hemi({#b01}:bv[2] -> {a}:sbf)(x))`. Nor can one stand in an
 argument of a predicate whose definition has a temporal operator.
 
-What is refused depends on these features alone. When formulas are accepted, so are
-their negation, conjunction and disjunction.
+The extra game for one operator per trace proves a sufficient condition.
+If it alone settles a question, Tau can still refuse its negation or a
+larger formula containing it, including a conjunction or disjunction.
 
 `solve` can show a constant hemimorphism by its blocks. For example,
 `solve <:h>:hemi<sbf,sbf>({p}:sbf) = {q}:sbf` gives an operator

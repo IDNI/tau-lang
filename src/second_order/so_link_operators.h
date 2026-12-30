@@ -129,8 +129,8 @@ inline bool is_constant_operator(std::string_view s) {
 template <NodeType node>
 bool is_constant_operator(tref n);
 
-// In a stored rule the caller can still supply the type. The prime
-// complements the result in every case.
+// Inference can still supply the element algebra. In a stored rule the
+// caller can also supply the kind. The prime complements the result.
 inline constexpr const char* adjacent = "@adjacent";
 inline constexpr const char* adjacent_negated = "@adjacent'";
 inline bool is_adjacent_call(std::string_view s) {

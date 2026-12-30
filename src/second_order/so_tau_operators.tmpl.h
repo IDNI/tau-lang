@@ -219,18 +219,28 @@ result<tref> name_operator_images(tref phi, typename tree<node>::facts_place pla
 	result<tref> r;
 	// Substitution gives the arguments, but this may still be a round,
 	// a literal, or a subformula. None of those chooses an operator.
-	if (phi && tau::get(phi).find_top(is_constant_operator<node>)) {
+	auto deferred = [](tref x) {
+		const auto* s = detail::ref_symbol<node>(x);
+		return s && (is_constant_operator(*s) || is_adjacent_call(*s));
+	};
+	if (phi && tau::get(phi).find_top(deferred)) {
 		use_hooks_guard<node> off(false);
 		const scoped_value highlighting{ pretty_printer_highlighting, false };
 		const scoped_value indenting{ pretty_printer_indenting, false };
 		const print_read_back_types_scope read_back;
+		detail::constant_operator_pass<node> p;
+		bool images = false;
 		auto restore = [&](tref n) {
 			const auto& t = tau::get(n);
+			// Calls that could get a function or operator from a rule
+			// were resolved before expansion. The rest are elements.
+			if (t.is(tau::bf)) return p.resolve_adjacent(n);
 			if (!t.is(tau::bf_ref) || !is_constant_operator<node>(t.first())) return n;
+			images = true;
 			return detail::constant_operator_pass<node>::as_written(t.first());
 		};
 		phi = post_order<node>(phi).apply_unique(restore);
-		detail::constant_operator_pass<node> p;
+		if (!images) return r.with_value(phi);
 		p.defer_facts = true;
 		p.read_kinds(phi, true);
 		if (p.error) return r.with_error(code::type_error, *p.error);
