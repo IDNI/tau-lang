@@ -1342,3 +1342,21 @@ predicate_that_passes_a_sum_on_keeps_its_place
 stream_typed_in_an_earlier_definition_keeps_its_type_in_a_sum
 	right T
 	> sat { overflow off. a(x:bv[8]) := x = {5} && o1[t]:bv[8] = x. f(x:bv[8]) := x + o1[t]. always (a({5}) && f({1}) = {6}:bv[9]) }:tau != 0
+
+# The f in the number #x0f is no call of f. min(200, 15) = 15, and 15 + 1 = 16.
+number_in_sixteen_digits_names_no_function
+	right T
+	> overflow off
+	> sat g(x:bv[8]) := min(x, {#x0f}). f(x:bv[8]) := g({200}) + x. f({1}) = {16}:bv[9]
+
+# h calls f, so f is read before it, and g, which stands between them, before f.
+function_read_early_takes_along_what_it_calls
+	right T
+	> overflow off
+	> sat h(x:bv[8]) := f(x) = {101}:bv[9]. g(x:bv[8]) := min(x, {100}). f(x:bv[8]) := g({200}) + x. h({1})
+
+# The same with the rule that gives the stream o1 its type: 1 + 5 = 6.
+function_read_early_takes_along_the_type_of_its_stream
+	right T
+	> overflow off
+	> sat h(x:bv[8]) := f(x) = {6}:bv[9]. a(x:bv[8]) := x = {5} && o1[t]:bv[8] = x. f(x:bv[8]) := x + o1[t]. always a({5}) && h({1})

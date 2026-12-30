@@ -564,31 +564,77 @@ void term_typing_state<node>::mark_results(const trefs& relations,
 	}
 }
 
-// Text order, but a ready function that stands behind a caller is read before it. A
-// quotation can call one too, and shows that in its text alone. Only the visits move:
-// every part keeps its place in the returned tree.
+// Text order, but a ready function that stands behind a caller is read before it. So are the
+// parts between the two that define a function it calls or type a stream or a constant in it.
+// The text of a quotation alone shows what it names. Only the visits move: every part keeps
+// its place in the returned tree.
 template <NodeType node>
 std::vector<size_t> term_typing_state<node>::reading_order(const trefs& parts) const {
 	using tau = tree<node>;
+	namespace names = declared_names_detail;
 	std::map<rr_sig, std::vector<size_t>> of;
 	for (size_t i = 0; i < parts.size(); ++i)
 		if (const auto& t = tau::get(parts[i]); t.is(tau::rec_relation))
 			if (const auto sig = get_rr_sig<node>(t.first()); ready.contains(sig))
 				of[sig].push_back(i);
+	auto named = [](tref n) {
+		const auto& t = tau::get(n);
+		return t.is(tau::ref) || is_unread_tau_constant<node>(n) || (t.is(tau::variable)
+			&& (t.child_is(tau::io_var) || t.child_is(tau::uconst_name)));
+	};
+	// The words of a quotation that are no numbers.
+	auto words = [](tref quotation) {
+		std::set<std::string> found;
+		const std::string& text = tau::get(quotation).first_tree().get_string();
+		for (size_t at = 0; at < text.size(); ) {
+			if (!names::in_word(text[at])) { ++at; continue; }
+			const bool number = names::digit(text[at]) || (at && text[at - 1] == '#');
+			const auto word = names::word(text, at);
+			if (!number) found.emplace(word);
+		}
+		return found;
+	};
 	auto called_by = [&](size_t i) {
 		std::set<size_t> called;
 		const auto& t = tau::get(parts[i]);
 		if (of.empty() || !t.is(tau::rec_relation)) return called;
-		for (tref x : t[1].select_all([](tref n) {
-			return tau::get(n).is(tau::ref) || is_unread_tau_constant<node>(n); }))
+		for (tref x : t[1].select_all(named))
 			if (tau::get(x).is(tau::ref)) {
 				if (auto it = of.find(get_rr_sig<node>(x)); it != of.end())
 					called.insert(it->second.begin(), it->second.end());
-			} else for (const auto& [sig, places] : of)
-				if (tau::get(x).first_tree().get_string().find(dict(sig.name))
-					!= std::string::npos)
+			} else if (!tau::get(x).is(tau::variable)) {
+				const auto in_text = words(x);
+				for (const auto& [sig, places] : of)
+					if (in_text.contains(dict(sig.name)))
 						called.insert(places.begin(), places.end());
+			}
 		return called;
+	};
+	// The parts that define a function or type a stream or a constant, by its name.
+	std::map<std::string, std::vector<size_t>> told;
+	auto tell = [&](size_t i) {
+		const auto& t = tau::get(parts[i]);
+		if (t.is(tau::input_def) || t.is(tau::output_def))
+			told[t.first_tree().get_string()].push_back(i);
+		else if (t.is(tau::rec_relation)) {
+			told[dict(get_rr_sig<node>(t.first()).name)].push_back(i);
+			for (tref x : t[1].select_all(named)) if (tau::get(x).is(tau::variable)
+				&& complete_type<node>(get_effective_ba_type<node>(x)))
+					told[get_var_name<node>(x)].push_back(i);
+		}
+	};
+	auto told_before = [&](size_t i, std::set<size_t>& first) {
+		if (told.empty()) for (size_t k = 0; k < parts.size(); ++k) tell(k);
+		std::set<std::string> uses;
+		for (tref x : tau::get(parts[i]).select_all(named)) {
+			const auto& t = tau::get(x);
+			if (t.is(tau::ref)) uses.insert(dict(get_rr_sig<node>(x).name));
+			else if (t.is(tau::variable)) uses.insert(get_var_name<node>(x));
+			else uses.merge(words(x));
+		}
+		for (const auto& name : uses)
+			if (auto it = told.find(name); it != told.end())
+				for (size_t k : it->second) if (k < i) first.insert(k);
 	};
 	std::vector<size_t> order;
 	enum { unseen, entered, placed };
@@ -599,8 +645,9 @@ std::vector<size_t> term_typing_state<node>::reading_order(const trefs& parts) c
 			const size_t at = path.back();
 			if (state[at] == unseen) {
 				state[at] = entered;
-				const auto called = called_by(at);
-				for (size_t k : called | std::views::reverse)
+				auto first = called_by(at);
+				if (at != i) told_before(at, first);
+				for (size_t k : first | std::views::reverse)
 					if (state[k] == unseen) path.push_back(k);
 				continue;
 			}
