@@ -468,8 +468,10 @@ struct expansion_rules {
 	// indexes and unresolved calls count as uses. @p tested gets those of them that a head
 	// can test, also behind calls inside the arguments of a call.
 	std::set<slot> observed_arguments(std::set<slot>* tested = nullptr) const {
-		// A place where a parameter stands, with the places around it, the outermost first.
-		struct place { slot parameter; std::vector<slot> through; };
+		// A place where a parameter stands, with the arguments around it, the outermost first.
+		// A call without an index is written out: what stands in it is a use by itself.
+		struct argument { slot of; bool indexed; };
+		struct place { slot parameter; std::vector<argument> through; };
 		std::vector<place> places;
 		std::vector<slot> heads;
 		for (const auto& [head, body] : ordered) {
@@ -496,13 +498,13 @@ struct expansion_rules {
 			// A pattern can use any parameter. Only its own position
 			// and repeated parameters are tested by the head.
 			if (pattern) for (size_t j = 0; j < sig.arg_arity; ++j) places.push_back({ { sig, j }, {} });
-			auto note = [&](tref n, const std::vector<slot>& through) {
+			auto note = [&](tref n, const std::vector<argument>& through) {
 				if (n) for (tref x : tau::get(n).select_top(is<node, tau::capture>))
 					if (auto i = positions.find(tau::get(x).data()); i != positions.end())
 						places.push_back({ { sig, i->second }, through });
 			};
 			note(tau::get(h).find_top(is<node, tau::offsets>), {});
-			std::vector<std::pair<tref, std::vector<slot>>> parts{ { body->get(), {} } };
+			std::vector<std::pair<tref, std::vector<argument>>> parts{ { body->get(), {} } };
 			while (!parts.empty()) {
 				const auto [part, through] = std::move(parts.back());
 				parts.pop_back();
@@ -513,14 +515,15 @@ struct expansion_rules {
 						continue;
 					}
 					const auto to = definition_call_signature<node>(n);
-					const bool known = to && to->offset_arity && by_call.contains(*to);
+					const bool known = to && by_call.contains(*to);
+					const bool indexed = known && to->offset_arity;
 					const tref ref = unwrap_to_ref<node>(n);
-					note(known ? tau::get(ref).find_top(is<node, tau::offsets>) : n, through);
+					note(indexed ? tau::get(ref).find_top(is<node, tau::offsets>) : n, through);
 					if (!ref) continue;
 					const auto args = second_order::call_arguments<node>(ref);
 					for (size_t j = 0; j < args.size(); ++j) {
 						parts.emplace_back(args[j], through);
-						if (known) parts.back().second.emplace_back(*to, j);
+						if (known) parts.back().second.push_back({ { *to, j }, indexed });
 					}
 				}
 			}
@@ -540,7 +543,8 @@ struct expansion_rules {
 		std::vector<size_t> closed(places.size());
 		std::vector<slot> open = heads;
 		for (size_t i = 0; i < places.size(); ++i) {
-			const std::set<slot> through(places[i].through.begin(), places[i].through.end());
+			std::set<slot> through;
+			for (const auto& a : places[i].through) if (a.indexed) through.insert(a.of);
 			for (const slot& s : through) around[s].push_back(i);
 			if (!(closed[i] = through.size())) open.push_back(places[i].parameter);
 		}
@@ -549,14 +553,13 @@ struct expansion_rules {
 				if (!--closed[i]) pending.push_back(places[i].parameter);
 		});
 		if (tested) {
-			// A head tests the value of the argument, so what stands in it counts where the
-			// calls inside the argument use it.
+			// A head tests the value of the argument, so what stands in it counts, unless a
+			// call between ignores its place or one around them all is never asked for.
 			std::map<slot, std::vector<slot>> tests;
 			for (const auto& [parameter, through] : places)
-				if (used.contains(parameter)) for (const slot& s : through | std::views::reverse) {
-					if (!used.contains(s)) break;
-					tests[s].push_back(parameter);
-				}
+				if (std::ranges::all_of(through, [&](const argument& a) {
+					return used.contains(a.of); }))
+						for (const auto& a : through) tests[a.of].push_back(parameter);
 			*tested = reached(std::move(heads), [&](const slot& at, auto& pending) {
 				const auto& next = tests[at];
 				pending.insert(pending.end(), next.begin(), next.end());

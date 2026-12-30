@@ -2350,6 +2350,27 @@ finite_function_head_test_does_not_reach_an_argument_that_is_ignored
 	> r[n]() := g[n](o1[t+1]:sbf) = 1
 	> sat always r()
 
+# h(0, 1, w) takes its second rule and is 0, so g ignores its first argument here: r holds at every
+# step, the last one too. Which rule h takes is tested in h, a call without an index.
+finite_function_head_test_in_a_helper_without_an_index
+	right T
+	> set ltl-semantics finite
+	> h(u:sbf, u:sbf, w:sbf):sbf := w. h(u:sbf, v:sbf, w:sbf):sbf := 0
+	> g[n](w:sbf, u:sbf, v:sbf):sbf := h(u, v, w)
+	> r[n]() := g[n](o1[t+1]:sbf, 0:sbf, 1:sbf) = 0
+	> sat always r()
+
+# c is 0 for every argument, so the value of k is never asked for and g[n](x) is x. The trace with
+# o1 = 1 at step 1 has r at step 0.
+finite_function_head_test_inside_an_argument_that_is_ignored
+	right T
+	> set ltl-semantics finite
+	> k[0](u:sbf, u:sbf):sbf := 1. k[0](u:sbf, v:sbf):sbf := 0. k[n](u:sbf, v:sbf):sbf := k[n-1](u, v)
+	> c[n](v:sbf):sbf := 0
+	> g[n](x:sbf):sbf := c[n](k[n](x, 0:sbf)) | x
+	> r[n]() := g[n](o1[t+1]:sbf) = 1
+	> sat sometimes r()
+
 # Folding y | z to zero changes the subtree in which x occurs. The
 # equality still needs x. At the last step the other disjunct matters:
 # l(1) is false by its first conjunct. A star makes the equality true.
