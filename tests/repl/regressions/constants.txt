@@ -484,7 +484,6 @@ this_keeps_a_constant_when_an_update_reads_its_output
 
 # The update takes o1 where i1 is 1. Elsewhere the old rule holds, with its c.
 this_keeps_a_constant_in_a_rule_that_gives_way_in_part
-	open
 	needs ltlsynt
 	input i1 0 1 0 1
 	right o1 1 0 1 0

@@ -242,6 +242,10 @@ struct run_history {
 		return value(get_var_name<node>(v), read.get_ba_type(),
 			read.is_input_variable(), step);
 	}
+	bool has_stream(const std::string& name) const {
+		const auto it = columns.lower_bound({ name, 0, false });
+		return it != columns.end() && std::get<0>(it->first) == name;
+	}
 	void record(const std::string& name, size_t tid, bool input,
 		int_t step, tref v)
 	{
@@ -1475,6 +1479,8 @@ private:
 	tref written_rules_after(const update_plan& plan) const;
 	void keep_written_terms(tref planned, const update_plan& plan);
 	htref quoted_after(tref planned, const update_plan& plan) const;
+	std::optional<rules_given_way> change_of(
+		const typename update_plan::revised_part& part, tref& body, tref& by) const;
 	/// Compare with the running rules before installing the plan. Empty
 	/// if none give way, otherwise report where and which outputs lose a rule.
 	std::string update_cost_text(const update_plan& plan) const;

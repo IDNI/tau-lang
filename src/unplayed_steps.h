@@ -38,16 +38,41 @@
 
 namespace idni::tau_lang {
 
+template <NodeType node>
+static bool keeps_value(tref fm, bool value);
+
+// A goal whose truth persists in both directions can be asked past
+// any finite prefix. Beyond the longest shift all moving reads are
+// the continuation's. A fixed read or a past operator can still
+// observe that prefix however late we ask.
+template <NodeType node>
+static bool independent_of_prefix(tref f) {
+	using tau = tree<node>;
+	const auto& t = tau::get(f);
+	return !ltl_finite_routing() && (t.child_is(tau::wff_sometimes)
+		|| t.child_is(tau::wff_always))
+		&& keeps_value<node>(f, true) && keeps_value<node>(f, false)
+		&& !t.find_top(is_child_past_quantifier<node>)
+		&& !any_read<node>(f, fixed_before_start<node>);
+}
+
 // While solving a move, a read of one of its outputs is a parameter
 // of the next program. The step supplies the truth of a test on those
 // parameters and keeps the condition under which that answer holds.
 template <NodeType node>
 struct move_tests {
 	subtree_map<node, tref> outputs; // parameter variable -> output term (bind_parameters)
+	bool reads_output(tref f) const {
+		return f && tree<node>::get(f).find_top([&](tref v) {
+			return is_child<node, tree<node>::uconst_name>(v) && outputs.contains(v); });
+	}
 	// If there is no condition on the parameters, the ordinary set
 	// decision can still answer with their values put in.
 	using closed_test = std::function<result<bool>(const subtree_map<node, tref>&)>;
-	std::function<result<bool>(tref, const closed_test&)> empty;
+	// A non-null last argument is the set term when some operands
+	// still need the same free history. Its formula alone then gives
+	// the names, while the closed question decides the term.
+	std::function<result<bool>(tref, const closed_test&, tref)> empty;
 	// The coordinates fixed by a witness of the player's winning
 	// relation, keyed by asked_output, at step zero of its query.
 	const subtree_map<node, tref>* required = nullptr;
@@ -60,6 +85,14 @@ struct move_tests {
 	static inline thread_local set_test* expression = nullptr;
 };
 
+// The clock of the run is ahead of the update's own t by the
+// step at which the update takes effect.
+template <NodeType node>
+static bool is_clock_of_run(tref n) {
+	const auto& t = tree<node>::get(n);
+	return t.is(tree<node>::ctnvar) && t.get_string() == run_time_variable;
+}
+
 // @p update, taken at step @p at of the run, with the clock of the run as its own:
 // `[run < n]` says there what `[t < n - at]` does. Under a past operator it stays, which
 // asks it at the steps that the run played, too, unless @p from_here says that it starts
@@ -69,9 +102,7 @@ tref run_clock_as_own(tref update, const int_t at, const bool from_here = false)
 	using tau = tree<node>;
 	auto own = [at](tref n) {
 		if (!is_child<node>(n, tau::constraint)) return n;
-		const tref run = tau::get(n).find_top([](tref c) {
-			const auto& t = tau::get(c);
-			return t.is(tau::ctnvar) && t.get_string() == run_time_variable; });
+		const tref run = tau::get(n).find_top(is_clock_of_run<node>);
 		return run ? shift_time_constraints<node>(rewriter::replace<node>(
 			n, run, tau::get(tau::ctnvar, std::string("t"))), -at) : n;
 	};
@@ -132,8 +163,9 @@ struct unplayed_steps {
 	// Once independence has been established, write a representative
 	// for execution. Keep unread inputs on the update clock so that
 	// revision can still ask for one output for every value.
-	tref with_some_values(tref fm, bool for_revision = false) {
+	tref with_some_values(tref fm, bool for_revision = false, bool free_past = false) {
 		const scoped_value fixing{ settled, for_revision };
+		const scoped_value leave_open{ keep_samples, free_past };
 		const tref here = written(fm, true);
 		// Revision will put the text back onto the run clock. Its
 		// past operators already have the prefix folded into them.
@@ -203,6 +235,7 @@ private:
 	size_t truths = 0;                 // the uses of them so far
 	bool from_start = false;           // in what a past operator said (said)
 	bool settled = false;              // write the update after checking all choices
+	bool keep_samples = false;         // retain unplayed reads in a value comparison
 	bool timed = false;                // below a temporal operator, where `[t]` is a step
 	// the text of each part, by its way and by from_start
 	std::map<std::tuple<tref, int, bool>, tref> walked;
@@ -349,6 +382,7 @@ private:
 	}
 	tref written_part(tref n, int way) {
 		const auto& t = tau::get(n);
+		if (independent_of_prefix<node>(n)) return n;
 		const scoped_value below{ timed, timed || is_child_temporal_quantifier<node>(n) };
 		if (t.child_is(tau::bf_interval))
 			if (tref both = comparisons_of_interval<node>(n)) return walk(both, way);
@@ -456,7 +490,7 @@ private:
 			}
 			open_here = unread && varies(by);
 			// (a comparison that can stay is read again, which folds `x = x`)
-			return unread ? truth(mine, open_here, way)
+			return unread && !keep_samples ? truth(mine, open_here, way)
 				: values.empty() ? tau::reget(a) : rewriter::replace<node>(a, values);
 		};
 		trefs fixed = reads, relative = reads;
@@ -466,7 +500,7 @@ private:
 		// from step k on each relative read is one of the update, and a fixed step is
 		// read at every step
 		const tref later = at_step(fixed, 0);
-		if (unread || !k) return later;
+		if ((unread && !keep_samples) || !k) return later;
 		// The steps before k in stretches: each step that the run played is one, and so are
 		// those before the run.
 		std::set<int_t> begins{ 0, k };

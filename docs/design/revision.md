@@ -436,9 +436,13 @@ An update written at step s holds from step s+1, which is its own step 0.
 - `choose_update_move_` gives each output read at step -1 a parameter.
   For a comparison of such outputs alone, its truth divides the moves
   into two parts. A test involving future play asks for the condition
-  under which the game has a program. If the game supplies no condition,
-  the ordinary decision can still answer the test with the values put
-  in (see [the tau algebra](tau_algebra.md)).
+  under which the game has a program. A stronger question can establish
+  a win on some outputs and a weaker one a loss on others. Keep the
+  conditions on the outputs even when the answer at the first sample
+  is inconclusive (see [the tau algebra](tau_algebra.md)).
+  For instance, an adversary can keep all the bits of a word set.
+  Then `(o1[-1] + 3) & i5[t] = 0` is guaranteed precisely at five
+  on three bits. A loss at one leaves five available.
 - **When a part can go.** Ask the player with the answers of that part.
   If its first move misses the part, intersect the part with the whole
   relation of winning moves at the current vertex. Only an empty
@@ -473,8 +477,11 @@ An update written at step s holds from step s+1, which is its own step 0.
 - A goal may read an earlier step. After o1 = 1,
   `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met at the first step of
   the update. A goal once met stays met.
-- Before the move is known, or for a past still unspecified, the tests
-  for 0 and 1 use `after_any_run` on the set and its
+- The reader of a step precedes every lookup of a decision about a
+  free past. An ordinary lookback with a single witnessing path and
+  no past operator or run clock can use the free samples of a constant
+  when the run supplies no values for it. A history still unspecified
+  that needs a common prefix uses `after_any_run` on the set and its
   complement respectively. Its trace holds the last steps of a run, as many as are read back
   and one at least, and then the update, so the fixed steps and the clock of the update
   are those of the trace, moved. An input that is read back is an output there, since
@@ -493,8 +500,8 @@ An update written at step s holds from step s+1, which is its own step 0.
   (`emptiness_by_choices`). After a longer run the statements of one intersection
   that read the clock are one game, whatever streams they have. The walk asks
   first about the signs forced on every path. For example, `a & b & (c | d)`
-  is 0 where `a & b` is. After a shortest run this check waits until the
-  first unsuccessful choice.
+  is 0 where `a & b` is. When going through alternatives, ask the
+  shared requirements before the first full choice.
   Several complements are one game on the
   trace, with the states of them all, so they are left to the longer runs where no past
   operator holds more goals than there are complements.
@@ -583,6 +590,13 @@ An update written at step s holds from step s+1, which is its own step 0.
   samples fixed. Then compare two independent assignments to the
   dropped samples on the same continuation (`unplayed_steps::hangs_on`).
   Agreement in both questions permits any representative in the plan.
+- On infinite traces `F G p` and `G F p` have the same truth on every
+  suffix. If p reads only moving samples and has no past operator, take
+  a suffix beyond the longest lookback. Both the revision and the
+  initial position of its game can then ignore the old samples for
+  this goal. A fixed read such as `o5[-3]` can still decide the goal
+  on every suffix. A separate rule that reads the same stream keeps
+  its own history requirements.
 - An input also has one value at each step from step 0 on that did not
   read it, including an input the update brings. The update is asked
   for every such value, with one output for all of them
@@ -704,6 +718,13 @@ played put in.** Otherwise a specification that writes itself back
 in the text. When `u[t]` and `this[t]` are compared as values, the `<:c>`
 in each is the same symbol at depth one. An occurrence in `o1[t] = <:c>`
 in the running formula is at depth zero.
+
+If a rule gives way only under a condition, its text in `this` keeps
+the old symbols where it survives. For example, when a new rule sets
+o1 to zero where i1 is one, the old rule `o1 = <:c>` survives as
+`i1 = 1 || o1 = <:c>`. The new rule also holds. Before using these
+words, `quoted_after` checks that substituting the chosen constants
+gives the rule installed by revision.
 
 Applying `u[t]` makes its specification part of the run. Its outermost
 `<:c>` then refers to the running program's constant and takes the value

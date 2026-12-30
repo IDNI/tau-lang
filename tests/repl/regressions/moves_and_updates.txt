@@ -330,3 +330,61 @@ a_winning_move_can_fix_an_output_simplified_out_of_the_game
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = o1[t] && (u[t] != 0 <-> o2[t]:bv[1] = 1))
 	> o1[-1]:bv[1] = 1
+
+# i4 can avoid one x forever and i5 can keep every bit set. Only
+# the additive inverse of three makes the second comparison certain.
+# An empty offer asks for that same inverse, so only five agrees.
+a_closed_answer_at_one_does_not_discard_five
+	right o1 5
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[3] = {5}:bv[3]))
+	> G (all x:sbf F (i4[t]:sbf = x || (o1[-1]:bv[3] + {3}:bv[3]) & i5[t]:bv[3] = 0))
+
+# Same argument in Z/(2^32). The preference cannot move the answer
+# to one. The winning part is a single point near the end of the word.
+the_offer_finds_an_unnamed_inverse_in_a_wide_word
+	right o1 4294967293
+	> set output-prefer "o1=1"
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[32] = {4294967293}:bv[32]))
+	> G (all x:sbf F (i4[t]:sbf = x || (o1[-1]:bv[32] + {3}:bv[32]) & i5[t]:bv[32] = 0))
+
+# At five the guard alone gives a program. Away from five a player
+# could be asked to visit every sbf value. An undecided trial there
+# must leave five available. The rule excludes one for either answer.
+an_undecided_trial_leaves_the_proved_move_available
+	right o1 5
+	> set output-prefer "o1=1"
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[3] = {5}:bv[3]) && (u[t] != 0 -> o1[t] != {1}:bv[3]) && (o1[t] = {5}:bv[3] || o1[t] = {1}:bv[3]))
+	> G (all x:sbf F (o4[t]:sbf = x || (o1[-1]:bv[3] + {3}:bv[3]) & i5[t]:bv[3] = 0))
+
+# The adversary can give i5 the universe of programs forever. Only
+# the empty symmetric difference makes the second comparison certain.
+the_winning_value_can_itself_be_a_set_of_programs
+	right o3 1
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:tau = { G (o9[t]:bv[1] = 1) }:tau) && (o3[t]:bv[1] = 1 <-> u[t] != 0))
+	> G (all x:sbf F (i4[t]:sbf = x || (o1[-1]:tau ^ { G (o9[t]:bv[1] = 1) }:tau) & i5[t]:tau = 0))
+
+# Each update compares with the bit played immediately before it.
+# Reusing the first answer to the same spelling would give two ones.
+a_comparison_is_remembered_only_with_its_played_bit
+	right o1 0 1 0
+	right o3 0 1 0
+	input i2 0 1 0
+	> i0:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (u[t] = i0[t] && o1[t]:bv[1] = i2[t] && (o3[t]:bv[1] = 1 <-> u[t] != 0))
+	> F
+	> o1[-1]:bv[1] = 1
+	> o1[-1]:bv[1] = 1
+
+# o9 is absent. Even a free choice for o9 cannot change the zero
+# forced on o1. Reopening both samples would permit a pair of ones.
+a_missing_output_never_reopens_a_forced_move
+	right o1 0
+	right o3 1
+	> i0:tau := in console
+	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+	> o1[-1]:bv[1] = 1 && o9[-1]:bv[1] = 1

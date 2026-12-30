@@ -322,15 +322,6 @@ static bool read_with_run(const tau_ba<BAs...>& x) {
 	return x.run_update && run_update_depth > 0 && x.nso_rr.main;
 }
 
-// Whether @p n is the clock of the run in a time constraint (run_time_variable). From
-// step 0 it is the clock `t`. In an update, whose `t` counts from the step the update
-// takes effect at, the clock of the run is ahead of `t` by that step.
-template <NodeType node>
-static bool is_clock_of_run(tref n) {
-	const auto& t = tree<node>::get(n);
-	return t.is(tree<node>::ctnvar) && t.get_string() == run_time_variable;
-}
-
 // A step before the start can be read explicitly or by a past operator.
 // The clock alone distinguishes histories but cannot miss a stream value.
 template <NodeType node>
@@ -801,10 +792,88 @@ namespace tau_ba_detail {
 // commits (normalize_tau). False says nothing.
 template <typename... BAs>
 static bool same_as_written(const tau_ba<BAs...>& a, const tau_ba<BAs...>& b) {
-	using tau = tree<typename tau_ba<BAs...>::node>;
+	using node = typename tau_ba<BAs...>::node;
+	using tau = tree<node>;
 	const tref ta = element_term_tree(a), tb = element_term_tree(b);
-	if (ta || tb) return ta && tb && tau::subtree_equals(ta, tb)
-		&& a.nso_rr.rec_relations == b.nso_rr.rec_relations;
+	if (ta || tb) {
+		if (!ta || !tb || a.nso_rr.rec_relations != b.nso_rr.rec_relations) return false;
+		if (tau::subtree_equals(ta, tb)) return true;
+		if (!read_with_run(a)) return false;
+		// The same set operation on equivalent operands preserves
+		// equality, including when a literal reads an input.
+		auto same = [&](auto&& self, tref x, tref y) -> bool {
+			if (tau::subtree_equals(x, y)) return true;
+			const auto& op = tau::get(x)[0];
+			const auto& other = tau::get(y)[0];
+			if (op.is_ba_constant()) {
+				auto l = constant_of_term<BAs...>(x), r = constant_of_term<BAs...>(y);
+				return l && r && same_as_written(tau_ba<BAs...>(*l, true),
+					tau_ba<BAs...>(*r, true));
+			}
+			if (op.value.nt != other.value.nt || (!op.is(tau::bf_neg)
+				&& !op.is(tau::bf_and) && !op.is(tau::bf_or) && !op.is(tau::bf_xor)))
+				return false;
+			if (op.children_size() != other.children_size()) return false;
+			for (size_t i = 0; i < op.children_size(); ++i)
+				if (!self(self, op.child(i), other.child(i))) return false;
+			return true;
+		};
+		return same(same, ta, tb);
+	}
+	// A Boolean identity at each step needs no history. Read matching
+	// subformulas as the same letter on both sides, before deciding a
+	// single literal or unfolding a past operator. This compares values,
+	// never the independent missing occurrences of a proposed revision.
+	if (read_with_run(a) && b.nso_rr.main && a.nso_rr.rec_relations.empty()
+		&& b.nso_rr.rec_relations.empty()) {
+		tref l = element_main(a), r = element_main(b);
+		if (a.before_folding && b.before_folding) {
+			const auto lhs = top_formulas<node>(a.before_folding->get());
+			const auto rhs = top_formulas<node>(b.before_folding->get());
+			if (lhs.size() == 1 && rhs.size() == 1
+				&& !tau::get(lhs.front()).find_top(is<node, tau::ref>)
+				&& !tau::get(rhs.front()).find_top(is<node, tau::ref>))
+				l = lhs.front(), r = rhs.front();
+		}
+		if (tau::subtree_equals(l, r)) return true;
+		data_bdd bdd(data_bdd::max_ids);
+		subtree_map<node, data_bdd::id> seen;
+		std::map<std::tuple<size_t, data_bdd::id, data_bdd::id>, uint32_t> temporal;
+		uint32_t next = 0;
+		auto read = [&](auto&& self, tref f) -> data_bdd::id {
+			if (auto it = seen.find(f); it != seen.end()) return it->second;
+			poll_limits();
+			const auto& t = tau::get(f);
+			const auto& op = t[0];
+			data_bdd::id p;
+			if (t.equals_T()) p = data_bdd::T;
+			else if (t.equals_F()) p = data_bdd::F;
+			else if (op.is(tau::wff_parenthesis)) p = self(self, op.first());
+			else if (is_temporal_op(op.value.nt)) {
+				const auto x = self(self, op.first());
+				const auto y = is_binary_temporal_op(op.value.nt)
+					? self(self, op.second()) : data_bdd::F;
+				auto [it, fresh] = temporal.try_emplace(
+					std::make_tuple(static_cast<size_t>(op.get_type()), x, y), next);
+				if (fresh) ++next;
+				p = bdd.var(it->second);
+			} else if (op.is(tau::wff_and) || op.is(tau::wff_or)) {
+				const bool all = op.is(tau::wff_and);
+				p = all ? data_bdd::T : data_bdd::F;
+				for (tref c : op.children()) {
+					const auto q = self(self, c);
+					p = all ? bdd.conj(p, q) : bdd.disj(p, q);
+				}
+			} else if (is_connective(op.value.nt))
+				p = connective_value(op.value.nt, bdd,
+					[&](size_t i) { return self(self, op.child(i)); });
+			else p = bdd.var(next++);
+			seen.emplace(f, p);
+			return p;
+		};
+		const auto first = read(read, l);
+		if (first == read(read, r) && !bdd.full) return true;
+	}
 	auto form = [](const tau_ba<BAs...>& x) -> tref {
 		auto n = normalize_tau(x);
 		if (n.has_value()) return element_main(n.value());
@@ -1238,6 +1307,54 @@ result<bool> run_normalizes_to(const tau_ba<BAs...>& x, bool one) {
 	return cached_tau_ba_predicate(x, caches[one].of_reading(),
 		[&]() -> result<bool> {
 			result<bool> r;
+			using tau = tree<node>;
+			// A since needs a witness at or before this step. Every
+			// historical invariant holds there. Every recurring goal
+			// true there still needs a witness in the future, where
+			// every future invariant holds. Test these necessities
+			// before building history bits for combinations of goals.
+			const tref main = tau_ba_detail::element_main(x);
+			if (!one && !ltl_finite_reading()
+				&& tau::get(main).find_top(is_child_past_quantifier<node>)
+				&& !tau::get(main).find_top(is_quantifier<node>)
+				&& !has_division<node>(main) && tau_ba_detail::needs_no_definitions(x, main)) {
+				trefs future, past, asked;
+				for (tref f : get_cnf_wff_clauses<node>(main)) {
+					const auto& op = tau::get(f)[0];
+					if (op.is(tau::wff_always) && !has_temporal<node>(op.first()))
+						future.push_back(op.first());
+					if (op.is(tau::wff_trigger) && tau::get(op.first()).equals_F()
+						&& !has_temporal<node>(op.second())) past.push_back(op.second());
+					if (op.is(tau::wff_neg) && tau::get(op.first()).child_is(tau::wff_since)) {
+						const auto& since = tau::get(op.first())[0];
+						if (tau::get(since.first()).equals_T()
+							&& !has_temporal<node>(since.second()))
+							past.push_back(tau::build_wff_neg(since.second()));
+					}
+					if (op.is(tau::wff_since)) asked.push_back(op.second());
+				}
+				if (!future.empty() && !asked.empty()) {
+					const tref invariant = build_wff_and<node>(future);
+					for (tref f : asked) {
+						subtree_map<node, tref> impossible;
+						for (tref goal : tau::get(f).select_top(
+							is_child_temporal_quantifier<node>)) {
+							const auto& op = tau::get(goal)[0];
+							if (!op.is(tau::wff_always)
+								|| !tau::get(op.first()).child_is(tau::wff_sometimes)) continue;
+							const tref p = tau::trim2(op.first());
+							if (!has_temporal<node>(p) && is_non_temp_nso_unsat<node>(
+								tau::build_wff_and(invariant, p)).value_or(false))
+								impossible.emplace(goal, tau::_F());
+						}
+						if (impossible.empty()) continue;
+						const tref witness = rewriter::replace<node>(f, impossible);
+						if (!has_temporal<node>(witness) && is_non_temp_nso_unsat<node>(
+							tau::build_wff_and(build_wff_and<node>(past), witness))
+							.value_or(false)) return r.with_value(true);
+					}
+				}
+			}
 			TAU_TRY(tref fm, normalized_constant<node>(x.nso_rr, x.run_update));
 			const auto& t = tree<node>::get(fm);
 			return r.with_value(one ? t.equals_T() : t.equals_F());
@@ -1887,10 +2004,10 @@ static std::optional<bool> has_program_after(const tau_ba<BAs...>& x, bool one,
 }
 
 // Whether @p x is 0 (1 with @p one) as an update, whatever the run played before
-// (after_any_run). False too when this fails. One that has a program after the shortest
+// (after_any_run). No answer when this fails. One that has a program after the shortest
 // run is not 0. Longer runs are asked where that gives none and they can be told apart.
 template <typename... BAs>
-static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
+static std::optional<bool> same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 	using node = typename tau_ba<BAs...>::node;
 	after_any_run<node> shortest(true);
 	auto some = has_program_after(x, one, shortest);
@@ -1906,7 +2023,8 @@ static bool same_after_any_run(const tau_ba<BAs...>& x, bool one) {
 		after_any_run<node> any(false);
 		some = has_program_after(x, one, any);
 	}
-	return !some.value_or(true);
+	if (!some) return std::nullopt;
+	return !*some;
 }
 
 // Whether a decision from step 0 can show that the update @p x is not 0 (with @p one:
@@ -1963,10 +2081,11 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 			const scoped_value outside{ update_at_step<node>, nullptr };
 			const auto* tests = move_tests<node>::active;
 			result<bool> r;
-			bool complete = true;
+			bool complete = true, changed = false;
 			auto at_step = [&](tref f) {
 				const tref here = (*read)(f);
 				if (!here) complete = false;
+				else if (!tau::subtree_equals(here, f)) changed = true;
 				if (!here || !tests || tests->outputs.empty()) return here ? here : f;
 				// A comparison of the move alone has a truth before
 				// any future play. Keep the ordinary decision of the
@@ -1976,7 +2095,7 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 					const auto vars = tau::get(a).select_top(is<node, tau::variable>);
 					if (vars.empty() || !std::ranges::all_of(vars,
 						[&](tref v) { return tests->outputs.contains(v); })) continue;
-					auto empty = r.merge_take(tests->empty(a, {}));
+					auto empty = r.merge_take(tests->empty(a, {}, nullptr));
 					if (!empty) break;
 					known.emplace(a, *empty ? tau::_F() : tau::_T());
 				}
@@ -1990,49 +2109,49 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 			TAU_TRY(const auto after, tau_ba_detail::with_formulas(*this, at_step));
 			if (r.has_error()) return r;
 			if (set_test.changes == true) return r.with_value(!one);
-			if (complete && tests && !tests->outputs.empty())
+			if ((complete || changed) && tests && !tests->outputs.empty())
 			{
 				// Exactly the same question as below. Keep the outputs
 				// of the move free and ask where a witness exists. For
 				// one, a witness is a program in the complement.
-				auto reads = [&](tref f) {
-					return f && tau::get(f).find_top([&](tref v) {
-						return is_child<node, tau::uconst_name>(v)
-							&& tests->outputs.contains(v); });
-				};
 				const tref main = tau_ba_detail::element_main(after);
 				const tref term = tau_ba_detail::element_term_tree(after);
 				// Closing the whole element retains the ordinary decision
 				// routes, including those for unions and kept quantifiers.
-				auto closed = [after, one](const subtree_map<node, tref>& values) {
+				auto closed = [after, one, complete](const subtree_map<node, tref>& values) {
 					result<bool> r;
 					TAU_TRY(const auto fixed, tau_ba_detail::with_formulas(after,
 						[&](tref f) { return bind_parameters<node>(f, values); }));
-					return fixed.decide(one);
+					return complete ? fixed.decide(one) : tau_ba(fixed, true).decide(one);
 				};
+				const tref prefix = complete ? nullptr : one
+					? tau_ba_detail::complement_term(after) : tau_ba_detail::element_term(after);
 				if (tau_ba_detail::has_input_term(after) &&
 					tau_ba_detail::any_literal<BAs...>(term, [&](const auto& e) {
-						return reads(tau_ba_detail::element_main(e)); }))
+						return tests->reads_output(tau_ba_detail::element_main(e)); }))
 				{
 					TAU_TRY(auto set, program_set_of_term<node>(term));
 					if (one) set = program_set_expr<node>::complement(std::move(set));
 					const tau_ba_detail::literal_stream_types_scope<node> own_types(set);
 					tau_ba_detail::floating_literals_scope floating;
 					TAU_TRY(auto compiled, compile_program_set_to_decide<node>(set));
-					return tests->empty(compiled.formula, closed);
+					return tests->empty(compiled.formula, closed, prefix);
 				}
-				if (reads(main)) {
+				if (tests->reads_output(main)) {
 					TAU_TRY(tref fm, decided_constant<node>(after.nso_rr));
 					TAU_TRY(fm, second_order::operator_domain<node>(fm, one));
 					TAU_TRY(fm, constant_at_step_zero<node>(fm));
 					return tests->empty(one ? inputs_as_outputs<node>(
-						negation_decided<node>(fm)) : fm, closed);
+						negation_decided<node>(fm)) : fm, closed, prefix);
 				}
 			}
 			// With the step reader but no trial, an output parameter
 			// stays a constant of the whole set. A program chooses it
 			// once, also in a union or a complement.
 			if (complete) return after.decide(one);
+			// A missing stream in one operand cannot undo the samples
+			// already supplied to the others. The reader is off here.
+			if (changed) return tau_ba(after, true).decide(one);
 		}
 		// With the past still unspecified, even a decision of one part
 		// from step zero can change the update. It is 0 or 1 only where
@@ -2040,6 +2159,20 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 		// can show that it is not (step_zero_tells). That question is
 		// smaller: it has no clock that tells the update from the run.
 		result<bool> r;
+		const tau_ba<BAs...> alone(*this, false, written_relative);
+		// In the absence of a reader, an ordinary lookback already
+		// denotes a free pre-start sample. Only a past operator, the
+		// run clock or several witnessing paths need a common prefix.
+		if (!tau_ba_detail::reads_steps_before(alone, false)
+			&& !tau_ba_detail::decision_awaits_inputs(alone, one))
+			return alone.decide(one);
+		// This table answers only the question with a free prefix.
+		// In particular a hit can never bypass the step reader above.
+		const tref key = term ? term->get() : nso_rr.main->get();
+		static detail::trace_memos<node, bool> free_past[2];
+		const detail::decision_memo<node> memo{ free_past[one].of_reading(),
+			tau_ba_detail::needs_no_definitions(*this, key) };
+		if (auto hit = memo.find(key)) return r.with_value(*hit);
 		// The normal form of a union writes out all its intersections. Where they are more
 		// than program-set-max-disjuncts, only the question about every past is asked: it
 		// takes one choice after the other.
@@ -2051,12 +2184,15 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 		}
 		if (written) {
 			TAU_TRY(const bool shown, run_normalizes_to(*this, one));
-			if (shown) return r.with_value(true);
+			if (shown) return r.with_value(memo.keep(key, true));
 		}
-		const tau_ba<BAs...> alone(*this, false, written_relative);
-		return r.with_value(
-			(!tau_ba_detail::step_zero_tells(alone, one) || alone == one)
-			&& tau_ba_detail::same_after_any_run(alone, one));
+		if (tau_ba_detail::step_zero_tells(alone, one)) {
+			auto at_zero = alone.decide(one);
+			if (!at_zero.has_value()) return r.with_value(false);
+			if (!at_zero.value()) return r.with_value(memo.keep(key, false));
+		}
+		const auto same = tau_ba_detail::same_after_any_run(alone, one);
+		return r.with_value(same && memo.keep(key, *same));
 	}
 	if (tau_ba_detail::expression_calls(*this)) {
 		result<bool> r;
@@ -3091,7 +3227,7 @@ result<std::optional<bool>> emptiness_by_choices(tref key,
 		// If the opposite of a sign has no path to true, every
 		// intersection shares it. Test all such operands together once.
 		auto shared_fails = [&] {
-			if (!after || !branches || tried_shared) return false;
+			if (!branches || tried_shared) return false;
 			tried_shared = true;
 			choice shared;
 			auto& bdd = fn.s.bdd;
@@ -3103,7 +3239,7 @@ result<std::optional<bool>> emptiness_by_choices(tref key,
 			return !bdd.full && !shared.empty() && shared.size() < all.size()
 				&& has_none(shared).value_or(false);
 		};
-		if (shared_first && shared_fails()) return choice{};
+		if ((shared_first || each) && shared_fails()) return choice{};
 		const auto pieces = taken_apart(all);
 		left = pieces.empty();
 		if (left) return std::nullopt;

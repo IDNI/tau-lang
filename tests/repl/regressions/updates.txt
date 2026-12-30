@@ -10063,3 +10063,94 @@ the_move_and_revision_share_one_dropped_bit_across_a_union
 	> F
 	> { o1[-2]:bv[1] = 0 && G (o1[t]:bv[1] = 1) }:tau | { o1[-2]:bv[1] = 1 && G (o1[t]:bv[1] = 1) }:tau
 	> F
+
+# P && (P || R) and P agree on every trace, with the same reading
+# of the past on each side. The inclusion makes i1 an update carrier.
+a_carried_value_obeys_absorption_inside_always
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (o1[t]:bv[1] = 1 <-> i1[t] = { always ((o2[t-1]:bv[1] = 0) && (O (o2[t]:bv[1] = 1))) }:tau) && G ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> always (((O (o2[t]:bv[1] = 1)) && (o2[t-1]:bv[1] = 0)) && (((O (o2[t]:bv[1] = 1)) && (o2[t-1]:bv[1] = 0)) || (o2[t]:bv[1] = 0)))
+
+# Exchange the values and move the read back one more step.
+absorption_in_the_other_operand_with_a_two_step_read
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (o1[t]:bv[1] = 1 <-> i1[t] = { G (((O (o2[t]:bv[1] = 1)) && o2[t-2]:bv[1] = 0) && (((O (o2[t]:bv[1] = 1)) && o2[t-2]:bv[1] = 0) || o2[t]:bv[1] = 0)) }:tau) && G ((i1[t] <= { G (o6[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> G (o2[t-2]:bv[1] = 0 && O (o2[t]:bv[1] = 1))
+
+# Swapping the sides of equivalence or disjunction and negating
+# twice leaves truth unchanged. The value also equals F. At t = 0
+# once must hold and from t = 1 it must fail, which is impossible.
+a_carried_equivalence_uses_one_past_on_both_sides
+	right o1 1 1
+	> i1:tau := in console
+	> run 2 steps always (((i1[t] = { always (!(((O (o2[t]:bv[1] = 0)) <-> [t >= 1]) || (o2[t-1]:bv[1] = 0))) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> always (!((o2[t-1]:bv[1] = 0) || (!![t >= 1] <-> !!(O (o2[t]:bv[1] = 0)))))
+	> F
+
+# The same identity with values exchanged, now inside complement.
+a_carried_complement_preserves_equivalence_with_a_past
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (o1[t]:bv[1] = 1 <-> i1[t] = { G (!((o2[t-1]:bv[1] = 0) || (!![t >= 1] <-> !!(O (o2[t]:bv[1] = 0))))) }:tau') && G ((i1[t] <= { G (o6[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> { G (!(((O (o2[t]:bv[1] = 0)) <-> [t >= 1]) || o2[t-1]:bv[1] = 0)) }:tau'
+
+# Adding the same input-dependent set to both sides preserves equality.
+a_carried_union_preserves_absorption_with_a_past
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (o1[t]:bv[1] = 1 <-> i1[t] = ({ G (o2[t-1]:bv[1] = 0 && O (o2[t]:bv[1] = 1)) }:tau | { G (o4[t]:bv[1] = i3[t]:bv[1]) }:tau)) && G ((i1[t] <= { G (o6[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> { G (((O (o2[t]:bv[1] = 1)) && o2[t-1]:bv[1] = 0) && (((O (o2[t]:bv[1] = 1)) && o2[t-1]:bv[1] = 0) || o2[t]:bv[1] = 0)) }:tau | { G (o4[t]:bv[1] = i3[t]:bv[1]) }:tau
+
+# No step can witness the once. Historically both local bits are
+# zero and forever both recurring goals are excluded.
+ta_wrong_today_two_steady_goals_of_two_outputs
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (o1[t]:bv[1] = 1 <-> i1[t] = 0) && G ((i1[t] <= { G (o6[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
+	> G (o5[t]:bv[1] = 0 && o8[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O ((G F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F (o8[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
+
+# The right operand already holds at the new origin. The old rule
+# for another output stays in force.
+since_at_the_new_origin_keeps_an_unrelated_rule
+	right no no update was performed
+	right o1 x 1 1
+	right o2 1 1 1
+	> i0 : tau := in console
+	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] = 1) && ((o1[t]:bv[1] = 0) S [t = 0])
+	> F
+	> F
+
+# The most recent o5 is zero. Its value settles the once and the
+# starred copy. After three more steps the goal sees only new o5
+# samples and can always be met by writing one on o7.
+a_dropped_prefix_cannot_block_eventually_always
+	needs ltlsynt
+	input i7 0 0 0 0 0 0
+	right no no update was performed
+	right o6 x x x x 0 0
+	> set revision-history-steps 1
+	> i0:tau := in console
+	> i7:sbf := in file("i7")
+	> run 6 steps G (u[t] = i0[t])
+	> always o5[t]:sbf = i7[t]:sbf
+	> F
+	> F
+	> (always (o6[t]:sbf = o5[t-1*]:sbf && (O (o5[-1]:sbf = 0)))) && (sometimes (always (o7[t]:sbf = 1 || o5[t-3]:sbf = 1)))
+	> F
+	> F
+
+# A fixed read never leaves the window of the goal. The program
+# writing zero forever distinguishes the two old values.
+a_fixed_dropped_sample_still_matters_to_eventually_always
+	needs ltlsynt
+	right text no update was performed
+	right o5 0 0 0
+	> set revision-history-steps 1
+	> i0:tau := in console
+	> run 3 steps G (u[t] = i0[t] && o5[t]:bv[1] = 0)
+	> F
+	> F G (o7[t]:bv[1] = 1 || o5[-2]:bv[1] = 1)
+	> F

@@ -154,21 +154,45 @@ outputs. Two tests may have different witnesses, so an offer that is
 empty at zero and universal at one passes neither `u = 0` nor `u = 1`.
 
 A game can decide a test with its parameters fixed even when it
-supplies no condition on them. In that case the interpreter asks
-the ordinary set decision with the proposed values in all the
-quotations at once. A bit is determined by its zero test. For a
+supplies no condition on them. First try the bounds of the temporal
+verdict with the parameters free. A program for a stronger formula
+also works for the offer, and losing a weaker formula proves the
+offer empty there. Both conclusions apply throughout the conditions
+returned by the respective games. A closed question substitutes the
+proposed values in all the quotations at once. Its answer extends to
+other moves only with a proof that they ask the same question.
+
+A bit is determined by its zero test. For a
 dense order, comparisons to the named points and to each other give
 the positions that matter. In an atomless Boolean algebra the
 corresponding information is which cells cut out by the values and
-the constants are empty. Where those distinctions do not determine
-the answer, the search can try either truth and checks it on the
-proposed move. No unconfirmed truth can justify a move.
+the constants are empty. For a group of comparisons that reads
+only the current inputs and outputs of the future game, compare
+the moves available in one round. Each input must have a matching
+input with the same possible vectors of comparison truths as the
+outputs vary, in both directions. The player can then match each
+round and preserve the whole sequence of truths. Quantification
+expresses this test even for wide words. A shifted stream or a name
+bound across time can tie rounds together. Where neither proof
+applies the search still checks any trial truth on the proposed
+move, and an undecided trial cannot certify a move.
 
 Each skipped input has one value per step and the program must
 work for every value of that input. Only a question with the values
 substituted can be reused across steps. Where the history is still
 unspecified, `run_normalizes_to` and `same_after_any_run` can establish
-an answer across histories. See
+an answer across histories. These answers have their own tables for
+zero and one, keyed by the set expression or literal and the trace
+semantics. A definition that can change prevents reuse. The reader
+supplies the move and past before this lookup. The conditions on
+outputs live for only one step.
+
+Equivalent Boolean bodies under the same temporal operator agree
+with every prefix. A shared decision diagram gives matching
+comparisons and temporal subformulas the same letter on both sides.
+The same set operation preserves equality of its operands. This is
+a comparison of values, separate from deciding which occurrences in
+a written update could read a missing step. See
 [revision](revision.md) for the conditions and the use of the actual past.
 
 When comparing the two sides of `u[t] = i1[t]`, `same_as_written` can
