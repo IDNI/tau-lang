@@ -69,3 +69,57 @@ the_pipeline_compares_a_written_value_at_each_move
 a_written_value_required_nonempty_is_still_compared_at_the_move
 	right o1 1
 	> run 1 steps G (o2[t]:bv[1] = 1 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0 && ((u[t] = 1) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)
+
+# The same forced move with no goal still makes the test of o2 true.
+a_written_value_is_full_without_a_goal
+	right o1 1
+	> run 1 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 0 }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1))
+
+# The constant play o2 = 0, u = 1, o1 = 1 witnesses satisfiability.
+sat_can_play_the_written_value_of_the_move
+	right T
+	> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 0 }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1))
+
+# Adding the goal only requires setting o3 once. Even requiring u = 1
+# outright is possible, since every move has o2 = 0.
+sat_can_require_the_written_value_to_be_full_beside_a_goal
+	right T
+	> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 0 }:tau && u[t] = 1) && F (o3[t]:bv[1] = 1)
+
+# No output works. For o1 = 0 the update is full and requires o1 = 1.
+# For o1 = 1 it is empty and requires o1 = 0.
+sat_must_meet_the_test_of_the_output_it_chooses
+	right F
+	> sat G (u[t] = { o1[-1]:bv[1] = 0 }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1))
+
+# On every trace, if u equals that set, its fullness says exactly that
+# the bit of the same step is zero. No choice of u violates the implication.
+valid_compares_a_written_value_with_the_same_output
+	right T
+	> valid G ((u[t] = { o2[-1]:bv[1] = 0 }:tau) -> ((u[t] = 1) <-> o2[t]:bv[1] = 0))
+
+# Counterexample search chooses the input too. The bit it chooses for
+# i2 is the very bit whose value makes the written set empty.
+valid_keeps_the_input_read_by_the_written_value
+	right T
+	> valid G ((u[t] = { i2[-1]:bv[1] = 0 }:tau) -> ((u[t] = 0) <-> i2[t]:bv[1] = 1))
+
+# Even when the bits differ, each valuation of i2,i4 fixes both sets.
+# Their equality is exactly equality of the bits.
+valid_compares_two_written_values_at_one_move
+	right T
+	> valid G ((u[t] = { i2[-1]:bv[1] = 1 }:tau) -> ((u[t] = { i4[-1]:bv[1] = 1 }:tau) <-> i2[t]:bv[1] = i4[t]:bv[1]))
+
+# o3[0] belongs to the new program. The programs starting with the
+# last o2 are exactly those starting with zero iff this o2 is zero.
+valid_keeps_the_future_read_in_the_written_value
+	right T
+	> valid G ((u[t] = { o3[0]:bv[1] = o2[-1]:bv[1] }:tau) -> ((u[t] = { o3[0]:bv[1] = 0 }:tau) <-> o2[t]:bv[1] = 0))
+
+# The same play witnesses the rule beside an independent goal on o3.
+# This time ask the pipeline to decide it without requesting any moves.
+the_pipeline_can_decide_the_written_value_beside_a_goal
+	needs ltlsynt
+	flags --ltl-fixpoint-route off
+	right T
+	> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 0 }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)

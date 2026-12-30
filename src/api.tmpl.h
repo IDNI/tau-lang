@@ -3992,6 +3992,13 @@ result<bool> verdict_of_tree(tref fm, bool started, tree_question question,
 		// A strategy of the weaker reading alone must not be exported.
 		bool first = true;
 		return decide_divisions<node>(f, [&](tref reading) {
+			// Give the decision and its self-check the same move. In
+			// particular, valid has yet to rename the inputs of that move.
+			if constexpr (pack_has_tau_ba_v<node>) if (reading) {
+				const use_hooks_guard<node> keep(false);
+				reading = written_values_at_step<node>(reading,
+					with_updates_marked<node>(reading, nullptr));
+			}
 			if (std::exchange(first, false)) return decide(reading);
 			strategy_export_scope discard;
 			return decide(reading);

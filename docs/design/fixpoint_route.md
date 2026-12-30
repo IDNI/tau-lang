@@ -198,16 +198,16 @@ executable strategy.
 
 **Written updates.** A rule can hand `u` a value that reads the run.
 At step `s` its first step is `s+1`, so its `o2[-1]` reads `o2[s]`.
-Before any code window for a strategy, `solve_data_game` finds the
+Before any code window, `solve_data_game` finds the
 values marked `run_update`. The same decision applies to a trial, the
-first and rebuilt tables, and games from the pipeline. A class of one
+first and rebuilt tables, verdicts and games from the pipeline. A class of one
 stream already commits to the answers to *all* its comparisons. In
 particular a row for `u = C` can also require `u != 0` from another
 branch, even on a step where C is empty.
 
-Where a comparison can affect the move, each distinct written value
-stands in the game as a private input. Occurrences share the input.
-A win for all such inputs supplies moves for their actual values. The
+For a run where a comparison can affect the move, each distinct written
+value stands in the game as a private input. Occurrences share the input.
+A win for all such inputs supplies candidate moves. The
 player supplies the text at the step, when the interpreter can read
 the played prefix and check a proposed output against the move that
 produced it. A loss or a condition on only some rigid constants cannot
@@ -222,6 +222,27 @@ Copying a text satisfies its equality even if two names happen to
 denote the same set. A loss on names alone proves nothing, since those
 two sets might coincide. This lets a rule pass on a large update
 without deciding its contents or adding an input to the table.
+
+A verdict needs the relation between the value and the move even
+when no interpreter will play it. For instance, let C test that
+`o1[-1] = 0`. Requiring `u = C` and `(u = 1) <-> o1 = 1` on a bit
+has no solution. Giving the player an arbitrary C in advance would
+allow a spurious choice of `o1`.
+
+`verdict_of_tree` marks the same update carriers as the interpreter.
+`written_values_at_step` uses `unplayed_steps` to expose the samples
+of the enclosing rule, before separate games can lose a dependency or
+`valid` renames an input for counterexample search. For example, the
+equality with C becomes `o1[t] = 0 ? u[t] = 1 : u[t] = 0`. Repeated
+uses of the same sample read the same stream and step. A test solely
+of samples splits on its truth, regardless of the size of their type.
+If a test also reads the new program's own steps, a small finite
+sample can be replaced by each of its values under the corresponding
+guard. The new program's reads stay inside the value. The resulting
+formula goes to the ordinary decision and its self-check. If a
+specialization cannot be completed, the original question stays in
+place. This includes past operators inside a value, a clock of the
+run, or a mixed comparison beyond the tabulation budget.
 
 **The formula is read as written.** The reduction reads every connective
 without first converting the formula to normal form. Each rewrite preserves
