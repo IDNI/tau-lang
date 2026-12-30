@@ -1,0 +1,58 @@
+# A value chosen once for all later steps, `ex a G (o1[t] = a)`, is what the equation says at
+# the first step where it holds. A Boolean equation has many writings that say the same.
+
+# a is o1 at step 3, however the equation is written, and o1 keeps it: at step 3 the input
+# is known. Each writing says o1 = a.
+one_value_for_later_steps_written_as_a_product
+	right T
+	> realizable (ex a:sbf (G ([t >= 3] -> ((o1[t]:sbf & a) | (o1[t]:sbf' & a')) = 1))) && (G ([t >= 3] -> o1[t]:sbf = i1[3]:sbf))
+
+one_value_for_later_steps_written_as_a_difference
+	right T
+	> realizable (ex a:sbf (G ([t >= 3] -> ((o1[t]:sbf & a') | (o1[t]:sbf' & a)) = 0))) && (G ([t >= 3] -> o1[t]:sbf = i1[3]:sbf))
+
+one_value_for_later_steps_written_as_two_inclusions
+	right T
+	> realizable (ex a:sbf (G ([t >= 3] -> (o1[t]:sbf & a' = 0 && o1[t]:sbf' & a = 0)))) && (G ([t >= 3] -> o1[t]:sbf = i1[3]:sbf))
+
+two_values_for_later_steps_in_one_equation
+	right T
+	> realizable (ex a:sbf ex b:sbf (G ([t >= 3] -> ((o1[t]:sbf ^ a) | (o2[t]:sbf ^ b)) = 0))) && (G ([t >= 3] -> o1[t]:sbf = i1[3]:sbf))
+
+# The value is that of step 2, where the input of step 3 is not known.
+one_value_named_before_the_input_that_it_must_be
+	right F
+	> realizable (ex a:sbf (G ([t >= 2] -> ((o1[t]:sbf & a') | (o1[t]:sbf' & a)) = 0))) && (G ([t >= 3] -> o1[t]:sbf = i1[3]:sbf))
+
+# One value for all steps cannot follow an input that changes.
+one_value_for_later_steps_that_an_input_changes
+	right F
+	> realizable (ex a:sbf (G ([t >= 3] -> ((o1[t]:sbf & a') | (o1[t]:sbf' & a)) = 0))) && (G ([t >= 3] -> o1[t]:sbf = i1[t]:sbf))
+
+# One inclusion names no value, but 1 is above every output.
+one_value_above_all_later_outputs
+	right T
+	> realizable (ex a:sbf (G ([t >= 3] -> o1[t]:sbf & a' = 0))) && (G ([t >= 3] -> o1[t]:sbf = i1[t]:sbf))
+
+# For every a the output differs from it at some step: it plays two values in turn.
+no_value_is_kept_by_an_output_written_as_a_difference
+	right T
+	> realizable all a:sbf (F ([t >= 3] && ((o1[t]:sbf & a') | (o1[t]:sbf' & a)) != 0))
+
+# A table over an algebra without end cannot be listed. Its entries are those of step 3.
+one_table_for_later_steps_with_one_place
+	right T
+	> realizable (ex f:bf<sbf>[1->1] (G ([t >= 3] -> f = o1[t]:bf<sbf>[1->1]))) && (G ([t >= 3] -> o1[t]:bf<sbf>[1->1](1) = i1[3]:sbf))
+
+one_table_for_later_steps_with_two_places
+	right T
+	> realizable (ex f:bf<sbf>[2->1] (G ([t >= 3] -> f = o1[t]:bf<sbf>[2->1]))) && (G ([t >= 3] -> o1[t]:bf<sbf>[2->1](1,0) = i1[3]:sbf))
+
+one_table_named_before_the_input_that_it_must_hold
+	right F
+	> realizable (ex f:bf<sbf>[1->1] (G ([t >= 2] -> f = o1[t]:bf<sbf>[1->1]))) && (G ([t >= 3] -> o1[t]:bf<sbf>[1->1](1) = i1[3]:sbf))
+
+# Eight bits in one equation have 256 values together. Each is named by its own part.
+eight_bits_for_later_steps_in_one_equation
+	right T
+	> realizable (ex a:bv[1] ex b:bv[1] ex c:bv[1] ex d:bv[1] ex e:bv[1] ex f:bv[1] ex g:bv[1] ex h:bv[1] (G ([t >= 2] -> ((o1[t]:bv[1] ^ a) | (o2[t]:bv[1] ^ b) | (o3[t]:bv[1] ^ c) | (o4[t]:bv[1] ^ d) | (o5[t]:bv[1] ^ e) | (o6[t]:bv[1] ^ f) | (o7[t]:bv[1] ^ g) | (o8[t]:bv[1] ^ h)) = 0))) && (G ([t >= 2] -> o1[t]:bv[1] = i1[2]:bv[1]))
