@@ -16,6 +16,7 @@
 #include <map>
 #include <optional>
 #include <random>
+#include <ranges>
 #include <set>
 #include <sstream>
 #include <string>
@@ -2068,5 +2069,52 @@ TEST_SUITE("sets of programs, by the runs of the core") {
 		core_runs r;
 		run_game_maker<letters> make(r.l);
 		CHECK(!r.expand(make.made()).won());
+	}
+}
+
+// Members with moves to others, each with a label. Two members play alike where they
+// have the same labels to members that play alike.
+struct moved {
+	std::vector<std::vector<std::pair<size_t, int>>> to;
+	std::vector<size_t> block;
+	size_t count, questions = 0;
+
+	explicit moved(size_t n) : to(n), block(n), count(1) {}
+	auto moves() {
+		return [this](size_t i) {
+			++questions;
+			std::set<std::pair<size_t, int>> out;
+			for (const auto& [x, label] : to[i]) out.emplace(block[x], label);
+			return out;
+		};
+	}
+	size_t by_targets() {
+		return refine_by_targets(block, count, moves(), [this](size_t i) {
+			return to[i] | std::views::transform(&std::pair<size_t, int>::first); });
+	}
+};
+
+TEST_SUITE("what plays alike") {
+	TEST_CASE("the classes are those of rounds over all members") {
+		std::mt19937 random(7);
+		auto below = [&](size_t n) { return static_cast<size_t>(random() % n); };
+		for (int i = 0; i < 2000; ++i) {
+			moved all(1 + below(12));
+			for (auto& moves : all.to)
+				for (size_t k = below(4); k > 0; --k)
+					moves.emplace_back(below(all.to.size()), below(2) ? 1 : 0);
+			all.count = initial_blocks(all.block, [&](size_t) { return below(3); });
+			moved some = all;
+			const size_t classes = refine_by_moves(all.block, all.count, all.moves());
+			CHECK(some.by_targets() == classes);
+			CHECK(some.block == all.block);
+		}
+	}
+	TEST_CASE("a long chain asks each member a few times") {
+		constexpr size_t n = 4096;
+		moved chain(n);
+		for (size_t i = 1; i < n; ++i) chain.to[i].emplace_back(i - 1, 0);
+		CHECK(chain.by_targets() == n);
+		CHECK(chain.questions <= 3 * n);
 	}
 }
