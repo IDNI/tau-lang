@@ -180,7 +180,7 @@ an_odd_word_keeps_the_written_value_full_across_steps
 	right o2 1 3 5
 	> run 3 steps o2[0]:bv[4] = {1} && G ([t > 0] -> o2[t]:bv[4] = o2[t-1]:bv[4] + {2}) && G (u[t] = { (o2[-1]:bv[4] & {1}:bv[4]) = {1}:bv[4] }:tau && u[t] = 1 && u[t] != 0)
 
-# Before the move o2 is 0, so the value is empty for either value of i9, which no step reads.
+# Before the move o2 is 0, so the value is empty for either value of i9.
 unread_bit_does_not_free_a_forced_output
 	right F
 	> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 && i9[-1]:bv[1] = 1 }:tau && u[t] != 0)
@@ -190,14 +190,15 @@ value_beside_an_unread_bit_is_0_where_the_output_rules_it_out
 	right T
 	> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 && i9[-1]:bv[1] = 1 }:tau && u[t] = 0)
 
-# With o2 = 1 the value has a program for one of the two bits, which is enough for `!=`.
-value_beside_an_unread_bit_is_0_exactly_where_the_output_is
-	right T
+# The run reads i9 for the value, and an input counts as it arrived: with o2 = 1 and i9 = 0
+# the value is 0.
+value_with_an_input_of_its_own_can_be_0_where_the_output_is_1
+	right F
 	> valid G ((u[t] = { o2[-1]:bv[1] = 1 && i9[-1]:bv[1] = 1 }:tau) -> (!(u[t] = 0) <-> o2[t]:bv[1] = 1))
 
 # The same with the input of the move.
-value_beside_an_unread_bit_is_0_exactly_where_the_input_is
-	right T
+value_with_an_input_of_its_own_can_be_0_where_the_other_input_is_1
+	right F
 	> valid G ((u[t] = { i2[-1]:bv[1] = 1 && i9[-1]:bv[1] = 1 }:tau) -> ((u[t] != 0) <-> i2[t]:bv[1] = 1))
 
 # At o2 = 1 both values ask for the very same bit.
@@ -224,3 +225,160 @@ value_that_reads_two_steps_back_can_run
 	right o2 0 0 0
 	> run 3 steps G (o2[t]:bv[1] = 0 && ([t > 0] -> (u[t] = { o2[-2]:bv[1] = 1 }:tau && u[t] = 0)))
 	> q
+
+# An input that the rule does not name outside the braces. README, Comparing
+# updates: the inputs of a step count as they arrived. In a set written at
+# step s, i2[-1] is i2[s].
+
+# Row by row both bits are 1 at step 3 only, so the set is empty at the steps before.
+two_inputs_only_one_set_names
+	right o1 1 1 1 0
+	input i2 0 0 1 1
+	input i4 0 1 0 1
+	> i2:bv[1] := in file("i2")
+	> i4:bv[1] := in file("i4")
+	> run 4 steps G (u[t] = { i2[-1]:bv[1] = 1 && i4[-1]:bv[1] = 1 }:tau && (u[t] = 0 <-> o1[t]:bv[1] = 1))
+
+# A union is empty where both sides are, at step 0 only.
+union_of_sets_that_alone_name_their_inputs
+	right o1 1 0 0 0
+	input i2 0 0 1 1
+	input i4 0 1 0 1
+	> i2:bv[1] := in file("i2")
+	> i4:bv[1] := in file("i4")
+	> run 4 steps G (u[t] = { i2[-1]:bv[1] = 1 }:tau | { i4[-1]:bv[1] = 1 }:tau && (u[t] = 0 <-> o1[t]:bv[1] = 1))
+
+# The set holds every program where i2 is 1 and none where it is 0, its complement the reverse.
+complement_of_a_set_that_alone_names_its_input
+	right o1 0 1
+	input i2 0 1
+	> i2:bv[1] := in file("i2")
+	> run 2 steps G (u[t] = { i2[-1]:bv[1] = 1 }:tau' && (u[t] = 0 <-> o1[t]:bv[1] = 1))
+
+# A definition stands for what it says.
+set_in_a_definition_alone_names_its_input
+	right o1 1 0
+	input i2 0 1
+	> i2:bv[1] := in file("i2")
+	> c() := { i2[-1]:bv[1] = 1 }:tau
+	> run 2 steps G (u[t] = c() && (u[t] = 0 <-> o1[t]:bv[1] = 1))
+
+# Step 0 writes 0. Then i2 is 1 at step 1 and 0 at step 2.
+input_only_a_set_under_a_clock_names
+	right o1 1 0 1
+	input i2 0 1 0
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (([t = 0] -> u[t] = 0) && ([t > 0] -> u[t] = { i2[-1]:bv[1] = 1 }:tau) && (u[t] = 0 <-> o1[t]:bv[1] = 1))
+
+# Both sets are all programs or none, so they are equal where the two bits are.
+two_sets_compared_each_alone_names_its_input
+	right o1 1 0 0 1
+	input i2 0 0 1 1
+	input i4 0 1 0 1
+	> i2:bv[1] := in file("i2")
+	> i4:bv[1] := in file("i4")
+	> run 4 steps G (u[t] = { i2[-1]:bv[1] = 1 }:tau && ((u[t] = { i4[-1]:bv[1] = 1 }:tau) <-> o1[t]:bv[1] = 1))
+
+# The set is not empty only if the move plays o2 = i2.
+output_has_to_follow_the_input_only_the_set_names
+	right o2 0 1 1
+	input i2 0 1 1
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (u[t] = { i2[-1]:bv[1] = o2[-1]:bv[1] }:tau && u[t] != 0)
+
+# The offer has a program, so o1 is 0 at step 0. The rule goes on beside o5 = 1: i2 is 0 at
+# step 1 and 1 at step 2.
+input_only_the_set_names_after_an_update
+	right o1 0 1 0
+	right o5 x 1 1
+	input i2 0 0 1
+	> i0:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (([t = 0] -> u[t] = i0[t]) && ([t > 0] -> u[t] = { i2[-1]:bv[1] = 1 }:tau) && (u[t] = 0 <-> o1[t]:bv[1] = 1))
+	> G (o5[t]:bv[1] = 1)
+
+# The update holds from step 1 on. README, Row k of an input file is the value of step k.
+update_brings_the_set_that_alone_names_its_input
+	right o1 x 1 0
+	input i2 0 0 1
+	> i0:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G ([t = 0] -> u[t] = i0[t])
+	> G (u[t] = { i2[-1]:bv[1] = 1 }:tau && (u[t] = 0 <-> o1[t]:bv[1] = 1))
+
+# A comparison of the input with the first step of the new program. The two sets are the same
+# where i2 is 0. The set written at step s plays o3[s+1] = i2[s].
+input_only_the_set_names_beside_a_step_of_the_new_program
+	right o1 1 0 0
+	right o3 x 0 1
+	input i2 0 1 2
+	> i2:bv[2] := in file("i2")
+	> run 3 steps G (u[t] = { o3[0]:bv[2] = i2[-1]:bv[2] }:tau && ((u[t] = { o3[0]:bv[2] = 0 }:tau) <-> o1[t]:bv[1] = 1))
+
+# The same over a type with too many values to try each.
+wide_input_only_the_set_names_beside_a_step_of_the_new_program
+	right o1 1 0 1
+	right o3 x 0 7
+	input i2 0 7 0
+	> i2:bv[8] := in file("i2")
+	> run 3 steps G (u[t] = { o3[0]:bv[8] = i2[-1]:bv[8] }:tau && ((u[t] = { o3[0]:bv[8] = 0 }:tau) <-> o1[t]:bv[1] = 1))
+
+# i2 can be 0, and then the set is empty. No step starts.
+input_only_the_set_names_can_empty_it_run
+	right refused
+	right text not executable: it is unrealizable
+	right no o1\[0\] :=
+	input i2 1 1
+	> i2:bv[1] := in file("i2")
+	> run 2 steps G (u[t] = { i2[-1]:bv[1] = 1 }:tau && u[t] != 0 && o1[t]:bv[1] = 1)
+
+input_only_the_set_names_can_empty_it_sat
+	right F
+	> sat G (u[t] = { i2[-1]:bv[1] = 1 }:tau && u[t] != 0)
+
+# o1 follows i2, whatever comes. The check of the T plays the program.
+output_tells_whether_the_set_is_empty_sat
+	right T
+	> sat G (u[t] = { i2[-1]:bv[1] = 1 }:tau && (u[t] = 0 <-> o1[t]:bv[1] = 1))
+
+# With i9 named in the rule the set is empty exactly where one of the two bits is 0.
+set_of_two_bits_is_empty_where_one_is_0
+	right T
+	> valid G ((u[t] = { o2[-1]:bv[1] = 1 && i9[-1]:bv[1] = 1 }:tau) -> ((u[t] = 0) <-> (o2[t]:bv[1] = 0 || i9[t]:bv[1] = 0)))
+
+# i2 = 5 is frozen at step 0 and nothing is written later.
+frozen_input_with_an_else
+	right o1 x 5 5 5
+	input i1 1 0 0 0
+	input i2 5 6 7 8
+	> i1:bv[1] := in file("i1")
+	> i2:bv[8] := in file("i2")
+	> run 4 steps G ((i1[t]:bv[1] = 1 -> u[t] = { G (o1[t]:bv[8] = i2[-1]:bv[8]) }:tau) && (i1[t]:bv[1] = 0 -> u[t] = 0))
+
+# Two frozen values of 16 each. A table would have 256 sets.
+two_frozen_inputs_with_an_else
+	right o1 x 5 5
+	right o3 x 9 9
+	input i1 1 0 0
+	input i2 5 1 1
+	input i4 9 2 2
+	> i1:bv[1] := in file("i1")
+	> i2:bv[4] := in file("i2")
+	> i4:bv[4] := in file("i4")
+	> run 3 steps G ((i1[t]:bv[1] = 1 -> u[t] = { G (o1[t]:bv[4] = i2[-1]:bv[4] && o3[t]:bv[4] = i4[-1]:bv[4]) }:tau) && (i1[t]:bv[1] = 0 -> u[t] = 0))
+
+# The set is not empty only if the move plays o2 = 1. Then o3 repeats i2 one step later.
+wide_input_beside_an_output_the_move_has_to_play
+	right o2 1 1 1
+	right o3 x 5 6
+	input i2 5 6 7
+	> i2:bv[8] := in file("i2")
+	> run 3 steps G (u[t] = { o2[-1]:bv[1] = 1 && o3[0]:bv[8] = i2[-1]:bv[8] }:tau && u[t] != 0)
+
+# In a set written at step s, i2[-2] is i2[s-1]. At step 0 that is before the run, and as in
+# r4_a_stream_played_but_not_named the set is not empty there. Then i2 is 0, then 1.
+input_two_steps_back
+	right o1 0 1 0
+	input i2 0 1 0
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (u[t] = { i2[-2]:bv[1] = 1 }:tau && (u[t] = 0 <-> o1[t]:bv[1] = 1))
