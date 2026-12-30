@@ -21,7 +21,7 @@ The draws cover clocks, fixed and shifted reads, stars, bit quantifiers, goals, 
 
 ## Comparing two offers
 
-[compared.py](compared.py) writes [156 questions](../repl/regressions/compared_judged.txt).
+[compared.py](compared.py) writes [168 questions](../repl/regressions/compared_judged.txt).
 From the repository root, run `python3 -B tests/update_oracle/compared.py` to regenerate
 them, or add `--check` to check the file without writing it. The default seed is
 30122026. Each adjacent pair exchanges the operands. For a difference the
@@ -61,6 +61,12 @@ to neither set of programs with a fixed first reply.
   check whether the rule changed, including the return of the old rule
   after a demand on step zero alone. In these draws any dependence on a
   discarded or absent sample also leaves no common program.
+* In six draws the two sides of a meet exclude each other at each past, so
+  `u[t] = 0` is wanted true. Both ask for the same reply, one where the
+  sample is a bit p and the other where it is not. Read apart, the samples
+  would leave a program. The sample is a discarded output or an unread
+  input, also beside a stream that never existed, and each time also
+  beside a past operator that looks back before step 0.
 * For a comparison, evaluate the relation on each pair of sets first.
   For `<=` and `=` the bit `o3` reports whether **every** past passes. `!=`
   holds exactly where `=` does not
@@ -69,6 +75,6 @@ to neither set of programs with a fixed first reply.
   identify the implementation choice throughout.
 
 The generator checks the split of 56 true and 28 false comparisons and 36
-taken and 36 refused offers. Of the refusals, 28 require the warning to
+taken, 36 refused and 12 empty offers. Of the refusals, 28 require the warning to
 name `i2`. Eight depend on missing or discarded history. No draw needs
 a ruling on a single sample that was both unread and discarded.
