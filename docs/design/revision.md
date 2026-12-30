@@ -598,6 +598,14 @@ An update written at step s holds from step s+1, which is its own step 0.
   samples. `as_typed_` and `before_folding` retain even
   `o9[t-1] = o9[t-1]`. A comparison missing one read stays open even
   if another read could settle the simplified expression.
+  For the same reason a value that the run carries to `u` gets no
+  normal form where it can miss a read (`normalize_tau`). Over one bit
+  the normal form of `o9[t-1] != 1` is `o9[t-1] = 0`, which is another
+  comparison there, and the move chosen for the first would fail the
+  test of the second. An input that the run never had is no stream of
+  the run and gives a comparison no truth of its own. Its value is one
+  constant for all sets, unless a set beside it is compared after every
+  past: then it is a read of that past in all of them.
 - **The whole offer counts.** A single specification is checked on
   all continuations with the values already played in place. In a
   union, meet or complement ask whether one program can belong to

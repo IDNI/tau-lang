@@ -2212,8 +2212,12 @@ result<bool> tau_ba<BAs...>::decide(bool one) const {
 				return sets;
 			};
 			auto sets = read_sets(unplayed_past::written);
-			TAU_TRY(const auto after, given && !complete
+			const bool sampled = given;
+			TAU_TRY(const auto after, sampled && !complete
 				? read_sets(unplayed_past::named) : std::move(sets));
+			// Then only unread inputs were put in. A set that is compared after every
+			// past can read them too, and reads them there as they stand.
+			if (!sampled && !complete) changed = false;
 			if (r.has_error()) return r;
 			if ((complete || changed) && tests && !tests->outputs.empty())
 			{
@@ -2545,9 +2549,13 @@ result<tau_ba<BAs...>> normalize_tau(const tau_ba<BAs...>& fm) {
 				tau_ba_detail::marked_written_relative(
 					tau_ba<BAs...>(rewriter::rules{}, applied, t),
 					fm.written_relative), true));
-		TAU_TRY(tref normalized, normalizer_keeping_parts<node>(applied));
+		// A comparison that misses its read has a truth of its own. A normal form can
+		// write another one for it, over one bit `x = 0` for `x != 1`.
+		if (!tau_ba_detail::reads_steps_before<node>(applied, true, false)) {
+			TAU_TRY(applied, normalizer_keeping_parts<node>(applied));
+		}
 		return r.with_value(tau_ba<BAs...>(
-			tau_ba<BAs...>(tree<node>::geth(normalized)), true,
+			tau_ba<BAs...>(tree<node>::geth(applied)), true,
 			fm.written_relative, fm.before_folding));
 	}
 	// An expression is normalized literal by literal and keeps its term:

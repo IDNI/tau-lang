@@ -5892,21 +5892,24 @@ tref interpreter<node>::update_literal_at_step(tref fm,
 	// in order to discover that the run never had its outputs.
 	bool supplied = clock;
 	if (!clock) {
-		bool before = false;
+		bool before = false, only_inputs = true;
 		for (tref v : tau::get(fm).select_top(is_child<node, tau::io_var>)) {
 			if (is_io_initial<node>(v) ? !fixed_before_start<node>(v)
 				: !past && !get_io_var_shift<node>(v)) continue;
 			before = true;
 			const auto& name = get_var_name<node>(v);
-			if (tau::get(v).is_input_variable() || is_reserved_stream_name(name)
+			if (inputs.contains(canonize<node>(v)) || is_reserved_stream_name(name)
 				|| outputs.contains(canonize<node>(v)) || stream_since_.contains(name)
 				|| history_.has_stream(name)) { supplied = true; break; }
+			// An input that no step read has one value there, for all sets.
+			if (!tau::get(v).is_input_variable()) only_inputs = false;
 		}
 		if (!past && !before) return fm;
 		// Such a set is compared after every past, unless another one
 		// beside it has truths for what nobody played (tau_ba::decide).
 		// In a comparison only the run clock can supply a date here.
-		if (before && !supplied && reading_unplayed != unplayed_past::named
+		if (before && !supplied && !only_inputs
+			&& reading_unplayed != unplayed_past::named
 			&& (current || !tau::get(fm).find_top(is<node, tau::constraint>))) {
 			if (needs_history) *needs_history = true;
 			return nullptr;
