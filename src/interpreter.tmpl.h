@@ -10355,8 +10355,10 @@ htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) con
 		}
 	}
 	std::set<std::string> ruled_before;
-	// A fixed output already played has no rule left to give way.
-	for (tref o : select_output_vars<node>(running))
+	// A fixed output already played and an elapsed clock leave no
+	// rule to give way. Group the surviving rules on the same suffix.
+	const tref live = with_constraints_decided_from<node>(running, time_point);
+	for (tref o : select_output_vars<node>(live))
 		if (!is_io_initial<node>(o) || get_io_time_point<node>(o) >= time_point)
 			ruled_before.insert(get_var_name<node>(o));
 	// A partially replaced rule survives on the complement of the
@@ -10396,7 +10398,7 @@ htref interpreter<node>::quoted_after(tref planned, const update_plan& plan) con
 			return !outs.empty() && std::ranges::all_of(outs, in_group);
 		};
 		trefs old, added, now, clauses;
-		for (tref c : cut_clauses<node>(running, clause_view::visible))
+		for (tref c : cut_clauses<node>(live, clause_view::visible))
 			if (relevant(c)) old.push_back(tau::trim2(c));
 		if (old.empty()) return;
 		const tref original = build_wff_and<node>(old);
