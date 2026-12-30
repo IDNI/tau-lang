@@ -143,6 +143,32 @@ tuples_of_functions_are_equal_where_their_values_are
 	> other : Stock := out console
 	> valid G (stock[t] = other[t] <-> (stock[t].m(0) = other[t].m(0) && stock[t].m(1) = other[t].m(1) && stock[t].q(0) = other[t].q(0) && stock[t].q(1) = other[t].q(1)))
 
+# README, Tuple-typed streams: each value of a member that is a function is a stream,
+# here stock.m.b0 and stock.m.b1, and an answer prints it under this name.
+an_entry_of_a_member_is_read_by_its_name
+	right T
+	> type Stock = {m:bf<bv[1]>[1->1], a:bv[8]}
+	> stock : Stock := out console
+	> sat stock[0].m.b0:bv[1] = 1
+
+an_entry_of_a_member_is_the_value_of_the_call
+	right T
+	> type Stock = {m:bf<bv[1]>[1->1], a:bv[8]}
+	> stock : Stock := out console
+	> valid G (stock[t].m.b1 = stock[t].m(1))
+
+entries_of_a_member_are_written_by_their_names
+	right text stock\[1\] := \{ m: \{ b0: "[^"0-9]*1[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \}, a: "[^"0-9]*7[^"0-9]*" \}
+	> type Stock = {m:bf<bv[1]>[1->1], a:bv[8]}
+	> stock : Stock := out console
+	> run 2 steps G (stock[t].m.b0 = 1 && stock[t].m.b1 = 0 && stock[t].a = 7)
+
+a_name_that_is_no_entry_of_the_member_is_refused
+	right refused
+	> type Stock = {m:bf<bv[1]>[1->1], a:bv[8]}
+	> stock : Stock := out console
+	> sat stock[0].m.b2:bv[1] = 1
+
 # The first argument changes first from one entry to the next, and an element is written
 # beside a function as before.
 entries_of_a_member_with_two_arguments

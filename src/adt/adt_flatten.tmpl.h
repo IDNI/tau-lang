@@ -344,6 +344,11 @@ struct adt_resolution {
 	}
 };
 
+// The entries of a stream's member that is a function, below.
+template <NodeType node>
+result<std::vector<adt_member<node>>> adt_stream_rows(const adt_member<node>& m,
+	size_t written);
+
 template <NodeType node>
 result<adt_resolution<node>> adt_missing_member(size_t root, size_t type,
 		const std::vector<size_t>& prefix, const std::vector<adt_member<node>>& mems)
@@ -466,7 +471,22 @@ result<adt_resolution<node>> adt_resolve_var(tref var_node,
 		return rep.with_value(std::move(r));
 	}
 
-	const auto selected = reg.select_prefix(fields, prefix);
+	auto selected = reg.select_prefix(fields, prefix);
+	// An entry of a member of a stream that is a function, `stock[t].m.b0`,
+	// is a stream of its own (adt_stream_rows), printed under this name.
+	std::vector<adt_member<node>> rows;
+	if (selected.empty() && stream) for (const auto& m : fields.members)
+		if (m.path.size() + 1 == prefix.size()
+			&& std::ranges::equal(m.path, prefix | std::views::take(m.path.size()))
+			&& second_order::detail::function_syntax<node>::is_function_type(
+				tau::get(m.base_type).first()))
+		{
+			auto of = adt_stream_rows<node>(m, get_ba_type_id<node>(m.base_type));
+			if (of.has_value()) rows = of.value();
+			for (const auto& row : rows)
+				if (row.path == prefix) selected.push_back(&row);
+			break;
+		}
 	if (selected.empty())
 		return adt_missing_member<node>(key.first, adt_sid, prefix, fields.members);
 	// A leaf has no descendants. For a tuple keep only the path suffixes.
