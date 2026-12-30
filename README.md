@@ -1130,7 +1130,7 @@ value as a `G` does, for the steps so far.
 
 Several Boolean equations at the same step can fix a value together.
 For example, `o1[t]:sbf <= x` and `x <= o1[t]:sbf` together fix `x`.
-This also works entry by entry for a table. A guard over an input can
+This also works entry by entry for a function. A guard over an input can
 leave the value open.
 
 Tau looks under each connective. `!`, `->`, `<-`, `<->`, `^^` and `? :` say it
@@ -3760,8 +3760,8 @@ arguments, and `bf<sbf[2]>[1->1]` has the three of `sbf[3]`. A function bound wi
 
 ### Constants of function type
 
-`<:c>:bf<sbf>[1->1]` denotes one function. Each program chooses its
-table once, including calls inside definitions and reads at different
+`<:c>:bf<sbf>[1->1]` denotes one function. Each program chooses it
+once, including calls inside definitions and reads at different
 steps. The [rule for constants](#uninterpreted-constants) applies at
 each depth. Two rules used together at one depth cannot give `<:c>`
 both `bf<sbf>[1->1]` and `sbf[1]`, or use it as both a hemi and a function.
@@ -3785,16 +3785,17 @@ In `solve <:c>:bf<sbf>[1->1](0) = {a}:sbf`, a solution can use the letter
 
 ### Streams of functions
 
-A stream can hold a function, so a specification can carry a table from step to step.
+A stream can hold a function, so a specification can keep a function from step
+to step and change it.
 Write the type in a declaration or at every read. For example, after
 `o1:bf<sbf>[1->1] := out console` the question
 `sat (o1[0](0) = 0) && (o1[1](0) = 1)` gives `T`. The two steps can
-have different tables.
+have different functions.
 
-Without arguments the stream names the whole table. Comparing it with
+Without arguments the stream names the whole function. Comparing it with
 0 sets every entry to 0. For example, `o1[0]:bf<bv[1]>[4->1] = 0`
 sets all 16 entries at step 0. With `iMap : bf<bv[1]>[4->1] := in console`
-the program can copy a whole table at the same step. It cannot predict
+the program can copy a whole function at the same step. It cannot predict
 the next one.
 
 | Command | Answer |
@@ -3811,7 +3812,7 @@ tau> run 4 steps (all k:bv[1] o1[0]:bf<bv[1]>[1->1](k) = 0) && (always ([t > 0] 
 Each entry has a stream of its own. `o1.b0` is the value at 0 and
 `o1.b1` the value at 1. Give 0, 1 and 0 at steps 1, 2 and 3.
 The two entries start at 0. At step 1 only `o1.b0` is 1. At steps
-2 and 3 both are 1. For a table with two arguments `o1.b01` is the
+2 and 3 both are 1. For a function with two arguments `o1.b01` is the
 entry at (0, 1).
 
 ### What is not supported
@@ -3828,7 +3829,7 @@ Tau reduces function quantifiers to conditions on elements. In
 `bf<B>[n->k]` both positive counts must fit the parser's count range.
 There is no separate small limit on arity. Full expansion can require
 2^n values per component. An argument equal to 0 or 1 fixes one bit of the
-table index. Repeated arguments share a choice of bit. A call at zeros and
+index of an entry. Repeated arguments share a choice of bit. A call at zeros and
 ones needs just one value per component. Tau can also use shorter routes.
 
 * For some equations and blocks of quantifiers it names only the values needed.
@@ -4043,9 +4044,9 @@ agrees. Tau tries this extra game only when the operator quantifier is
 outermost in the whole question, as in `ex h always ...` or its dual
 `!(all h sometimes ...)`. In `always ex h ...` the choice can change at every step,
 * constants of type `gh` and `lh`,
-* a constant `hemi`, `hom` or `xhemi` from or to tables when its argument may
+* a constant `hemi`, `hom` or `xhemi` from or to functions when its argument may
 have no value. With an argument that always has one, such a constant is accepted.
-Write a nested result as one table with the outer arguments first,
+Write a nested result as one function with the outer arguments first,
 * a `gh` or an `lh` to functions over another algebra, as in
 `gh<bf<sbf>[1->1],sbf[1]>`: both keep the elements that the functions are over, and
 `{p}` is none of `sbf[1]`,
