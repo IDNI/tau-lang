@@ -3510,11 +3510,11 @@ two_goals_that_some_run_meets
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
 
 # The run asks o1 = 1 exactly where the input of type tau is 0, and a value of type tau is 0 where it has
-# no program. o7 is free, so a run that ends with o5 = o7 = 1 meets the once: o1 = 0. G F G F a says what
-# G F a says.
+# no program. At step 0 of an update offered at step 0 the clock run is 1 (README, The time of an update),
+# so [run >= 2] leaves none: o1 = 1. The chain must not be played to see it. G F G F a says what G F a says.
 goals_in_turn_below_a_once_over_a_long_chain_of_always_eventually
 	flags --time-limit 8 --memory-limit 512
-	right o1 0
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G ([run >= 2] && o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F G F G F G F G F G F G F G F G F G F G F G F G F G F G F G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
