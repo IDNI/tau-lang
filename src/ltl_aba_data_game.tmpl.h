@@ -8523,6 +8523,105 @@ struct step_relations {
 	}
 };
 
+// The constants of @p atoms that an update carries (tau_ba::run_update), each once.
+template <NodeType node>
+trefs carried_constants(const game_atoms& atoms) {
+	using tau = tree<node>;
+	subtree_set<node> found;
+	for (const auto& [atom, _] : atoms)
+		for (tref b : tau::get(atom).select_top([](tref b) {
+			if (!is_set_constant<node>(b)) return false;
+			const auto& c = tau::get(b)[0];
+			return is_spec_type<node>(c.get_ba_type()) && c.get_ba_constant_id()
+				&& with_spec<bool>(c, [](const auto& x) { return x.run_update; });
+		})) found.insert(b);
+	return { found.begin(), found.end() };
+}
+
+// Whether a step asks of the sets only what each of them is: given what is known
+// before its outputs are chosen, certain equalities such as `u[t] = {...}` have to
+// hold, whatever the other outputs are. Two values that turn out to be equal at a
+// step then open no move and close none, so a code for each of them says enough.
+template <NodeType node>
+bool step_names_its_sets(const data_arena<node>& arena, const game_atoms& atoms) {
+	using tau = tree<node>;
+	using chooser = typename data_arena<node>::chooser;
+	auto current = [](tref v) {
+		return !is_input_stream<node>(v) && get_io_var_shift<node>(v) == 0; };
+	// The diagram reads what is known, then the equalities, then the other outputs.
+	trefs known, named, chosen;
+	for (const auto& [f, _] : atoms) {
+		const auto& t = tau::get(f);
+		if (t.find_top([](tref n) {
+			const auto& x = tau::get(n);
+			return (x.is(tau::variable) || x.is_ba_constant())
+				&& is_spec_type<node>(x.get_ba_type()); }))
+		{
+			auto output = [&](tref side) {
+				const tref v = tau::trim(side);
+				return is_child<node, tau::io_var>(v) && current(v);
+			};
+			if (!t.child_is(tau::bf_eq)
+				|| (!output(t[0].first()) && !output(t[0].second())))
+					return false;
+			named.push_back(f);
+		}
+		else (std::ranges::any_of(t.select_top(is_child<node, tau::io_var>), current)
+			? chosen : known).push_back(f);
+	}
+	data_bdd bdd(size_t{ 1 } << 16);
+	subtree_map<node, data_bdd::id> value;
+	uint32_t vars = 0;
+	std::vector<bool> sets(known.size() + named.size() + chosen.size());
+	std::fill_n(sets.begin() + (std::ptrdiff_t)known.size(), named.size(), true);
+	for (const trefs* part : { &known, &named, &chosen })
+		for (tref f : *part) value.emplace(f, bdd.var(vars++));
+	// a label can nest too deep for a recursion
+	auto read = [&](tref label) {
+		for (trefs todo{ label }; !todo.empty() && !bdd.full; ) {
+			const tref f = todo.back();
+			const auto& t = tau::get(f);
+			if (value.contains(f)) { todo.pop_back(); continue; }
+			if (t.equals_T() || t.equals_F()) {
+				value.emplace(f, t.equals_T() ? data_bdd::T : data_bdd::F);
+				continue;
+			}
+			const bool group = t.child_is(tau::wff_parenthesis);
+			if (!group && (!t.has_child() || !is_connective(t[0].value.nt)))
+				return false;
+			const size_t before = todo.size();
+			for (tref c : t[0].get_children())
+				if (!value.contains(c)) todo.push_back(c);
+			if (todo.size() == before) value.emplace(f, group
+				? value.at(t[0].first()) : connective_value(t[0].value.nt, bdd,
+					[&](size_t i) { return value.at(t[0].child(i)); }));
+		}
+		return !bdd.full;
+	};
+	auto without_sets = [&](data_bdd::id x) { return bdd.quantify(x, sets, true); };
+	for (const auto& v : arena.v) {
+		const bool moves = v.mover == 1 && v.picks == chooser::outputs;
+		data_bdd::id all = data_bdd::F;
+		std::vector<data_bdd::id> each;
+		for (const auto& e : v.edges) {
+			// the system never moves to where it has lost
+			if (moves && arena.rests(e.dst) && arena.v[e.dst].priority % 2 == 0)
+				continue;
+			if (!read(e.label)) return false;
+			each.push_back(value.at(e.label));
+			all = bdd.disj(all, each.back());
+		}
+		bool holds = true;
+		if (moves) bdd.each_node(all, [&](const auto& n) {
+			holds = holds && (!sets[n.var] || n.lo == data_bdd::F); });
+		// every move asks for the same equalities, and nothing else asks for one
+		for (data_bdd::id x : each) holds = holds && x == (moves
+			? bdd.conj(all, without_sets(x)) : without_sets(x));
+		if (!holds || bdd.full) return false;
+	}
+	return true;
+}
+
 // With codes_only, even a declined window has to be tried without
 // route bounds. A caller with another route can defer that retry by
 // clearing codes_again: for a game that has turns it gets the first one of the
@@ -8591,29 +8690,7 @@ result<data_game_verdict> solve_data_game(
 		return w;
 	};
 	auto window = window_for(true);
-	// A constant named in the table has one code for the entire game.
-	// A carried constant, however, can coincide with 0 or another point
-	// at just one move. Prefer the strategy that keeps those comparisons
-	// as formulas. The second, unbounded table remains available.
-	if constexpr (pack_has_tau_ba_v<node>) {
-		if (window && strategy && formulas && !codes_only
-			&& (!window->named.empty() || !window->sets.empty())
-			&& std::ranges::any_of(window->streams, [](const auto& s) {
-				return is_spec_type<node>(s.tid) && (s.input || s.comparisons > 1); })) {
-			auto carried = [](tref b) {
-				if (!is_set_constant<node>(b)) return false;
-				const auto& c = tau::get(b)[0];
-				return is_spec_type<node>(c.get_ba_type()) && c.get_ba_constant_id()
-					&& with_spec<bool>(c, [](const auto& x) { return x.run_update; });
-			};
-			for (const auto& [atom, _] : atoms)
-				if (tau::get(atom).find_top(carried)) {
-					window.reset();
-					break;
-				}
-		}
-	}
-	const bool has_first_window = window.has_value();
+	bool has_first_window = window.has_value();
 	auto widen = [&] {
 		window = window_for(false);
 	};
@@ -8648,6 +8725,20 @@ result<data_game_verdict> solve_data_game(
 	}
 	if (start) made.start = &*start;
 	const auto& arena = direct ? *direct : made;
+	// A constant named in the table has one code for the entire game.
+	// A carried constant, however, can coincide with 0 or another point
+	// at just one move. Where that can change what a step allows, prefer the
+	// strategy that keeps those comparisons as formulas. The second,
+	// unbounded table remains available.
+	if constexpr (pack_has_tau_ba_v<node>) {
+		if (window && strategy && formulas && !codes_only
+			&& (!window->named.empty() || !window->sets.empty())
+			&& std::ranges::any_of(window->streams, [](const auto& s) {
+				return is_spec_type<node>(s.tid) && (s.input || s.comparisons > 1); })
+			&& !carried_constants<node>(atoms).empty()
+			&& !step_names_its_sets<node>(arena, atoms))
+				window.reset(), has_first_window = false;
+	}
 	LOG_DEBUG << "Data game arena built from "
 		<< (direct ? "the formula" : "the ltlsynt game") << ": "
 		<< arena.v.size() << " vertices, solved over "
