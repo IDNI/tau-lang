@@ -9758,3 +9758,21 @@ an_update_beside_goals_says_the_step_it_starts_at
 	> F
 	> F
 	> F
+
+# No step had o2 = 1, and none will. So the guard asks nothing of a program that keeps o2 at 0.
+proposal_is_below_a_guard_on_the_past_before_the_guard_is_met
+	right o3 1
+	input i2 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? (u[t] = i1[t] && o3[t]:bv[1] = 1) : (u[t] = 0 && o3[t]:bv[1] = 0)))
+	> G (o2[t]:bv[1] = 0)
+
+# This step has o2 = 1. So the guard asks for o1 = 0 from now on, which the proposal does not.
+proposal_is_not_below_a_guard_on_the_past_after_the_guard_is_met
+	right o3 0
+	input i2 1
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? (u[t] = i1[t] && o3[t]:bv[1] = 1) : (u[t] = 0 && o3[t]:bv[1] = 0)))
+	> G (o2[t]:bv[1] = 0)

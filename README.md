@@ -7404,13 +7404,6 @@ type of a rule on an input is checked when the step reads it: a conflict is an e
 not taken, and the run goes on with the next value. A row of a file cannot be given again: there a rule that
 is no formula, or conflicts, ends the run with the error (see [Streams](#streams)).
 
-In the rule of a run `u[t] = 0` says that no program which starts at the next step meets the update after
-the steps played. The inputs of step `t` count as they came, and every choice of its outputs is open: the update
-reads the one that the run makes. This is a choice of this implementation. `u[t] = 1`, and `=` and `<=`
-with a value that goes to `u`, look at the same steps. So the update
-`o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)` is 0 at each step with `o1[t]` = 0, and it is not 0 where `o1[t]` = 1.
-A question at the prompt has no such steps, and compares its constants for every past.
-
 No other update ends a run, whoever wrote it: one that is not decided, that takes too long or that
 Tau cannot compile is `failed`, its errors are printed as warnings, and the run goes on under its rules. Set
 `update-time-limit` where others can send updates, to the seconds one may take: without a limit, an update that
@@ -7741,26 +7734,21 @@ one the program chooses: `{ always (o2[t]:bv[1] = 1 && i1[-1]:bv[1] = 1) }:tau` 
 starts at step 0 there, so `{ always O (o1[t]:bv[1] = 1) }:tau` and `{ o1[0]:bv[1] = 1 }:tau` are equal, and after
 `o1[0] = 1` only the second one, as an update, asks for 1 again.
 
-For a value that flows into `u`, a comparison with 0 asks whether **no**
-program meets it after **any** nonempty history. A comparison with 1
-asks whether **every** program meets it after **every** such history.
-All parts of an intersection share the same history. Revision then
-asks whether the update fits the steps actually played. These rules
-apply to input values, to constants in the specification and to
-constants an update itself passes to `u`.
+A value that flows into `u` is compared after the steps the run has played. `u[t] = 0` says that no program
+which starts at the next step meets the update then, and `u[t] = 1` that every program does. The inputs of step
+`t` count as they came, and every choice of its outputs is open: the update reads the one that the run makes. This
+last sentence is a choice of this implementation. So `o1[-1]:bv[1] = 1 && G (o2[t]:bv[1] = 0)` is 0 at each step
+with `o1[t]` = 0, and it is not 0 where `o1[t]` = 1. The same holds for input values, for constants in the
+specification and for constants an update itself passes to `u`, and for `=`, `<=` and each part of an intersection
+or a union. A question at the prompt has no such steps, and compares its constants for every past.
 
-The distinction matters for past operators, the clock `run`, starred
-lookbacks and goals such as `F (o1[t] != o1[t-1])` that the first step
-can meet using the previous step. For example, `{ G (i2[t]:bv[1] = 1) }:tau` is 0
-because the next input can be 0. As an update,
-`{ G (O (i2[t]:bv[1] = 1)) }:tau` is nonzero because the input may
-already have been 1.
+The steps played matter for past operators, the clock `run`, lookbacks and goals such as `F (o1[t] != o1[t-1])`
+that the first step can meet using the previous step. For example, `{ G (i2[t]:bv[1] = 1) }:tau` is 0 because the
+next input can be 0. As an update, `{ G (O (i2[t]:bv[1] = 1)) }:tau` is 0 only until an input was 1.
 
-In `i1[t] <= { G (o1[t]:bv[1] = 0) }:tau`, inclusion must hold after
-every such history. A rule with a past operator, such as
-`{ G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau`, lets an update through that repeats that statement, and one that
-says `G (o1[t]:bv[1] = 0)`. It keeps `G (o2[t]:bv[1] = 0)` out, which implies it from step 0, and not after a step
-with `o2 = 1`.
+A rule can let an update through where `i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau`. Then one that
+repeats that statement passes, and one that says `G (o1[t]:bv[1] = 0)`. One that says `G (o2[t]:bv[1] = 0)`
+passes as long as `o2` was never 1, and is kept out after that.
 
 Only in an update and in such a constant can a stream be read at a fixed step before step 0: `sat`,
 `run` and the other commands refuse `o1[-1]` with "the stream position o1[-1]:tau is before step 0, which no run plays".
