@@ -10288,20 +10288,28 @@ void interpreter<node>::refuse_unread_input_(report& to, tref update, tref read)
 }
 
 template <NodeType node>
-bool interpreter<node>::refuse_unread_set_(report& to, const program_set_expr<node>& whole) {
+bool interpreter<node>::refuse_unread_set_(report& to, tref set) {
+	using tau = tree<node>;
+	const tau& c = tau::get(tau::trim(set));
+	if (!c.is_ba_constant()) return false;
 	auto ask = steps_before_();
 	tref in = nullptr;
-	const auto fits = [&] {
+	// The value and not its sets: many tests of one input are asked case by case there.
+	const std::function<tref(tref)> literal = [&](tref f) {
+		const tref here = ask.with_some_values(holds_past_operator<node>(f)
+			? unplayed_steps<node>::at_first_step(f, time_point) : f);
+		if (!in && ask.unread_input) in = f;
+		return here;
+	};
+	const auto empty = [&] {
 		const question_about_words bounded;
-		result<bool> r;
-		TAU_TRY(const auto some, program_set_detail::map_literals<node>(whole, [&](tref f) {
-			const tref here = ask.with_some_values(holds_past_operator<node>(f)
-				? unplayed_steps<node>::at_first_step(f, time_point) : f);
-			if (!in && ask.unread_input) in = f;
-			return result<tref>{}.with_value(here); }));
-		return api<node>::program_set_realizable(some);
+		const run_update_scope carried;
+		const scoped_value asking{ update_at_step<node>, &literal };
+		const auto& value = *c.get_ba_constant_shared();
+		const auto update = node::ba::as_run_update(value);
+		return node::ba::is_zero(update ? *update : value);
 	}();
-	if (!in || (fits.has_value() && !fits.value())) return false;
+	if (!in || (empty.has_value() && empty.value())) return false;
 	name_unread_input_(to, in, ask.unread_input);
 	return true;
 }
@@ -10748,7 +10756,7 @@ result<bool> interpreter<node>::check_update_(tref update, bool apply,
 	trefs update_texts = apply ? input_texts_of(update) : trefs{};
 	auto trial = plan_update(update, !apply && !lost);
 	if (apply && pending_.over_unread && !trial.has_value() && !trial.report().has_error()
-		&& !last_update.reason && refuse_unread_set_(r.report(), *pending_.over_unread))
+		&& !last_update.reason && refuse_unread_set_(r.report(), pending_.over_unread->get()))
 	{
 		applied.keep();
 		return r.with_value(false);
@@ -12736,7 +12744,7 @@ result<tref> interpreter<node>::update_specification(tref value) {
 			if (ask.unread_input) {
 				const auto unread = unread_inputs_of<node>(ask);
 				TAU_TRY(auto projected, for_every_unread_set<node>(here, unread));
-				pending_.over_unread = std::make_shared<const set>(whole);
+				pending_.over_unread = tau::geth(value);
 				expr = std::move(projected.programs);
 				auto undecided = [&](const std::string& found) -> result<tref> {
 					return r.with_error(code::solver_error, "the update is a union "
