@@ -28,6 +28,8 @@ that answers it:
 A body gets its scope where it is called, and is checked there (`expand_calls_for_check`).
 So `q() := o1[t] = 0 || F (o2[t] = 1)` is taken, `sat G (q())` reads the first part at every
 step, and `sat q()` is refused, since `t` stands under no temporal operator.
+A call is written out for this check only where a definition that it reaches, or one of
+its arguments, speaks of time: a counter of 60,000 steps over a number does not.
 
 ## Which rule takes a call
 

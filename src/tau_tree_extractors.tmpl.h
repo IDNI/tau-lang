@@ -2864,6 +2864,11 @@ static rewriter::rules rules_in_force(tref fm, bool resolve_streams,
 // So does one with a call that can come back to itself (calls_can_come_back):
 // whether that ends, the command tells when it runs. nullptr when nothing changes.
 // The call of a function is a term here, and is no reason to write out a formula.
+//
+// Both checks look for time outside every temporal operator. A call brings them none
+// where neither a definition that it reaches nor an argument speaks of time, and is not
+// written out: `c[n](x) := c[n-1](x + {1})` has as many texts as steps. An argument
+// alone is a reason, since the definition may drop it.
 template <NodeType node>
 tref expand_calls_for_check(tref fm)
 {
@@ -2880,9 +2885,23 @@ tref expand_calls_for_check(tref fm)
 		tref ref = tau::get(n).find_top(is<node, tau::ref>);
 		return ref && find_called(heads, get_rr_sig<node>(ref)) != heads.end();
 	};
+	auto speaks_of_time = [](tref n) {
+		return is_io_var<node>(n) || is_temporal_quantifier<node>(n)
+			|| tau::get(n).is(tau::constraint);
+	};
+	auto given_time = [&speaks_of_time](tref n) {
+		return is<node, tau::ref>(n)
+			&& tau::get(n).find_top(speaks_of_time) != nullptr;
+	};
 	subtree_map<node, tref> changes;
 	for (tref w : top_formulas<node>(fm)) {
 		if (!tau::get(w).find_top(defined)) continue;
+		if (!tau::get(w).find_top_until(given_time, is_temporal_quantifier<node>)
+			&& std::ranges::none_of(rules_reached<node>(calls_in<node>(w), known),
+				[&speaks_of_time](const rewriter::rule& rule) {
+					return tau::get(rule.second->get()).find_top(
+						speaks_of_time) != nullptr;
+				})) continue;
 		const rr<node> with_defs(known, tau::geth(w));
 		if (calls_can_come_back<node>(with_defs)) continue;
 		// a call without a text: the command says so when it runs
