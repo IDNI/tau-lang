@@ -2471,16 +2471,21 @@ tref with_types_taken(tref def) {
 	const tref ref = unwrap_to_ref<node>(t.first());
 	const auto sig = get_rr_sig<node>(ref);
 	const trefs parameters = (tt(ref) | tau::ref_args || tau::ref_arg).values();
-	subtree_map<node, tref> typed;
+	auto types = off_head_params<node>(ref);
 	size_t of_function = 0;
 	for (const auto& taken : definitions<node>::instance().types_taken) {
-		if (taken.definition != sig) continue;
+		if (!taken.belongs_to(sig, 0)) continue;
 		if (!taken.place) of_function = taken.type;
-		for (size_t i = 0; i < parameters.size(); ++i)
-			if (!taken.place || taken.place == i + 1)
-				for (tref v : (tt(parameters[i]) | tau::bf || tau::variable).values())
-					typed.insert_or_assign(v, update_tref<node>(v, taken.type));
+		else types[taken.place - 1] = taken.type;
 	}
+	// A shared function type supplies only the places without a type
+	// of their own, regardless of which the call gave first.
+	subtree_map<node, tref> typed;
+	for (size_t i = 0; i < parameters.size(); ++i)
+		if (const size_t type = types[i] ? types[i] : of_function)
+			for (tref v : (tt(parameters[i]) | tau::bf || tau::variable).values())
+				if (get_effective_ba_type<node>(v) != type)
+					typed.insert_or_assign(v, update_tref<node>(v, type));
 	if (typed.empty() && !of_function) return def;
 	return tau::get(tau::rec_relation, of_function
 		? tau::get_typed(tau::bf, tau::get_typed(tau::bf_ref,
@@ -2569,16 +2574,21 @@ void repl_evaluator<BAs...>::def_rr_cmd(const tt& n) {
 	// types, so the call check can identify the one to define again.
 	const auto sig = get_rr_sig<node>(t.first());
 	const bool first_width = !sig.offset_arity && idx && idx == rr_defs.size()
-		&& term_typing_state<node>::separate_result(t[0].get_ba_type(),
-			off_head_params<node>(t.first()))
+		&& (term_typing_state<node>::separate_result(t[0].get_ba_type(),
+			off_head_params<node>(t.first())) || (stored.arithmetic.overflow_off
+				&& leaves_type_open<node>(def) && needs_term_types<node>(t.second())))
 		&& std::ranges::none_of(rr_defs, [&](const auto& d) {
 			return defines_call(get_rr_sig<node>(tau::get(d.value).first()), sig);
 		});
 	definition_places<node>::put_at(rr_defs, { idx, {} }, std::move(stored));
 	out << "[" << idx + 1 << "] " << shown << "\n";
 	rr_defs[idx].state(true);
-	if (first_width || call_read_as_operation(dict(sig.name), sig.arg_arity))
+	if (first_width || call_read_as_operation(dict(sig.name), sig.arg_arity)) {
+		// The earlier callers are read again in this command.
+		if (auto* modes = session_arithmetic<node>)
+			modes->insert_or_assign(t.first(), rr_defs[idx].arithmetic);
 		read_again_for(idx);
+	}
 }
 
 template <typename... BAs>
@@ -2599,6 +2609,8 @@ result<tref> repl_evaluator<BAs...>::read_definition(size_t i,
 	options.reget_with_hooks = false;
 	options.defer_past_forward_shift = true;
 	options.before_shift = &before_shift;
+	// As on the first reading, leave lowering of the body to inference.
+	const scoped_value defer{ reads_untyped, true };
 	return read_in_stream_context<node>(stored.text, options);
 }
 
@@ -2614,12 +2626,18 @@ void repl_evaluator<BAs...>::read_again_for(size_t defined) {
 	const bool operation = call_read_as_operation(name, sig.arg_arity);
 	term_typing_state<node> plan;
 	trefs relations;
-	for (const auto& d : rr_defs) relations.push_back(d.session_def()->get());
+	std::vector<arithmetic_modes> settings;
+	for (const auto& d : rr_defs) {
+		relations.push_back(d.session_def()->get());
+		settings.push_back(d.arithmetic);
+	}
 	std::set<rr_sig> learned;
 	if (!operation) {
+		const tref head = tau::get(relations[defined]).first();
+		plan.params[sig] = off_head_params<node>(head);
+		plan.mark_results(relations, {{ sig, get_effective_ba_type<node>(head) }}, settings);
+		if (!plan.computed.contains(sig)) return;
 		learned.insert(sig);
-		plan.computed.insert(sig);
-		plan.mark_results(relations, {});
 	}
 	bool changed = false;
 	for (size_t i : plan.reading_order(relations)) {
@@ -3323,7 +3341,13 @@ tref repl_evaluator<BAs...>::make_cli(const parsed_cli& parsed,
 	const scoped_value sources{ names_before::on_source, &note_calls };
 	limit_kind stopped;
 	auto r = within_reading_deadline(reading_deadline_, stopped,
-		[&] { return tau::get(tau_parser::tree::get(t), opts); });
+		[&] {
+			// A definition is shifted where it is called. The time
+			// pass must not lower operands that inference left open.
+			const scoped_value defer{ reads_untyped,
+				reads_untyped || parsed.kind == tau::def_rr_cmd };
+			return tau::get(tau_parser::tree::get(t), opts);
+		});
 	if (stopped != limit_kind::none) leave_caches_after_limit<node>(stopped);
 	if (r.has_value() && r.value()) {
 		current_->written = tt(as_written) | tau::cli_command | tt::ref;
@@ -4078,6 +4102,14 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 		[this](tref text) { return definitions_for(text); };
 	typename definitions<node>::reading_scope reading_defs(
 		rr_defs.empty() ? nullptr : &read_with);
+	subtree_map<node, arithmetic_modes> modes;
+	for (const auto& stored : rr_defs) {
+		const tref d = stored.session_def()->get();
+		if (needs_term_types<node>(tau::get(d).second())
+			&& (leaves_type_open<node>(d) || body_needs_types<node>(d)))
+			modes.emplace(tau::get(d).first(), stored.arithmetic);
+	}
+	const scoped_value settings{ session_arithmetic<node>, &modes };
 	command_input input{ line, at };
 	const scoped_value previous{ current_, &input };
 	// A finite read warns once across parsing and evaluation, that of the

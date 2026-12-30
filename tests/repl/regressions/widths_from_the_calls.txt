@@ -1,0 +1,259 @@
+# A definition takes the types its text leaves open from its calls.
+# A sum has one more bit than its widest operand. A cast writes only
+# the width of its result. The definition keeps its arithmetic mode.
+
+# The result of min has the width of the wider operand. No call has
+# said which operand that is, or how wide either one is.
+minimum_waits_for_its_first_call_in_defs
+	right ends
+	right text Definitions.*f\(a, ?b\) :=
+	> overflow off
+	> f(a, b) := min(a, b)
+	> defs
+
+# The head fixes the four-bit result. The call gives a three-bit
+# operand. Doubling seven needs all four bits.
+written_result_waits_for_the_argument_of_the_sum
+	right T
+	> overflow off
+	> f(a):bv[4] := a + a
+	> sat f({7}:bv[3]) = {14}:bv[4]
+
+# max(6, W) + 1 = 8 has just one solution, W = 7. The call
+# therefore settles the bare summand as well as the parameter.
+call_leaves_one_width_for_the_other_summand
+	right T
+	> overflow off
+	> f(x):bv[8] := x + {1}
+	> sat f({63}:bv[6]) = {64}:bv[8]
+
+# The call gives b two bits. The wider a gives the minimum four.
+minimum_keeps_the_widths_of_both_arguments_in_defs
+	right text %1: T
+	right text Definitions.*f\(a:bv\[4\], ?b:bv\[2\]\):bv\[4\] :=
+	> overflow off
+	> f(a:bv[4], b) := min(a, b)
+	> sat f({9}, {3}:bv[2]) = {3}:bv[4]
+	> defs
+
+# Both arguments are bare. The common type rule now applies, giving
+# them the three bits of the result. The smaller of 6 and 5 is 5.
+minimum_takes_the_result_width_after_the_call_leaves_both_arguments_open
+	right T
+	> overflow off
+	> f(a, b) := min(a, b)
+	> sat f({6}, {5}) = {5}:bv[3]
+
+# The second argument gives the first parameter three bits. Thus
+# max(1, W) + 1 = 3 gives the bare 1 two bits, and min(1 + 1, 5) = 2.
+argument_sum_waits_for_the_common_parameter_width
+	right T
+	> overflow off
+	> f(a, b) := min(a, b)
+	> sat f({1}:bv[1] + {1}, {5}:bv[3]) = {2}:bv[3]
+
+# The first call supplies a two-bit source. A second call at three
+# bits conflicts even though both casts return the same four bits.
+cast_source_keeps_the_width_of_the_first_call
+	right text %1: T
+	right text the earlier call f\(.*bv\[2\].*the call f\(.*bv\[3\]
+	right text f takes another type once it is written anew
+	right no %1: T.*%[0-9]+: [TF]
+	> overflow off
+	> f(a) := (bv[4]) a
+	> sat f({3}:bv[2]) = {3}:bv[4]
+	> overflow on
+	> sat f({3}:bv[3]) = {3}:bv[4]
+
+# A failed command gives no type. A three-bit source can hold 7.
+conflicting_cast_sources_leave_the_definition_open
+	right text a definition has one type
+	right text %1: T
+	> overflow off
+	> f(a) := (bv[4]) a
+	> sat f({3}:bv[2]) = f({3}:bv[3])
+	> sat f({7}:bv[3]) = {7}:bv[4]
+
+# A fresh definition takes fresh types. Doubling 3 yields 6 and
+# doubling 7 yields 14.
+rewritten_sum_takes_new_widths
+	right text %1: T.*%1: T
+	right ends
+	> overflow off
+	> f(a) := a + a
+	> sat f({3}:bv[2]) = {6}:bv[3]
+	> f(a) := a + a
+	> sat f({7}:bv[3]) = {14}:bv[4]
+
+# The entry still calls f when read under overflow on. The product
+# was defined under overflow off, so it has four bits and is 9.
+history_call_uses_the_arithmetic_of_the_stored_product
+	right T
+	> overflow off
+	> f(a) := a * a
+	> f({3}:bv[2]) = {9}:bv[4]
+	> overflow on
+	> sat %1
+
+# The opposite direction. At two bits 3 squared wraps to 1.
+untyped_square_keeps_wrapping_after_overflow_off
+	right T
+	> overflow on
+	> f(a) := a * a
+	> overflow off
+	> sat f({3}:bv[2]) = {1}:bv[2]
+
+# Both calls use the two-bit argument of h. The inner sum has three
+# bits and the outer sum has four. At 3 their results are 6 and 9.
+stored_caller_hands_its_argument_width_to_the_inner_sum
+	right T
+	> overflow off
+	> f(a) := a + a
+	> h(x) := f(x) + x
+	> sat h({3}:bv[2]) = {9}:bv[4]
+
+# The stored alias came first. Its parameter gives f two bits,
+# and its result is the three-bit sum.
+earlier_alias_passes_its_width_to_the_later_sum
+	right T
+	> overflow off
+	> h(x:bv[2]) := f(x)
+	> f(a) := a + a
+	> sat h({3}:bv[2]) = {6}:bv[3]
+
+# A recurrence has a single type at every step. min(x,x) is x, and
+# the step does not change it. The call supplies the three bits.
+indexed_minimum_waits_for_the_type_of_the_family
+	right T
+	> overflow off
+	> f[0](x) := min(x, x)
+	> f[n](x) := f[n-1](x)
+	> valid all a:bv[3] f[2](a) = a
+
+# The value is nonempty. The only call of the stored function is
+# inside the braces, and its two-bit argument supplies the width.
+call_in_a_tau_value_types_the_stored_sum
+	right T
+	> overflow off
+	> f(a) := a + a
+	> sat { f({3}:bv[2]) = {6}:bv[3] }:tau != 0
+
+# The same two-bit argument reaches a definition in the enclosing
+# specification. Doubling 3 yields 6 in three bits.
+call_in_a_tau_value_types_the_enclosing_sum
+	right T
+	> overflow off
+	> sat f(a) := a + a. { f({3}:bv[2]) = {6}:bv[3] }:tau != 0
+
+# Inside the value h passes its two-bit argument to the stored f.
+# Their three-bit and four-bit sums are 6 and 9.
+definition_inside_a_tau_value_passes_its_argument_to_the_stored_sum
+	right T
+	> overflow off
+	> f(a) := a + a
+	> sat { h(x) := f(x) + x. h({3}:bv[2]) = {9}:bv[4] }:tau != 0
+
+# Both arguments and the result are bare. No width is determined.
+# The definition is stored and it is the question that needs a type.
+missing_width_is_reported_at_the_call_of_the_minimum
+	right refused
+	right text \[1\] f\(a, ?b\) :=
+	right text is not determined.*write
+	> overflow off
+	> f(a, b) := min(a, b)
+	> sat f({3}, {5}) = {3}
+
+# README, Floating point. A cast converts the number. The
+# definition has no source type yet, and neither cast asks for bits.
+defs_keeps_a_numeric_conversion_until_the_source_has_a_type
+	right ends
+	right text Definitions.*f\(x\):bv\[8\] := .*\(f32\)
+	right no frombits
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (f32) x
+	> defs
+
+# The five-bit signed argument is -7. Both f32 and int[8] hold it.
+signed_argument_of_an_open_conversion_keeps_its_number
+	right T
+	> overflow off
+	> f(x):int[8] := (int[8]) (f32) x
+	> sat f({-7}:int[5]) = {-7}:int[8]
+
+# A predicate has no result width. The conversion of its four-bit
+# argument to f32 and then to eight bits preserves 11.
+predicate_takes_the_source_of_its_conversion_from_its_call
+	right T
+	> overflow off
+	> p(x) := (bv[8]) (f32) x = {11}:bv[8]
+	> sat p({11}:bv[4])
+
+# The written bits operation takes the encoding of the number one.
+# In binary16 its exponent is 15 and the ten fraction bits are zero.
+bits_after_an_open_conversion_reads_the_converted_number
+	right T
+	> overflow off
+	> f(x):bv[16] := bits((f16) x):bv[16]
+	> sat f({1}:bv[16]) = {15360}:bv[16]
+
+# The exact sum is four bits wide. In f32 and in bv[8] it is still 14.
+open_sum_and_conversion_keep_the_arithmetic_of_the_definition
+	right T
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (f32) (x + x)
+	> overflow on
+	> sat f({7}:bv[3]) = {14}:bv[8]
+
+# The conversion at 16 has no value in four bits. This makes even a
+# reflexive comparison false, also when the caller uses overflow on.
+partial_conversion_waits_for_the_source_and_keeps_its_domain
+	right F
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (bv[4]) (f32) x
+	> overflow on
+	> sat f({16}:bv[5]) = f({16}:bv[5])
+
+# The adjacent binary16 numbers are 2048 and 2050. The mode at the
+# definition rounds 2049 up to 2050, even when the call rounds down.
+conversion_typed_by_a_call_keeps_the_rounding_of_its_definition
+	right T
+	> overflow off
+	> rounding up
+	> f(x):bv[16] := (bv[16]) (f16) x
+	> rounding down
+	> sat f({2049}:bv[12]) = {2050}:bv[16]
+
+# A finite trace has a first step. The three-bit input there can be 5
+# and conversion through binary16 preserves it at every step.
+finite_trace_keeps_a_conversion_open_until_the_call
+	right T
+	> set ltl-semantics finite
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (f16) x
+	> sat G (o1[t]:bv[3] = {5} && f(o1[t]) = {5}:bv[8])
+
+# In the value, conversion takes the three-bit 6 to the same number
+# in eight bits. The specification therefore admits a program.
+call_in_a_tau_value_types_the_source_of_a_numeric_conversion
+	right T
+	> overflow off
+	> f(x):bv[8] := (bv[8]) (f16) x
+	> sat { f({6}:bv[3]) = {6}:bv[8] }:tau != 0
+
+# The declaration of f causes an earlier caller to be read again.
+# Both operands of the intersection are the same eight-bit 3.
+reading_a_forward_caller_again_preserves_its_open_conversion
+	right T
+	> overflow off
+	> h(x):bv[8] := (bv[8]) (f16) x & f(x)
+	> f(a):bv[8] := (bv[8]) a
+	> sat h({3}:bv[3]) = {3}:bv[8]
+
+# The formula supplies both stream widths. The predicate was defined
+# under overflow off, so the sum is three-bit 4 and cannot equal zero.
+exact_stream_sum_keeps_its_mode_when_the_question_types_its_inputs
+	right F
+	> overflow off
+	> p() := o2[t] + o3[t] = 0
+	> overflow on
+	> sat G (o2[t]:bv[2] = {3} && o3[t]:bv[2] = {1} && p())

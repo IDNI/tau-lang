@@ -40,6 +40,12 @@ inline thread_local const htrefs* value_type_defs = nullptr;
 // Casts use the grammar's dynamic type names. Every value grows its own copy.
 inline thread_local const tau_dynamic_context* value_type_names = nullptr;
 
+/// Until a stored body is typed, its operators cannot carry their modes.
+/// The command borrows the settings of open definitions by head, also
+/// while reading the command's constants.
+template <NodeType node>
+inline thread_local subtree_map<node, arithmetic_modes>* session_arithmetic = nullptr;
+
 /**
  * @brief Options controlling type inference behaviour.
  */
@@ -82,6 +88,8 @@ struct type_inference_options {
 	/// Internal: only the rounds before the default types, for what they find out about
 	/// the other parts. The tree is not kept.
 	bool learning = false;
+	/// A definition read for storage, before the command that uses it.
+	bool declaration = false;
 	/// Internal state of one region, shared by its typing rounds.
 	void* term_state = nullptr;
 };

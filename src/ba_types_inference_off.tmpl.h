@@ -558,7 +558,7 @@ void term_typing_state<node>::mark_results(const trefs& relations,
 			now.follows.emplace(sig.name, get_var_name_sid<node>(stream));
 		for (const auto& called : calls_in<node>(t.second())) {
 			now.follows.emplace(sig.name, called.name);
-			if (distinct(called)) todo.push_back(sig);
+			if (computed.contains(called) || distinct(called)) todo.push_back(sig);
 			if (!called.offset_arity) callers[called].push_back(sig);
 		}
 	}
@@ -2760,6 +2760,17 @@ struct term_typer {
 		}
 	}
 
+	/// A computed call can still supply an argument or result type.
+	/// The preliminary reading waits only for definitions outside this tree.
+	bool waits_for_call(bool outside = false) {
+		auto waiting = [&](const auto& place) {
+			return (!outside || !st.heads.contains(place.sig)) && !resolved(place.seg);
+		};
+		return std::ranges::any_of(open_places, waiting)
+			|| std::ranges::any_of(items, [&](const item& it) {
+				return it.kind == i_call && st.computed.contains(it.sig) && waiting(it); });
+	}
+
 	/// What the variables of the term have learned, for the other atoms of
 	/// the scope: their types, and while a segment has none, that its
 	/// variables have one type, so that what types one of them types all
@@ -2800,11 +2811,7 @@ struct term_typer {
 				by_default(v->second, type_of(shift.ch[1]));
 		}
 		// The definition of a function can still type what stands beside its call.
-		if (std::ranges::any_of(open_places, [this](const open_place& p) {
-				return !resolved(p.seg); })
-			|| std::ranges::any_of(items, [this](const item& it) {
-				return it.kind == i_call && st.computed.contains(it.sig)
-					&& !resolved(it.seg); }))
+		if (waits_for_call())
 			for (const auto& [k, s] : var_keys) if (!resolved(s))
 				st.beside_calls.push_back(resolver.scoped.insert(k));
 		// What stands at one place has one type (waits_for_result).
