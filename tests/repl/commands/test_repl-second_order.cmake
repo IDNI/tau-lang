@@ -223,9 +223,7 @@ add_repl_test(second_order-sbf_applied_and_element
 add_repl_test(second_order-sbf_below_an_element
 	"sat all x:sbf ex f:sbf f(0) = x" ": F" NO_TRACE)
 add_repl_test(second_order-sbf_two_arities
-	"sat ex f:sbf (f(0) = 0 && f(0,1) = 0)"
-	"f is applied to 1 and to 2 arguments|f is applied to 2 and to 1 arguments"
-	NO_FAIL_REGEX NO_TRACE)
+	"sat ex f:sbf (f(0) = 0 && f(0,1) = 0)" ": T" NO_TRACE)
 add_repl_test(second_order-sbf_free_variable
 	"n ex f:sbf f(0) = a" "%1: a:sbf\\(0\\) = a\\(1\\)" NO_TRACE)
 # f(0) is any value that does not read the first letter: 0, 1, and {x2} too
@@ -477,8 +475,7 @@ add_repl_test(second_order-alias_of_the_algebra
 add_repl_test(second_order-alias_of_functions
 	"type F = bf<sbf>[1->1]. sat ex f:F (f(0) = 1 && f(1) = 0)" ": T" NO_TRACE)
 add_repl_test(second_order-element_applied
-	"f(x:bv[2]) := 0:bv[2]. sat ex f:bv[2] f(0) = 0"
-	"f is an element here of type bv.2., but it is applied" NO_FAIL_REGEX NO_TRACE)
+	"f(x:bv[2]) := 0:bv[2]. sat ex f:bv[2] f(0) = 0" ": T" NO_TRACE)
 add_repl_test(second_order-tuple_applied
 	"type Point = {a: sbf, b: sbf}. f(x:sbf) := 1:sbf. sat ex f:Point f(0) = 1"
 	"a variable of a tuple type is applied" NO_FAIL_REGEX NO_TRACE)

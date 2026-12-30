@@ -1,7 +1,7 @@
 """(k) Application, inference and order.
   * a variable of type sbf (any number of letters) applied to k arguments:
     the arguments replace x1..xk by index. Every other letter stays.
-    One variable must have a consistent argument count.
+    Calls of the same element can replace different numbers of letters.
   * letters other than x1, x2, ... in a written function value are not
     arguments: they stay in the result;
   * an algebra that cannot be inferred is a user error, never a default;
@@ -69,17 +69,10 @@ def build(R):
       'Involution with f(0) = 1', doc=True)
     V('sbf_applied_nested_letter', 'ex f:sbf ((f(f(0)) = {x2}:sbf) && (f(0) = 0))',
       'Prescribe the values of f(0) and f(f(0))', doc=False)
-    errs = [
-        ('sbf_two_counts', 'sat ex f:sbf all x:sbf ((f(x) = x) && (f(x, x) = x))',
-         'one sbf variable applied to one and to two arguments'),
-        ('sbf_two_counts_valid', 'valid all f:sbf (f(0) <= f(0, 1))',
-         'one sbf variable applied to one and to two arguments'),
-    ]
-    for slug, cmd, comment in errs:
-        R.refuse('error_' + slug, cmd, comment,
-                 'the meaning is a type error (one arity per function variable)',
-                 check=cmd.split(' ', 1)[1],
-                 regex='f is applied to 2 and to 1 arguments')
+    V('sbf_two_counts', 'ex f:sbf all x:sbf ((f(x) = x) && (f(x, x) = x))',
+      'x1 projects the first argument of both calls', doc=True)
+    V('sbf_two_counts_valid', 'all f:sbf (f(0) <= f(0, 1))',
+      "x2' gives x2' on the left and zero on the right", doc=False, verb='valid')
     # Applied sbf with streams, guarded reads and free variables.
     V('sbf_applied_stream', 'always (ex f:sbf ((f(o1[t]:sbf) = 1) && (f(0) = 0)))',
       'sbf applied to a stream', doc=True,

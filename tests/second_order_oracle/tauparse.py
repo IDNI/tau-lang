@@ -14,10 +14,9 @@ the oracle decides cannot differ in grouping:
   * variables are one letter and digits (Tau reads `ab` as `a & b`).
 
 Types: x:bv[m], x:sbf, x:sbf[n], f:bf<B>[k->1], f:bf<B>, f:bf[k->1], f:bf, f:sbf[k],
-or no annotation.  A variable that is applied is a function (FunT); one that
-is not is an element of its algebra.  The arity of a function is the number
-of its arguments (two different numbers are an error); its base algebra is
-the algebra of the atoms it is applied in.
+or no annotation. A function (FunT) takes one number of arguments over
+the algebra of the atoms it is applied in. An applied sbf element replaces
+as many letters as the call supplies. An applied word supplies itself.
 """
 
 import re
@@ -275,6 +274,11 @@ class Parser(Tokens):
                 b = self.lookup(tok)
                 if b is None:
                     raise TypeError_('unbound function %s' % tok)
+                if b.wtype and b.wtype[0] == 'bv' and args:
+                    # Check all arguments at the word's width. The value
+                    # at every tuple is the word bound by the quantifier.
+                    b.base = alg_of_wtype(b.wtype)
+                    return ('APP', b, tuple(args))
                 b.applied = True
                 b.arities.add(len(args))
                 return ('APP', b, tuple(args))
@@ -333,10 +337,10 @@ class Inference:
                     b.alg = alg_of_wtype(b.wtype)
                 continue
             if b.applied:
-                if len(b.arities) > 1:
+                if len(b.arities) > 1 and b.wtype != ('sbf',):
                     raise TypeError_('%s is applied to %s arguments' % (
                         b.name, ' and '.join(str(a) for a in sorted(b.arities))))
-                k = next(iter(b.arities))
+                k = max(b.arities)
                 b.fk = k
                 w = b.wtype
                 if w is None:
@@ -502,7 +506,13 @@ def term_to_oracle(t):
     if tag == 'VAR':
         return ('v', vname(t[1]))
     if tag == 'APP':
-        return ('ap', vname(t[1]), tuple(term_to_oracle(a) for a in t[2]))
+        if t[1].wtype and t[1].wtype[0] == 'bv':
+            return ('v', vname(t[1]))
+        args = tuple(term_to_oracle(a) for a in t[2])
+        if t[1].wtype == ('sbf',):
+            args += tuple(('s', ('L', 'x%d' % i))
+                          for i in range(len(args) + 1, t[1].fk + 1))
+        return ('ap', vname(t[1]), args)
     if tag == 'CONST':
         return ('c', t[1], O.BV(t[2][1]))
     if tag == 'ZO':

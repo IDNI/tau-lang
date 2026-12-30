@@ -660,8 +660,7 @@ constant_function_can_have_another_type_at_another_depth
 	> K(x:sbf) := <:c>:sbf[1](x) = 1
 	> sat J(0) && { K(0) }:tau != 0
 
-# A function cannot have both values at zero. Without a declaration
-# juxtaposition still multiplies, and every element times zero is zero.
+# A function cannot have both values at zero.
 constant_function_in_a_rule_takes_its_type_from_the_caller
 	right F
 	> J(x:sbf) := <:c>(x) = 0
@@ -675,16 +674,26 @@ constant_operator_in_a_rule_takes_its_type_from_a_second_rule
 	> K(x:sbf) := <:c>:hemi<sbf,sbf>(x) = 1
 	> sat J(1) && K({p}:sbf)
 
-# With no declaration the product at zero is zero.
-constant_without_a_function_type_keeps_the_product
+# One is the constant function with value one, including at zero.
+constant_before_parentheses_is_applied
 	right T
+	> sat <:c>:sbf(1) = <:c>:sbf(0) && <:c>:sbf = 1
+
+# An undeclared constant in a stored rule can be one too.
+constant_in_a_rule_is_applied_even_without_a_function_type
+	right F
 	> J(x:sbf) := <:c>(x) = 0
 	> valid J(0)
 
-# In a product the prime belongs to the second factor.
-constant_product_still_complements_only_the_argument
-	right F
+# The complement of the zero function has value one.
+prime_after_an_element_call_complements_its_value
+	right T
 	> sat <:c>:sbf = 0 && <:c>(0)' != 0
+
+# Each of 00, 01, 10 and 11 supplies the same word at every corner.
+constant_word_at_two_and_three_arguments
+	right T
+	> valid <:c>:bv[2](0, 1) = <:c>:bv[2](1, 0, 0) && <:c>:bv[2](0) = <:c>:bv[2]
 
 # A lifted rule reads the running hemi. The new image must include
 # one. A conflicting request cannot replace the old output, whereas a
@@ -797,11 +806,10 @@ nested_siblings_take_the_signature_at_their_own_depth
 	right F
 	> sat { { <:c>(1) = 0:sbf }:tau & { <:c>:bf<sbf>[1->1](1) = 1 }:tau != 0 && <:c>:bf<sbf>[2->1](0,1) = 0 }:tau != 0
 
-# A name in a different command or at a different depth cannot change
-# an undeclared product with zero into a call.
+# The element at the other depth can itself be one.
 a_signature_stops_at_the_command_and_depth
 	right text %1: T
-	right text %2: F
+	right text %2: T
 	> sat { <:c>:bf<sbf>[1->1](0) = 1 }:tau != 0. sat <:c>:bf<sbf>[1->1](0) = 1 && { <:c>(0) = 1:sbf }:tau != 0
 
 # The separate nonemptiness test in the running specification supplies

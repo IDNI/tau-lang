@@ -691,17 +691,29 @@ fall_applied_inside_a_step
 # In the definition too, J is applied below the binder. Some x
 # reaches q (take p), while x = 0 does not.
 fex_reaches_a_step_through_a_definition
-	right refused
-	right text For a test on every value write a formula
+	right T
 	> J(x) := hemi({p}:sbf -> {q}:sbf)(x)
 	> valid (fex x:sbf J(x)) = {q}:sbf
 
-# A term round has no place to bind the value of the step. In a
-# predicate the image of 1 is 1, so only that result satisfies it.
+# At argument one the only block is met, so the value is one.
 term_recurrence_with_a_written_operator
-	right refused
-	right text Write a predicate with the result as a parameter
+	right T
 	> r[0](x:sbf) := hemi(1:sbf -> 1:sbf)(x)
+	> sat r[0](1:sbf) = 1:sbf
+
+# No comparison is needed to tell that 0 misses the only block.
+normalize_a_ground_term_round_without_a_formula
+	right text %1: 0
+	> r[0](x:sbf) := hemi(1:sbf -> 1:sbf)(x)
+	> n r[0](0:sbf)
+
+# Of 00, 01, 10 and 11 only 01 and 11 meet 01. Both map to 10,
+# which misses the block on the second application.
+second_term_round_uses_the_value_of_the_first_block
+	right T
+	> r[0](x:bv[2]) := hemi({#b01}:bv[2] -> {#b10}:bv[2])(x)
+	> r[n](x:bv[2]) := hemi({#b01}:bv[2] -> {#b10}:bv[2])(r[n-1](x))
+	> valid all x:bv[2] r[1](x) = 0
 
 # A partial argument would require a domain test for the whole table.
 # With the argument given, every row of the image of zero is zero.
@@ -797,3 +809,11 @@ rigid_crisp_table_and_scalar_cannot_share_a_stream
 	right refused
 	right text write the table type
 	> sat always (i1[t]:sbf[1](0) = 0 && i1[t] = 1)
+
+# The image of every nonzero element is 1 and that of zero is zero.
+# Both images are fixed by the second application.
+written_operator_in_a_term_recurrence_stabilizes
+	right T
+	> r[0](x:sbf) := x
+	> r[n](x:sbf) := hemi(1:sbf -> 1:sbf)(r[n-1](x))
+	> valid all x:sbf r(x) = hemi(1:sbf -> 1:sbf)(x)

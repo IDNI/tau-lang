@@ -135,17 +135,15 @@ add_repl_test(so_indep_rulings-sbf_applied_nested_letter
 	"sat ex f:sbf ((f(f(0)) = {x2}:sbf) && (f(0) = 0))"
 	": F" NO_TRACE TIMEOUT 60)
 
-# one sbf variable applied to one and to two arguments; the meaning is a type error (one arity per function variable)
-add_repl_test(so_indep_rulings-error_sbf_two_counts
+# x1 projects the first argument of both calls; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+add_repl_test(so_indep_rulings-sbf_two_counts
 	"sat ex f:sbf all x:sbf ((f(x) = x) && (f(x, x) = x))"
-	"f is applied to 2 and to 1 arguments" NO_TRACE TIMEOUT 60
-	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
+	": T" NO_TRACE TIMEOUT 60)
 
-# one sbf variable applied to one and to two arguments; the meaning is a type error (one arity per function variable)
-add_repl_test(so_indep_rulings-error_sbf_two_counts_valid
+# x2' gives x2' on the left and zero on the right; answer by quantifier elimination over the atomless sbf (oracle.AtomlessEval)
+add_repl_test(so_indep_rulings-sbf_two_counts_valid
 	"valid all f:sbf (f(0) <= f(0, 1))"
-	"f is applied to 2 and to 1 arguments" NO_TRACE TIMEOUT 60
-	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
+	": F" NO_TRACE TIMEOUT 60)
 
 # sbf applied to a stream; answer by specification
 add_repl_test(so_indep_rulings-sbf_applied_stream

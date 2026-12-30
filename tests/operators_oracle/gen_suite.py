@@ -116,13 +116,15 @@ case(W, 'under_quantifiers', 'a value below both quantifiers', J + "sat ex x:sbf
 
 case(W, 'in_constant', 'the value of a written operator is no variable, so a constant can be applied to it',
      'sat <:r>:hemi<sbf,sbf>(hemi({p}:sbf -> {q}:sbf)({p}:sbf)) = {s}:sbf && <:r>({q}:sbf) = 0', 'F')
-PRODUCT = 'an element before a parenthesis is a factor, as before there were operators'
-by_reason(W, 'product', PRODUCT, 'valid all x:sbf <:c>:sbf(x) = <:c> & x', 'T')
-by_reason(W, 'product_complement', 'and the complement is that of the parenthesis', "valid all x:sbf <:c>:sbf(x)' = <:c> & x'", 'T')
+PRODUCT = 'with a space the parenthesis still starts a factor'
+by_reason(W, 'product', 'at c = 1 and x = 0 the call is one and the product zero',
+          'valid all x:sbf <:c>:sbf(x) = <:c> & x', 'F')
+by_reason(W, 'product_complement', 'at c = 0 the complemented call is one',
+          "valid all x:sbf <:c>:sbf(x)' = <:c> & x'", 'F')
 by_reason(W, 'product_space', PRODUCT, 'valid all x:sbf <:c>:sbf (x) = <:c> & x', 'T')
 by_reason(W, 'product_twice', PRODUCT, 'valid all x:sbf all y:sbf <:c>:sbf (x)(y) = <:c> & x & y', 'T')
-by_reason(W, 'product_beside', 'and an operator beside it is applied',
-          'valid <:c>:sbf(<:r>:hemi<sbf,sbf>({p}:sbf)) = <:c> & <:r>({p}:sbf)', 'T')
+by_reason(W, 'product_beside', 'take c = 1 and the zero hemi',
+          'valid <:c>:sbf(<:r>:hemi<sbf,sbf>({p}:sbf)) = <:c> & <:r>({p}:sbf)', 'F')
 
 # --- operators on functions -------------------------------------------------------------------------------------------
 F = 'functions'
@@ -429,8 +431,8 @@ refused('stream_in_definition', 'also not a stream that a definition reads',
         'k() := i1[0]:sbf. sat <:r>:hemi<sbf,sbf>(k()) = i1[0]:sbf', 'whose definition reads a stream')
 refused('fall', 'fall x h(x) is the meet of all values, not of those at 0 and 1',
         "valid (fall x:bv[2] (hemi({#b01}:bv[2] -> {#b11}:bv[2])(x) | x')) = 1", 'the variable x of fall stands in the argument')
-refused('fex_in_definition', 'the same through a definition',
-        "J(x) := hemi({p}:sbf -> {q}:sbf)(x). valid (fex x:sbf J(x)) = {q}:sbf", 'variable of a fall or fex')
+by_reason(N, 'fex_in_definition', 'one meets p, so q is attained and is the largest possible image',
+          "J(x) := hemi({p}:sbf -> {q}:sbf)(x). valid (fex x:sbf J(x)) = {q}:sbf", 'T')
 by_reason('depth', 'constant_in_braces', 'The outer operator can be the zero map. The inner r is an element.',
           'sat <:r>:hemi<tau,tau>({<:r> = 0}:tau) = 0', 'T')
 

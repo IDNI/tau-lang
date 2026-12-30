@@ -305,9 +305,10 @@ advice_number_of_arguments_of_a_function
 	> sat ex f:bf<bv[2]> f = 0
 	> sat ex f:bf<bv[2]>[2->1] f = 0
 
-advice_type_of_a_function_that_is_applied
-	right T
-	right text f is an element here.*a function is bound by ex or all, with a type as in f:bf<sbf>.1->1.
+# Both the word 00 and the zero table map zero to zero.
+an_applied_bound_name_shadows_the_definition
+	right text %1: T
+	right text %2: T
 	> f(x:bv[2]) := 0:bv[2]
 	> sat ex f:bv[2] f(0) = 0
 	> sat ex f:bf<sbf>[1->1] f(0) = 0

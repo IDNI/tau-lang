@@ -135,10 +135,9 @@ member_applied_with_its_type_and_without
 	right text write x\.a:sbf\(0\) to apply it, and & for a product
 	> sat type P = {a:sbf, b:sbf}. ex x:P x.a:sbf(0) = x.a(1)
 
-# The member is a bitvector too, so it takes no arguments.
-typed_bitvector_member_before_a_parenthesis_is_refused
-	right refused
-	right text is an element, applied to arguments
+# With a = 01 and b = 00 the call gives 01 and the product 00.
+typed_bitvector_member_is_a_constant_word
+	right F
 	> valid type P = {a:bv[2], b:bv[2]}. all x:P x.a:bv[2](x.b) = x.a & x.b
 
 # The union of the values at 0 of all elements is 1, the one of the products x & 0 is 0.
@@ -253,21 +252,19 @@ option_against_the_type_of_a_factor_before_a_parenthesis
 	right text contradicts x:bv\[16\][^\n]*or write x:bv\[8\]
 	> solve --bv[8] (x:bv[16] (y) = 0)
 
-# A type option cannot give a bitvector arguments.
+# The 16-bit value conflicts with the 8-bit option as it does above.
 option_against_the_type_of_a_name_before_a_parenthesis
 	right refused
-	right text is an element, applied to arguments
 	> solve --bv[8] (x:bv[16](y) = 0)
 
-# A bitvector takes no arguments. A complement applies to the whole call.
-typed_bitvector_before_a_parenthesis_is_refused
-	right refused
-	right text is an element, applied to arguments
+# x = 1 (all ones), y = 0 separates application and product.
+typed_bitvector_before_a_parenthesis_is_applied
+	right F
 	> valid all x:bv[8] all y:bv[8] ((x:bv[8](y) = 0) <-> (x & y = 0))
 
-typed_bitvector_before_a_complemented_parenthesis_is_refused
-	right refused
-	right text is an element, applied to arguments
+# x = 0 gives all ones for the complemented call and zero for the product.
+typed_bitvector_before_a_complemented_parenthesis_complements_the_value
+	right F
 	> valid all x:bv[8] all y:bv[8] ((x:bv[8](y)' = 0) <-> (x & y' = 0))
 
 # Parentheses around the first factor or a space between factors give the product.
@@ -334,9 +331,9 @@ complement_behind_the_type_of_a_value
 	right T
 	> valid all a:sbf a:sbf(0):sbf' = a(0)'
 
-element_without_arguments_before_the_type_of_a_value
-	right refused
-	right text x:bv\[2\] is an element, applied to arguments
+# Each of 00, 01, 10 and 11 supplies itself at one.
+element_before_the_type_of_a_value
+	right T
 	> valid all x:bv[2] x:bv[2](1):bv[2] = x
 
 type_of_a_value_that_contradicts_the_type_of_the_name
@@ -361,10 +358,11 @@ typed_stream_applied_to_a_tuple_can_be_one
 	right T
 	> sat type P = {a:sbf, b:sbf}. ex x:P o1[0]:sbf(x) = 1
 
-# An element of bv has no arguments, and two of them are no factor either.
-typed_bitvector_before_two_arguments_is_refused
-	right refused
-	right text x:bv\[8\] is an element, applied to arguments
+# All four corners supply x. Neither y nor z occurs in the condition.
+typed_bitvector_at_two_arguments_is_the_word_itself
+	right ends
+	right text %1: [^\n]*x
+	right no %1: [^\n]*[yz]
 	> n x:bv[8](y, z) = 0
 
 typed_name_with_a_definition_before_two_arguments

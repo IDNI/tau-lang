@@ -258,6 +258,11 @@ add_repl_test(so_indep_types-infer_valid_form_false
 	"valid all f all x:bv[2] ((f(0) & f(1)) = f(x))"
 	": F" NO_TRACE TIMEOUT 60)
 
+# the word 00 gives zero at both corners; answer by enumeration of every element and function over bv[2]
+add_repl_test(so_indep_types-element_applied
+	"sat ex x:bv[2] (x(0) = 0)"
+	": T" NO_TRACE TIMEOUT 60)
+
 # --- type errors: refused with a message, never a verdict
 
 
@@ -343,12 +348,6 @@ add_repl_test(so_indep_types-error_arguments_of_two_algebras
 add_repl_test(so_indep_types-error_wrong_algebra
 	"sat ex f:bf<bv[2]>[1->1] all x:bv[1] (f(x) = x)"
 	"Incompatible type information in" NO_TRACE TIMEOUT 60
-	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
-
-# an element of bv[2] is no function; the meaning is a type error (one type and one arity per function variable, no mixed types)
-add_repl_test(so_indep_types-error_element_applied
-	"sat ex x:bv[2] (x(0) = 0)"
-	"x is an element here of type bv.2., but it is applied to arguments" NO_TRACE TIMEOUT 60
 	FAIL_REGEX "%[0-9]+: [TF]|: [TF][\r\n]|Syntax Error|Assertion|Segmentation|terminate called|Aborted|UNKNOWN")
 
 # h over bf<bv[1]>[1->1] applied to a function over bv[2]; the meaning is a type error (one type and one arity per function variable, no mixed types)

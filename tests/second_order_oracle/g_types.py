@@ -124,6 +124,8 @@ def build(R):
       'valid, f inferred: the meet of the coefficients is not every value', doc=False,
       verb='valid', annotate=False)
 
+    V('element_applied', 'ex x:bv[2] (x(0) = 0)',
+      'the word 00 gives zero at both corners', doc=True)
     # ------------------------------------------------------------ type errors
     R.section = 'type errors: refused with a message, never a verdict'
     errs = [
@@ -167,8 +169,6 @@ def build(R):
         ('wrong_algebra', 'sat ex f:bf<bv[2]>[1->1] all x:bv[1] (f(x) = x)',
          'f over bv[2] applied to an element of bv[1]',
          'Incompatible type information in'),
-        ('element_applied', 'sat ex x:bv[2] (x(0) = 0)', 'an element of bv[2] is no function',
-         'x is an element here of type bv.2., but it is applied to arguments'),
         ('nested_wrong_inner', 'sat ex h:bf<bf<bv[1]>[1->1]>[1->1] all g:bf<bv[2]>[1->1] (h(g) = g)',
          'h over bf<bv[1]>[1->1] applied to a function over bv[2]',
          'Incompatible type information in'),

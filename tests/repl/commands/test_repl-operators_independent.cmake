@@ -223,20 +223,20 @@ operators_answer(written-under_quantifiers T
 # the value of a written operator is no variable, so a constant can be applied to it
 operators_answer(written-in_constant F
 	"sat <:r>:hemi<sbf,sbf>(hemi({p}:sbf -> {q}:sbf)({p}:sbf)) = {s}:sbf && <:r>({q}:sbf) = 0")
-# an element before a parenthesis is a factor, as before there were operators
-operators_answer(written-product T
+# at c = 1 and x = 0 the call is one and the product zero
+operators_answer(written-product F
 	"valid all x:sbf <:c>:sbf(x) = <:c> & x")
-# and the complement is that of the parenthesis
-operators_answer(written-product_complement T
+# at c = 0 the complemented call is one
+operators_answer(written-product_complement F
 	"valid all x:sbf <:c>:sbf(x)' = <:c> & x'")
-# an element before a parenthesis is a factor, as before there were operators
+# with a space the parenthesis still starts a factor
 operators_answer(written-product_space T
 	"valid all x:sbf <:c>:sbf (x) = <:c> & x")
-# an element before a parenthesis is a factor, as before there were operators
+# with a space the parenthesis still starts a factor
 operators_answer(written-product_twice T
 	"valid all x:sbf all y:sbf <:c>:sbf (x)(y) = <:c> & x & y")
-# and an operator beside it is applied
-operators_answer(written-product_beside T
+# take c = 1 and the zero hemi
+operators_answer(written-product_beside F
 	"valid <:c>:sbf(<:r>:hemi<sbf,sbf>({p}:sbf)) = <:c> & <:r>({p}:sbf)")
 
 # --- functions
@@ -833,8 +833,11 @@ operators_refused(refusals-stream_in_definition "whose definition reads a stream
 # fall x h(x) is the meet of all values, not of those at 0 and 1
 operators_refused(refusals-fall "the variable x of fall stands in the argument"
 	"valid (fall x:bv[2] (hemi({#b01}:bv[2] -> {#b11}:bv[2])(x) | x')) = 1" REQUIRES bv)
-# the same through a definition
-operators_refused(refusals-fex_in_definition "variable of a fall or fex"
+
+# --- names
+
+# one meets p, so q is attained and is the largest possible image
+operators_answer(names-fex_in_definition T
 	"J(x) := hemi({p}:sbf -> {q}:sbf)(x). valid (fex x:sbf J(x)) = {q}:sbf")
 
 # --- depth
