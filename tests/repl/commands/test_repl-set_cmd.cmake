@@ -14,6 +14,19 @@ add_repl_test(set_cmd-severity_warning "set severity warning. get severity"
 add_repl_test(set_cmd-empty_text_gives_the_default
 	"set ltl-semantics finite. set ltl-propositions atoms. set ltl-semantics \\\"\\\". set ltl-propositions \\\"\\\". get ltl-semantics. get ltl-propositions"
 	"ltl-semantics: *infinite.*ltl-propositions: *hybrid")
+# A quoted value takes the escapes of a file name. \x5c is the backslash that
+# tau reads, and a value with a '"' or a backslash prints quoted and escaped.
+add_multiline_repl_test(set_cmd-quoted_value_escaped_quote
+	"spot-bin: \"a\\\\\"b\"[\r\n]"
+	STDIN "set spot-bin \"a\\x5c\"b\"\\nq\\n")
+add_multiline_repl_test(set_cmd-quoted_value_escaped_backslash
+	"spot-bin: \"a\\\\\\\\b\"[\r\n]"
+	STDIN "set spot-bin \"a\\x5c\\x5cb\"\\nq\\n")
+add_multiline_repl_test(set_cmd-quoted_value_unknown_escape
+	"Syntax Error: Unexpected 'q'"
+	STDIN "set spot-bin \"a\\x5cqb\"\\nq\\n" NO_FAIL_REGEX)
+add_repl_test(set_cmd-quoted_value_without_escape
+	"set spot-bin \\\"/a b/.tau/x\\\"" "spot-bin: /a b/\\.tau/x[\r\n]")
 # An option only the command line reads is refused, by set and by the flag
 # commands, and keeps its value.
 add_repl_test(set_cmd-command_line_option_refused "set quit true. get quit"

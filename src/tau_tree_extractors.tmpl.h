@@ -12,6 +12,7 @@
 #include <string>
 #include <tuple>
 
+#include "utility/escapes.h"
 #include "tau_tree.h"
 #include "definitions.h"
 #include "ltl_aba_limits.h"
@@ -5630,8 +5631,14 @@ result<tref> shift_forward_references(tref fm) {
 					|| (name | tt::string) != "ltl-semantics")
 					continue;
 				std::string v = value | tt::string;
-				if (v.size() >= 2 && v.front() == '"' && v.back() == '"')
-					v = v.substr(1, v.size() - 2);
+				if (v.size() >= 2 && v.front() == '"' && v.back() == '"') {
+					auto text = escapes::decode(
+						v.substr(1, v.size() - 2),
+						escapes::tgf_string);
+					// set reports the bad escape when it runs
+					if (!text.has_value()) continue;
+					v = std::move(text).value();
+				}
 				// a value set refuses leaves the semantics as it was
 				if (v == "finite") finite = true;
 				else if (v == "infinite" || v.empty()) finite = false;

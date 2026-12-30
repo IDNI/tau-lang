@@ -1926,7 +1926,8 @@ and `--nlang-effort`, beside the flag `--nlang-fallback`. In the REPL
 `set nlang-model claude-opus-5-5` or
 `set nlang-endpoint = http://localhost:8080/v1` writes one and
 `get nlang-model` reads it; a text takes letters, digits and `. - _ : /`.
-A text may go in double quotes, which hold any characters, and one with a
+A text may go in double quotes, which take the escapes of a
+[file name](#streams), so `\"` writes a `"` and `\\` a `\`. A text with a
 `.` should: `set nlang-endpoint "https://api.anthropic.com/v1"`,
 `set nlang-model "gemini-2.0-flash"`. A `.` also separates two commands, so
 without the quotes the value may end at the dot. Empty quotes clear the
