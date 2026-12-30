@@ -7178,6 +7178,14 @@ Beware, however, that a member the specification never mentions at *any* time
 point has no output stream at all, and the tuple, missing one member, is then
 never written.
 
+A member can be a function. With `type Stock = {m:bf<bv[1]>[1->1], a:bv[8]}`
+and `stock : Stock := out console` the call `stock[t].m(0)` is the value of
+the member at 0. In the wire format such a member is written by its
+values at zeros and ones, in braces of its own, as in
+`{ m: { b0: "0", b1: "1" }, a: "7" }`. Each of them is a stream, here
+`stock.m.b0` and `stock.m.b1`, as for a [stream of
+functions](#streams-of-functions).
+
 Many worked examples can be found in
 [`demos/demo_4.1-abstract_data_types.tau`](demos/demo_4.1-abstract_data_types.tau).
 
