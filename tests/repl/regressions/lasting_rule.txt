@@ -510,9 +510,9 @@ update_outside_two_sets_of_which_the_clock_of_the_run_fills_one_is_empty
 	> ({ always (([t < 2] -> [run >= 1])) }:tau' & { always (([t < 1] -> ((!(i2[t]:bv[1] = 0) && (i2[t]:bv[1] = 0)) || !(o2[t-1]:bv[1] = 0)))) }:tau')
 	> F
 
-# At step 0 no step before says that o2 = 0 since i2 = 0. After a past that ends with 0 on i2 a
-# program that answers i2[0] = 1 with 0 breaks the first set, and it can be in the other value
-# too.
+# At step 0 no step before says that o2 = 0 since i2 = 0. After a past that ends with 0 on i2
+# and 1 on o2 a program that answers i2[0] = 1 with 0 breaks the first set, and it can be in the
+# other value too.
 update_outside_a_set_that_its_past_operator_fills_is_empty
 	right o1 0 1
 	> i1:tau := in console

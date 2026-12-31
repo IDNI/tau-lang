@@ -24,7 +24,7 @@ last_day_quoting_a_losing_rule_cannot_give_it_a_program
 	right T
 	> sat { G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0) }:tau != 0
 
-# README: "a comparison needs the entries that its arguments select." Apply "f(x) = f(1) &
+# A call needs the entries that its arguments select (README). Apply "f(x) = f(1) &
 # x | f(0) & x'" twice. At (x,x') the masks of 00 and 11 are both x & x' = 0. Entries 01
 # and 10 together give x' | x = 1. The update must take effect.
 last_day_complementary_arguments_never_select_the_diagonal
@@ -70,8 +70,7 @@ last_day_two_selected_bits_already_make_the_offer_universal
 	> run 1 steps G (u[t] = i1[t] && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 1 && (u[t] = 1 <-> o3[t]:bv[1] = 1))
 	> o9[-1]:bf<bv[2]>[2->1]({1}:bv[2],{2}:bv[2]) = 1
 
-# README: "For `=` and `<=` the comparison must hold for every possible reading of the unknown
-# samples." The low bit selects 11 and the high bit 00, and nobody played either.
+# Two values are equal when they agree for every past (README, Comparing updates). The low bit selects 11 and the high bit 00, and nobody played either.
 last_day_two_bits_that_select_the_diagonal_leave_the_offer_open
 	right o3 0
 	> i1:tau := in console

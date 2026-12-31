@@ -190,7 +190,7 @@ def draw(family, rng):
     else:
         raise ValueError(family)
 
-    # README: "takes effect at the next step". Two rows after the offer.
+    # README: an update takes effect at the next step. Two rows after the offer.
     # In a meet the console asks i1 before i2, also at each idle step.
     commands.extend(definitions)
     commands.append('i1:tau := in console')

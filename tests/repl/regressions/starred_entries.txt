@@ -1,7 +1,7 @@
-# A star on a stream of functions in an update. README, Steps without a value: "Each entry of a
-# stream of functions is an output of its own, and a comparison needs the entries that its
-# arguments select", and "A star makes the comparison true where its read is missing, and `!=`,
-# its negation, false". So a star counts for the arguments that select a missing entry only.
+# A star on a stream of functions in an update (README, Pointwise revision, what a step before
+# the update reads). Each entry is an output of its own, a call needs the entries that its
+# arguments select, and a star makes the comparison true where its read is missing. So a star
+# counts for the arguments that select a missing entry only.
 
 # At a = 0 nothing is missing and 0 = 1 is false.
 star_on_one_entry_does_not_settle_the_other

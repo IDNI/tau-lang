@@ -61,7 +61,7 @@ second_tuple_type_below_a_binder_of_a_member_is_refused
 	> type Q = {a:sbf}
 	> sat ex x:P (x.b = 0 && (ex x.a x:Q = 1))
 
-# README, "Quantifiers over functions": a name is what the quantifier binds. Only the
+# README, "Quantifiers over Boolean functions": a name is what the quantifier binds. Only the
 # inner f is applied. The constant-one function works.
 tuple_binder_with_a_nested_function_of_the_same_name
 	right T

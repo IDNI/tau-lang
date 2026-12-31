@@ -98,7 +98,7 @@ a_forwarded_parameter_gets_its_type_after_tuple_expansion
 
 # A parameter or a fixed point named like a function without arguments.
 
-# README: "For a name that has a definition, a(0) is its call". c() is the call
+# README: with a definition, "`a(0)` is its call". c() is the call
 # of the definition, which is 0, while the parameter c is 1. They differ, so the
 # answer is F.
 a_parameter_and_a_nullary_function_share_a_spelling

@@ -100,7 +100,7 @@ class Update(Judge):
                 formulas.append(reader.formula())
                 if reader.peek()[0]:
                     raise Unread('trailing text ' + offer[reader.i:])
-        # README: "{ A }:tau & { B }:tau is the update A && B".
+        # README: `{ A }:tau & { B }:tau` is the update `A && B`.
         super().__init__(statements(fold('&&', formulas)), types)
         if keep < 0 or not past or any(bit not in (0, 1) and not (bit is None and is_input(name))
                                        for row in past for name, bit in row.items()):
@@ -140,8 +140,8 @@ class Update(Judge):
         # "o1[-1] is the value of the step that wrote the update."
         self.past = dict(enumerate(past, -len(past)))
         self.warm = -len(past) if any(g[0] in PAST for g in nodes) else 0
-        # README, Steps without a value: "The run keeps the values of its
-        # last revision-history-steps steps" and "0 for all." A key absent
+        # README: a run keeps the values of its last `revision-history-steps`
+        # steps, with 0 of every step. A key absent
         # from a row never existed. A present key names ONE sample, even
         # when several comparisons, offsets or past operators ask for it.
         self.hidden = {(t, name) for t, row in self.past.items() for name, bit in row.items()
@@ -184,13 +184,13 @@ class Update(Judge):
                 step = (t if base == 't' else 0) + offset
                 if name not in trace.get(step, {}) or (star and (step, name) in self.hidden):
                     missing.append(star)
-        # README: "each comparison is true or false there on its
-        # own, as it is written." Even x=x and x&0=0. The parser constructs
+        # README: each written comparison is true or false there on its
+        # own. Even x=x and x&0=0. The parser constructs
         # a distinct tuple for each occurrence, kept alive by self.f.
         if False in missing:
             return id(f)
-        # README: "A star makes the comparison true there, and !=,
-        # its negation, false". Guessing a bit never makes it available.
+        # README: a star makes the comparison true there, and `!=`, its
+        # negation, false. Guessing a bit never makes it available.
         if missing:
             return f[1] == '='
         return None
@@ -228,8 +228,8 @@ class Update(Judge):
             if op == '->': return not a or args[1]
             if op == '<->': return a == args[1]
             if op == '?:': return args[1] if a else args[2]
-            # README: "A past operator in an update ...
-            # reads the steps the run played before it". Fold each step
+            # README: a past operator in an update reads the steps the
+            # run played before it. Fold each step
             # once. Revisiting it through an outer operator reuses its bit.
             i = self.slot[id(f)]
             old = previous[i]
@@ -276,8 +276,8 @@ class Update(Judge):
                 raise Undecided('too many independent choices at one step')
             base = self.tick(base, trace, t, keys, dict.fromkeys(free, False))
             if other is not None:
-                # README: "at each step ... one truth value of its own,
-                # the same wherever a temporal operator visits that step."
+                # README: at each step one truth value of its own, the
+                # same wherever a temporal operator visits that step.
                 alternatives = {self.tick(prev, alternate, t, keys, dict(zip(free, bits)))
                                 for prev in alternatives for bits in product((False, True), repeat=len(free))}
         for flags in sorted(alternatives):
@@ -298,8 +298,8 @@ class Update(Judge):
         return any(self.game([past], 0, ())[0] == TAKEN for past in self.completions(rows, before))
 
     def depends(self, past, alternate):
-        # README: "no choice of these values changes its truth on any
-        # trace". Two choices disagree iff one disagrees with all-false.
+        # README: refused where a choice of these values changes its truth
+        # on some trace. Two choices disagree iff one disagrees with all-false.
         # Both readings see the SAME inputs and outputs, even losing ones.
         def moves(state):
             for inp, out in product(self.inputs, self.outputs):
@@ -331,11 +331,11 @@ class Update(Judge):
         return result
 
     def game(self, histories, steps, inputs):
-        # README: "One program must be able to meet it ... for
-        # every future input sequence." "At each step the environment
-        # chooses the inputs first." Each row consumes two turns.
-        # "An input at a step that did not read it can have had any value,
-        # and a rule that looks back at it is asked for each of them".
+        # README: one program must be able to meet the update for every
+        # future input sequence. At each step the environment chooses the
+        # inputs first, so each row consumes two turns. An input at a step
+        # that did not read it can have had any value, and a rule that looks
+        # back at it is asked for each of them.
         # Choose ONE output and advance every possible past with it. Keep
         # each past's own goal and operator bits until the whole formula
         # is evaluated. Different pasts may meet a goal on different dates.

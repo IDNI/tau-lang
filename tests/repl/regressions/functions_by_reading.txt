@@ -81,8 +81,8 @@ reading_normalize_entry_typed_again
 	right T
 	> valid all g:bf<sbf>[1->1] ((ex b1:sbf (b1 = g:bf<sbf>[1->1](1) && b1(1,1) = b1(0,1) && b1(0,1) = b1(1,0) && b1(1,0) = b1(0,0))) <-> (ex f:sbf f(0,0) = g(1)))
 
-# README, Operators from or to functions. "With an argument that always
-# has one, such a constant is accepted." Take the zero map and either bit.
+# README, Operators from or to functions. The argument always has a value,
+# so the constant is accepted. Take the zero map and either bit.
 reading_a_bit_can_select_a_function
 	right T
 	> sat ex x:bv[1] <:h>:hemi<bv[1],bf<bv[1]>[1->1]>(x) = 0
@@ -93,9 +93,9 @@ reading_a_bit_input_can_force_the_top_function
 	right F
 	> sat <:h>:hom<bv[1],bf<bv[1]>[1->1]>(i1[0]:bv[1]) = 0
 
-# README, Operators from or to functions and Typed widths. "With an
-# argument that always has one, such a constant is accepted." Widening
-# zero-extends. The two-bit zero has both image entries zero.
+# README, Operators from or to functions and Typed widths. The argument
+# always has a value, so the constant is accepted. Widening zero-extends.
+# The two-bit zero has both image entries zero.
 reading_zero_extended_to_two_bits_has_an_image
 	right T
 	> overflow off
@@ -119,15 +119,15 @@ reading_a_constant_table_entry_is_a_fixed_argument
 	right F
 	> valid <:h>:hom<sbf,sbf>(<:c>:bf<sbf>[1->1](0)) = 0
 
-# README, Functions. "A tuple as an argument counts as its members, in
-# their order". The function with every entry 1 works at (0,1).
+# README, Functions. A tuple as an argument counts as its members, in
+# their order. The function with every entry 1 works at (0,1).
 reading_a_constant_function_takes_a_written_pair
 	open
 	right T
 	> sat <:c>:bf<sbf>[2->1]((0,1)) = 1
 
-# README, Functions. "A tuple as an argument counts as its members, in
-# their order". Both calls read the same two arguments in the same order.
+# README, Functions. A tuple as an argument counts as its members, in
+# their order. Both calls read the same two arguments in the same order.
 reading_a_constant_function_takes_a_named_pair
 	right T
 	> valid type P = {a:sbf,b:sbf}. all x:P <:c>:bf<sbf>[2->1](x) = <:c>(x.a,x.b)
@@ -187,8 +187,8 @@ reading_fixed_composition_beside_a_guarded_call
 	right F
 	> sat <:g>:hom<sbf,sbf>(<:h>:hom<sbf,sbf>(1)) = 0 && (i1[0]:sbf = 0 -> <:h>(i1[0]) = 0)
 
-# README, Operators. "With an argument that always has one, such a
-# constant is accepted." The definition divides, but {2} / {1} is 2.
+# README, Operators. The argument always has a value, so the constant is
+# accepted. The definition divides, but {2} / {1} is 2.
 an_operator_on_functions_takes_a_call_whose_definition_divides
 	right T
 	> q(x:bv[2], y:bv[2]):bv[2] := x / y

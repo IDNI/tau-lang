@@ -642,8 +642,8 @@ add_multiline_repl_test(revision_pointwise-read_before_step_0_under_a_time_const
 	FAIL_REGEX "no update|Error|Assertion|Aborted"
 	REQUIRES bv)
 
-# A stream the run did not have has no step before the update (README, "What
-# a step before the update reads"): written at step 0, o5[t] = i5[t-1] reads
+# A stream the run did not have has no step before the update (README,
+# "Pointwise revision"): written at step 0, o5[t] = i5[t-1] reads
 # i5[0] at step 1, depends on it, and the update is refused, as is the same
 # read of a new output, also as an equation, negated, in a disjunction or
 # under a goal. Under a time constraint that leaves step 1 out it holds from
@@ -1095,8 +1095,7 @@ foreach(_case "0|[01]" "1|1")
 endforeach()
 
 # An update that looks back leaves every other rule of the run in force from the
-# next step on, and every input is read (README, pointwise revision details:
-# "each clause of it is asked at every step from s+1 on"). The data game
+# next step on, and every input is read (README, Pointwise revision). The data game
 # decides an update that adds outputs under a time constraint, and it keeps
 # all streams for as many steps as the update looks back; where the run had no
 # value for one of those steps the revised game started without any, and its
