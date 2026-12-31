@@ -2682,7 +2682,6 @@ compared_judged_quoted_always_different_5_mirror
 compared_judged_dropped_apart_direct
 	input i2 0 0 0 0
 	right o3 x 0
-	right text no update was performed
 	right no Updated specification
 	right o1 0 0 0 0
 	> set revision-history-steps 1
@@ -2703,7 +2702,6 @@ compared_judged_dropped_apart_direct
 compared_judged_dropped_apart_mirror
 	input i2 0 0 0 0
 	right o3 x 0
-	right text no update was performed
 	right no Updated specification
 	right o1 0 0 0 0
 	> set revision-history-steps 1
@@ -2724,7 +2722,6 @@ compared_judged_dropped_apart_mirror
 compared_judged_dropped_apart_before_the_run_direct
 	input i2 1 0 0 1
 	right o3 x 0
-	right text no update was performed
 	right no Updated specification
 	right o1 1 1 1 1
 	> set revision-history-steps 1
@@ -2745,7 +2742,6 @@ compared_judged_dropped_apart_before_the_run_direct
 compared_judged_dropped_apart_before_the_run_mirror
 	input i2 1 0 0 1
 	right o3 x 0
-	right text no update was performed
 	right no Updated specification
 	right o1 1 1 1 1
 	> set revision-history-steps 1

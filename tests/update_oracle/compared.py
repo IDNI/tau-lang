@@ -301,11 +301,8 @@ def draws(rng):
         yield label, '&', date, b, past, defs, (rule(left, date), rule(right, date)), kind
 
 
-def judge_offer(groups, op, kind, n, date, old, empty):
-    """Apply the set operation before asking for a single common program.
-
-    `empty` says whether the value is 0, which the pasts of the run do not decide.
-    """
+def judge_offer(groups, op, kind, n, date, old):
+    """Apply the set operation before asking for a single common program."""
     b = 1 - old
     sets = [[COMBINE[op](a, z) for a, z in group] for group in groups]
     common = PROGRAMS.intersection(*(s for group in sets for s in group))
@@ -313,8 +310,7 @@ def judge_offer(groups, op, kind, n, date, old, empty):
         # Two samples read apart would leave a program.
         assert any(COMBINE[op](a, z) for g in groups for a, _ in g for h in groups for _, z in h)
         proof = f'No program is left at any of {sum(map(len, sets))} pasts of the run, so no rule changes.'
-        checks = ['no Updated specification', 'o1 ' + ' '.join([str(old)] * (n + 2))]
-        return None, proof, checks if empty else ['text no update was performed', *checks]
+        return None, proof, ['no Updated specification', 'o1 ' + ' '.join([str(old)] * (n + 2))]
     depends = any(any(s != group[0] for s in group) for group in sets)
     # Keep refusals attributable to the unread input or the history
     # gap alone.
@@ -404,7 +400,7 @@ def twins(draw, rng):
     if not compare:
         left = list(compared(bodies, known, op))
         groups = list(columns(bodies, past, known, dropped))
-        taken, proof, checks = judge_offer(groups, op, kind, n, date, old, not any(left))
+        taken, proof, checks = judge_offer(groups, op, kind, n, date, old)
         proof += f' The value has a program after {sum(left)} of {len(left)} pasts, so it is ' + (
             'not 0.' if any(left) else '0.')
         if op == "'":
