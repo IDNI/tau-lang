@@ -1,0 +1,3 @@
+o : Later := out console.
+type Later = bv[8].
+always o[t] = {1}:Later.
