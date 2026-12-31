@@ -17,13 +17,15 @@ function(side_test name cmd verdict wrong)
 		FAIL_REGEX "${_side_fail}|%1: ${wrong}[\r\n]" ${ARGN})
 endfunction()
 
-# `a S b` is b at step 0, so the first set asks o2[0] = 0. The second one looks
-# back, which must not free the first one's step 0. Step 1 is free: o1 = 0 there.
+# A value that is compared can begin after any past. With o1 = 0 and o2 = 0 at
+# the step before it the since holds from step 0 on while o1 stays 0, so a
+# program with o2[0] = 1 is in all three sets, and one with o2[1] = 1 too.
 set(_since "{always (o1[t]:bv[1] = 0 S o2[t]:bv[1] = 0)}:tau")
 set(_keeps_o3 "{always o3[t]:bv[1] = o3[t-1]:bv[1]}:tau")
 side_test(since_beside_a_look_back
-	"valid ${_since} & ${_keeps_o3} & {o2[0]:bv[1] = 1}:tau = 0" T F
+	"valid ${_since} & ${_keeps_o3} & {o2[0]:bv[1] = 1}:tau = 0" F T
 	REQUIRES ltlsynt bv)
+tau_repl_open(features_side_by_side-since_beside_a_look_back)
 side_test(since_beside_a_look_back_step_1
 	"valid ${_since} & ${_keeps_o3} & {o2[1]:bv[1] = 1}:tau = 0" F T
 	REQUIRES ltlsynt bv)

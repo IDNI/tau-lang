@@ -836,9 +836,10 @@ add_multiline_repl_test(tau_constant_reads_before_start-saves_itself
 	FAIL_REGEX "UNKNOWN|could not be decided|no update was performed|Assertion|Aborted"
 	TIMEOUT 60 ENV TAU_LTL_SELF_CHECK_STEPS=0 REQUIRES ltlsynt bv)
 
-# A statement that looks back beside others in one meet. The normal form puts
-# the always statements into one, also with a nested operator in it, and each is
-# asked at step 0. A rule about streams of its own changes nothing beside it.
+# A statement that looks back beside others in one meet. A value that is compared
+# can begin after any past: with o2 = 0 at the step before it `O (o2 = 0)` holds,
+# and the since holds while o1 stays 0, also with o2[0] = 1. So no meet is empty,
+# and a rule about streams of its own changes nothing beside it.
 set(_back "{ always o3[t]:bv[1] = o3[t-1]:bv[1] }:tau")
 set(_one "{ o2[0]:bv[1] = 1 }:tau")
 set(_zero_once "{ always (O (o2[t]:bv[1] = 0)) }:tau")
@@ -848,11 +849,11 @@ foreach(_past "${_zero_once}" "${_zero_since}")
 	foreach(_meet "${_back} & ${_past} & ${_one}" "${_past} & ${_one} & ${_back}"
 		"${_one} & ${_back} & ${_past}")
 		math(EXPR _n "${_n} + 1")
-		same_statement_test(own_start_past_${_n} "valid ${_meet} = 0" T F)
+		same_statement_test(own_start_past_${_n} "valid ${_meet} = 0" F T)
 	endforeach()
 endforeach()
 same_statement_test(own_start_past_one_constant
-	"valid { (always o3[t]:bv[1] = o3[t-1]:bv[1]) && (always (O (o2[t]:bv[1] = 0))) && o2[0]:bv[1] = 1 }:tau = 0" T F)
+	"valid { (always o3[t]:bv[1] = o3[t-1]:bv[1]) && (always (O (o2[t]:bv[1] = 0))) && o2[0]:bv[1] = 1 }:tau = 0" F T)
 same_statement_test(own_start_past_allowed
 	"valid ${_back} & ${_zero_once} & { o2[0]:bv[1] = 0 }:tau = 0" F T)
 # `x & y` is below x and below y, also where y looks back under `sometimes`
@@ -870,10 +871,22 @@ foreach(_own "always (o3[t-1]:bv[1] = 1 || (sometimes o4[t]:bv[1] = 0))"
 	"(o3[t-1]:bv[1] = 0) until (o4[t]:bv[1] = 1)")
 	math(EXPR _k "${_k} + 1")
 	same_statement_test(own_start_alone_${_k}
-		"valid ${_zero_once} & { ${_own} }:tau & ${_one} = 0" T F)
+		"valid ${_zero_once} & { ${_own} }:tau & ${_one} = 0" F T)
 	same_statement_test(own_start_alone_allowed_${_k}
 		"valid ${_zero_once} & { ${_own} }:tau = 0" F T)
 endforeach()
+tau_repl_open(tau_constant_reads_before_start-same_statement_own_start_past_1)
+tau_repl_open(tau_constant_reads_before_start-same_statement_own_start_past_2)
+tau_repl_open(tau_constant_reads_before_start-same_statement_own_start_past_3)
+tau_repl_open(tau_constant_reads_before_start-same_statement_own_start_past_4)
+tau_repl_open(tau_constant_reads_before_start-same_statement_own_start_past_5)
+tau_repl_open(tau_constant_reads_before_start-same_statement_own_start_past_6)
+tau_repl_open(tau_constant_reads_before_start-same_statement_own_start_past_one_constant)
+tau_repl_open(tau_constant_reads_before_start-same_statement_own_start_alone_1)
+tau_repl_open(tau_constant_reads_before_start-same_statement_own_start_alone_2)
+tau_repl_open(tau_constant_reads_before_start-same_statement_own_start_alone_3)
+tau_repl_open(tau_constant_reads_before_start-same_statement_own_start_alone_4)
+tau_repl_open(tau_constant_reads_before_start-same_statement_own_start_alone_5)
 
 # Twelve statements of which one looks back: the others need no guard from step 1
 # on. Behind the guard each comparison was a proposition of its own, and the
@@ -884,10 +897,10 @@ same_statement_test(one_of_twelve_looks_back
 same_statement_test(one_of_twelve_looks_back_not
 	"valid {${_rules}}:tau <= {${_rules} && (always o99[t]:sbf = 0)}:tau" F T)
 
-# Values decided together have one start: a part under `||` or `<->`, or a past
-# operator at the root, of one that does not look back is asked at step 0 beside
-# one that does. A read of step -1 takes the decision to the route by the normal
-# form, which gives the always parts of a clause one start.
+# Values decided together have one start: a part under `||` or `<->` of one that
+# does not look back is asked at step 0 beside one that does. A read of step -1
+# takes the decision to the route by the normal form, which gives the always parts
+# of a clause one start.
 set(_or "{(always (o1[t]:bv[1] = 0 || i1[t]:bv[1] = 1)) || (always o2[t]:bv[1] = 0)}:tau")
 set(_or_back "{always ([t > 0] -> (o2[t]:bv[1] = o2[t-1]:bv[1] || i1[t]:bv[1] = 1))}:tau")
 set(_or_first "{o1[0]:bv[1] = 1 && o2[0]:bv[1] = 1 && o2[-1]:bv[1] = 1}:tau")
@@ -912,8 +925,11 @@ same_statement_test(common_start_iff_allowed
 set(_once "{once ((o3[t]:sbf = 0) U (o2[t]:sbf = 0))}:tau")
 set(_neither "{o2[0]:sbf = 0 || o3[0]:sbf = 0}:tau'")
 set(_keeps "{sometimes ([t > 0] && o2[t]:sbf != o2[t-1]:sbf)}:tau'")
-same_statement_test(common_start_once_1 "valid ${_once} & ${_neither} & ${_keeps} = 0" T F)
-same_statement_test(common_start_once_2 "valid ${_keeps} & ${_neither} & ${_once} = 0" T F)
+# With o2 = 0 at the step before the value `once` holds, whatever o2[0] is.
+same_statement_test(common_start_once_1 "valid ${_once} & ${_neither} & ${_keeps} = 0" F T)
+same_statement_test(common_start_once_2 "valid ${_keeps} & ${_neither} & ${_once} = 0" F T)
+tau_repl_open(tau_constant_reads_before_start-same_statement_common_start_once_1)
+tau_repl_open(tau_constant_reads_before_start-same_statement_common_start_once_2)
 same_statement_test(common_start_once_allowed "valid ${_once} & ${_keeps} = 0" F T)
 # three values of which only the middle one looks back, the two others with parts
 # that would lose their first step

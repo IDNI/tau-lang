@@ -339,16 +339,17 @@ if(NOT CMAKE_CROSSCOMPILING_EMULATOR)
 		"(F ([t = 1] && o1[t]:bv[1] = 0)) && (F ([t = 2] && o1[t]:bv[1] = 1)) && (G [t <= 2])" T)
 endif()
 
-# A clause starts at its deepest lookback, and a past operator in it sees the
-# steps before: at step 1 the first clause reads o2[0] = 1, and o1 = 1 has to
-# hold at step 0 or 1.
+# At step 1 the first clause reads o2[0] = 1, so o1 = 1 has to have held at some
+# step up to 1. A value that is compared can begin after any past, and o1 = 1 at a
+# step before it does.
 set(_seen_before "(always (o2[t-1]:bv[1] = 0 || (once o1[t]:bv[1] = 1))) && o2[0]:bv[1] = 1")
 add_repl_test(fixpoint_route-past_before_the_start
 	"realizable {${_seen_before} && o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0}:tau != 0"
 	": T" REQUIRES tau bv)
 add_repl_test(fixpoint_route-past_before_the_start_never
 	"realizable {${_seen_before} && o1[0]:bv[1] = 0 && o1[1]:bv[1] = 0}:tau != 0"
-	": F" REQUIRES tau bv)
+	": T" REQUIRES tau bv)
+tau_repl_open(fixpoint_route-past_before_the_start_never)
 
 add_repl_test(fixpoint_route-option
 	"set ltl-fixpoint-route off. get ltl-fixpoint-route. set ltl-fixpoint-route on. get ltl-fixpoint-route"
