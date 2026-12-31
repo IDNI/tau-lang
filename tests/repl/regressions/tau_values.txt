@@ -1607,3 +1607,91 @@ u_that_only_a_later_start_gives_a_program_is_not_0
 	open
 	right T
 	> sat G (u[t]:tau = { G [run >= 1] }:tau && u[t] != 0)
+
+# The since is set at the second step and has to be cleared after it, by a 0, while the
+# last step before the value is 1. The past 0, 0, 0, 1 and then 1 at every step meet it.
+a_since_needs_a_reset_between_its_clock_and_the_fixed_bit
+	open
+	right T
+	> sat { G (o2[t]:bv[1] = o2[-1]:bv[1]) && G (((o2[t]:bv[1] = 1) S [run = 1]) <-> (o2[t]:bv[1] = 0)) }:tau != 0
+
+# The same as an offer: the comparison sees every past, not only the steps played.
+a_live_offer_needs_a_reset_between_its_clock_and_the_fixed_bit
+	open
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && ((u[t] != 0) <-> o1[t]:bv[1] = 1))
+	> G (o2[t]:bv[1] = o2[-1]:bv[1]) && G (((o2[t]:bv[1] = 1) S [run = 1]) <-> (o2[t]:bv[1] = 0))
+
+# With fewer than four steps before the value there is no room to clear the since.
+a_since_cannot_reset_on_the_bit_it_must_keep
+	right F
+	> sat { G ([t = 0] -> [run < 4]) && G (o2[t]:bv[1] = o2[-1]:bv[1]) && G (((o2[t]:bv[1] = 1) S [run = 1]) <-> (o2[t]:bv[1] = 0)) }:tau != 0
+
+# The past 1, 0, 0, 0 and then 0.
+once_can_need_a_date_before_three_fixed_zeroes
+	open
+	right T
+	> sat { G ([t = 0] -> (O (o2[t]:bv[1] = 1) && o2[t] = 0)) && o2[-1]:bv[1] = 0 && o2[-2]:bv[1] = 0 && o2[-3]:bv[1] = 0 }:tau != 0
+
+# Three steps before the value the read ahead is o2[-2], which is free.
+once_reading_ahead_can_need_the_third_past_date
+	open
+	right T
+	> sat { G ([t = 0] -> O (o2[t+1]:bv[1] = 1)) && o2[-1]:bv[1] = 0 && o2[0]:bv[1] = 0 && o2[1]:bv[1] = 0 }:tau != 0
+
+# At step 0 of the value the once holds by itself, whatever o2[0] is.
+a_fixed_first_reply_below_once_is_shared_with_the_new_word
+	open
+	right T
+	> sat { G ([run >= 1]) && G ([t = 0] -> O (o2[t]:bv[1] = o2[0]:bv[1])) }:tau != 0
+
+# The four steps before the value are 1, 0, 1, 0.
+nested_onces_can_count_four_rows_before_local_zero
+	open
+	right T
+	> sat { G ([t = 0] -> O ([t < 0] && o2[t]:bv[1] = 0 && O (o2[t] = 1 && O (o2[t] = 0 && O (o2[t] = 1 && [run = 0]))))) }:tau != 0
+
+# The steps before the value have a smaller clock of the run than its first step.
+local_negative_time_cannot_reach_run_one_after_one_row
+	right F
+	> sat { G ([t = 0] -> ([run = 1] && O ([t < 0] && [run = 1]))) }:tau != 0
+
+# One step before the value i2[t-1] is i2[-2], a read before the first step. The two
+# values ask opposite bits of it.
+two_values_share_the_input_before_the_first_run_row
+	right T
+	> valid { G ([t = 0] -> ([run = 1] && O ([run = 0] && i2[t-1]:bv[1] = 1))) }:tau & { i2[-2]:bv[1] = 0 }:tau = 0
+
+# i2[-3] is another step than i2[-2].
+two_dates_before_the_first_run_row_can_disagree
+	open
+	right T
+	> sat { G ([t = 0] -> ([run = 1] && O ([run = 0] && i2[t-1]:bv[1] = 1))) }:tau & { i2[-3]:bv[1] = 0 }:tau != 0
+
+# With o2 = 0 at the step before the value the trigger fails, although o2[0] is 1.
+trigger_in_a_value_can_see_a_failure_before_local_zero
+	open
+	right F
+	> valid { F trigger (o2[t]:bv[1] = 1) }:tau = { o2[0]:bv[1] = 1 }:tau
+
+# The goal is met at the step before the value.
+a_goal_under_once_can_finish_before_local_zero
+	open
+	right T
+	> sat { O (F (o2[t]:bv[1] = 1)) && G (o2[t]:bv[1] = 0) }:tau != 0
+
+# A specification that is itself asked has no past.
+a_goal_under_once_asked_directly_has_no_earlier_witness
+	right F
+	> sat O (F (o2[t]:bv[1] = 1)) && G (o2[t]:bv[1] = 0)
+
+# The two differ in the fourth reply.
+a_fourth_reply_can_separate_values_after_any_past
+	right F
+	> valid { G ([t = 3] -> o1[t]:bv[1] = 1) }:tau = { G ([t = 3] -> o1[t]:bv[1] = 0) }:tau
+
+# A program that copies an input at step 0 is outside both values.
+two_complements_can_need_an_input_neither_value_names
+	right T
+	> sat { G ([t = 0] -> o1[t]:bv[1] = 1) }:tau' & { G ([t = 0] -> o1[t]:bv[1] = 0) }:tau' != 0

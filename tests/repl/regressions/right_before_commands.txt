@@ -1,0 +1,215 @@
+# Commands beside sat and run: substitution and instantiation of what the history
+# holds, selections, qelim, normal forms, solve. Each wanted answer follows from the
+# sentence of the README above it.
+
+# "every command works on it, and `substitute` puts a result back": the body of the
+# quantifier is replaced by T, and `all x T` is valid. The body keeps its bound
+# variable when the arithmetic mode changes.
+substitution_cannot_put_a_selected_body_back_after_overflow_off
+	open
+	right T
+	right no did not match
+	> all x:sbf x = 0
+	> select 2 %1
+	> overflow off
+	> s %1 [%2 / T]
+	> valid %
+
+# The selected equation is the one on the bound x. The user's own b1 is another
+# variable, set to 0 by the second pair.
+substitution_of_a_selection_hits_the_free_b1_instead
+	open
+	right T
+	right no did not match
+	> all x:sbf (x = 0 && b1:sbf = 0)
+	> select 3 %1
+	> overflow off
+	> s %1 [%2 / T, b1:sbf / 0]
+	> valid %
+
+# The selected z is free outside its quantifier, and b1 is another name, so b1 can be 0
+# while x is 1.
+inst_makes_a_selected_variable_equal_to_its_printed_name
+	open
+	right ends
+	right text solution: \{
+	right no no solution
+	> select 3 all z:sbf (z = 0)
+	> overflow off
+	> inst (b1:sbf = 0 && x:sbf != 0) [x / %1]
+	> solve %
+
+# "a name read under `charvar off` stays one name in a formula": %1 and %2 are the same
+# equation on the one name ab.
+select_turns_one_name_into_a_product_on_rereading
+	open
+	right T
+	> set charvar off
+	> ab:sbf = 0
+	> set charvar on
+	> select 1 %1
+	> overflow off
+	> n (%1 <-> %2)
+
+# The selected equation on the name a_b is a formula.
+whatis_loses_the_underscore_of_a_selection
+	open
+	right ends
+	right text node type: wff
+	> set charvar off
+	> a_b:sbf = 0
+	> set charvar on
+	> select 1 %1
+	> overflow off
+	> whatis %2
+
+# The first equation is on the one name ab, the second one becomes a = 0.
+inst_turns_a_solution_into_a_contradiction_on_rereading
+	open
+	right ends
+	right text ab := \{ 1 \}:sbf
+	right text a := \{ 0 \}:sbf
+	> set charvar off
+	> ab:sbf = 1 && a:sbf = x:sbf
+	> set charvar on
+	> inst %1 [x:sbf / 0]
+	> overflow off
+	> solve %2
+
+# Both arguments are the same, so each round is the one before and the call says a = 0.
+minimum_of_the_same_call_on_both_sides
+	open
+	right ends
+	right text a := \{ 0 \}:sbf
+	> p[0](x:sbf,y:sbf) := x = 0
+	> p[n](x:sbf,y:sbf) := p[n-1](x,y) && p[n-1](y,x)
+	> solve --min (p[36](a:sbf,a))
+
+# "A call that no rule covers can remain as written", and there is no quantifier to
+# eliminate.
+qelim_keeps_the_index_that_no_rule_covers
+	open
+	right ends
+	right text %[0-9]+: [^\n]*p\[1\]\(\)
+	> p[0]() := T
+	> qelim p[1]()
+
+# The quantifier goes, the call that no rule covers stays, and the rule that comes later
+# makes it F.
+qelim_beside_a_call_off_the_diagonal
+	open
+	right F
+	> p[n,n]() := T
+	> qelim (ex x:sbf x = 0) && p[0,1]()
+	> p[0,1]() := F
+	> sat %1
+
+# "`g[1,3](x)` is `g[2,0](x)`, which stays as it is."
+qelim_stops_at_the_uncovered_row_after_a_step
+	open
+	right ends
+	right text %[0-9]+: [^\n]*g\[2, *0\]\(0
+	> g[0,0](x:sbf) := T
+	> g[1,0](x:sbf) := F
+	> g[1,n](x:sbf) := g[n-1,0](x)
+	> qelim g[1,3](0)
+
+# "An equation can remove the quantifier before this is needed": x is 0, and p[1](0)
+# stays until its rule is there.
+qelim_can_put_the_witness_in_an_uncovered_call
+	open
+	right T
+	right text %1: [^\n]*p\[1\]\(
+	> p[0](x:sbf) := F
+	> qelim ex x:sbf (x = 0 && p[1](x))
+	> p[1](y:sbf) := y = 0
+	> sat %1
+
+# "pnf refuses a formula with both a quantifier and a temporal operator with an error
+# that says so", also where a divisor can be 0.
+pnf_forgets_the_temporal_refusal_when_a_divisor_can_vanish
+	open
+	right refused
+	right text both a quantifier and a temporal operator
+	right no %[0-9]+:
+	> overflow off
+	> pnf always (ex x:bv[2] x / i1[t]:bv[2] = 0)
+
+# "Repeating the same match pattern in two pairs is an error", also where the pattern
+# does not occur.
+an_absent_pattern_cannot_be_given_twice
+	open
+	right refused
+	right no %[0-9]+:
+	> s x [y/0,y/1]
+
+# Each command that uses nlang prints the warning, also when the term comes from the
+# history.
+whatis_of_a_saved_nlang_term_also_warns
+	open
+	right ends
+	right text BA type: :nlang
+	right text nlang is defunct.*nlang is defunct
+	> x:nlang
+	> whatis %1
+
+# The rounds go round with period two from step 0 on, and the value at step 0 is T. The
+# second start agrees with the first.
+first_walks_back_a_billion_steps_to_the_same_phase
+	open
+	right T
+	flags --memory-limit 256
+	> p[0]() := T
+	> p[1000000000]() := T
+	> p[n]() := !p[n-1]()
+	> n p() fallback first
+
+# The second pattern does not occur. The join over the old y gives x, so the first pair
+# puts the free y in its place, and y = 0 solves the equation.
+an_absent_fall_pattern_lets_fex_capture_the_other_replacement
+	right ends
+	right text y := \{ 0 \}:sbf
+	> s (fex y:sbf (x:sbf & y)) = 0 [x:sbf / y:sbf, (fall y:sbf y) / 0]
+	> solve %1
+
+# A names the type tau, so the braces read %1 as they do before `:tau`. T has every
+# program.
+a_history_reference_inside_a_constant_with_an_alias
+	open
+	right T
+	> type A = tau
+	> T
+	> sat { %1 }:A != 0
+
+# "A formula that names another type is refused": the 0 names bv[1].
+the_type_on_zero_also_contradicts_the_solve_option
+	open
+	right refused
+	> solve --sbf (0:bv[1] = 0)
+
+# The stored call has the one argument a_b, which is compared with itself.
+normalize_pastes_a_bare_call_into_the_new_alphabet
+	right T
+	> set charvar off
+	> p(a_b:sbf)
+	> p(x:sbf) := x = x
+	> set charvar on
+	> n %1
+
+# The term is z at x = 0 and y at x = 1, so its test against 0 is a disjunction of two.
+onf_ignores_the_other_conjunct_beside_always
+	open
+	right ends
+	right text %[0-9]+: [^\n]*\|\|
+	> onf x ((x:sbf & y | x' & z) != 0 && G (o1[t]:sbf = 0))
+
+# Equal pairs copy the round before, and every other pair goes in one step to an equal
+# one. So T is the fixed point on all pairs.
+a_single_step_onto_the_diagonal_lists_every_pair
+	open
+	right T
+	flags --memory-limit 256
+	> p[0](x:bv[32],y:bv[32]) := T
+	> p[n](x:bv[32],x:bv[32]) := p[n-1](x,x)
+	> p[n](x:bv[32],y:bv[32]) := p[n-0](x',x')
+	> n p(0:bv[32],0:bv[32])
