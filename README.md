@@ -2700,7 +2700,8 @@ sets of programs:
 
 A value can read steps before step 0. On finite traces only a fixed
 negative index names such a step. See [Finite traces](#finite-traces-ltlf).
-The value gives one set for each past, including past inputs. Both
+The value gives one set for each past, that is, for each choice of the
+values, inputs too, of the samples that it reads there by name. Both
 operands of a comparison use the same past. `x = y` and `x <= y` must hold
 for every past. `x != y` means that the sets differ for **some** past.
 In particular, `x != 0` asks for one past and one program in the set
@@ -7652,6 +7653,19 @@ The rule binds the steps of each update, not what an earlier update still owes. 
 `o2[t]:bv[1] = 1 -> o1[t+1]:bv[1] = 0`, it does not reach from the last step before an update to the
 first step of the update.
 
+What a rule has to remember over updates stands on a stream. `O` and the other past operators begin
+anew with each update that is taken, so under them the rule would forget. Here `o9` is an alarm: once
+it is 1 it stays 1, and `o1` is 0 with it.
+
+```
+tau> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o9[t-1]:bv[1] = 1 -> o9[t]:bv[1] = 1) && (o9[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)) }:tau
+tau> run always (ok[t] = k() && o9[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+```
+
+The first step of an update reads at `o9[t-1]` the last step before the update. With
+`(O (o9[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0` in the place of the two conditions, an update that repeats
+the rule and keeps `o9` at 0 may set `o1` to 1.
+
 ### Freezing a value
 
 In an update, `i2[-1]` is the value that `i2` has at the step that brings the update. So an update
@@ -7884,19 +7898,19 @@ complement or in a symmetric difference. In a constant or definition
 the [restrictions on starred reads](#streams) apply. To guard a one-step
 lookback there, write `[run < 1] || o3[t]:bv[1] = o2[t-1]:bv[1]`.
 
-**Past operators.** An update can use `O`, `H`, `S` and `T` to ask about
-the run before it. After `i2[0] = 1` the update
-`G((o2[t] = 1) <-> O(i2[t] = 1))` asks for `o2 = 1` from its first step
-on. To count only steps of the update, write `O([t >= 0] && i2[t-1] = 1)`.
-The lookback at its first step still reads the step that wrote the update.
+**Past operators.** `O`, `H`, `S` and `T` in an update begin at its own
+step 0, the first step at which it holds. They do not look at the steps
+played before. An update reads those steps by name alone: a fixed step such
+as `i2[-1]`, or a lookback such as `i2[t-1]` at its first steps. After
+`i2[0] = 1` the update `G((o2[t] = 1) <-> O(i2[t] = 1))` asks for `o2 = 1`
+only once `i2` is 1 again. With `O(i2[t-1] = 1)` it asks for it from its
+first step on, since the lookback there reads the step that wrote the update.
 
-The run carries the value of each past operator of its specification,
-and of each in a statement that the specification quotes, from step to
-step, uses of the clock `run` included. An update can reuse a known truth
-even after the samples have gone. A fixed index or a local clock `t`
-in a quotation moves with the start of the update. For these and for
-new past operators Tau reads the available history. The same rules
-for unknown and missing samples apply.
+The past operators of the running specification go on: the run carries the
+value of each from step to step, uses of the clock `run` included. A
+statement that the specification quotes in `{ }` begins, when it is taken as
+an update, at its own step 0 like any other. A fixed index, a local clock `t`
+and the past operators in it count from there.
 
 ### Comparing updates
 
@@ -7914,15 +7928,15 @@ the inputs and outputs of the step that writes `u` change the answer.
 After a past that ends with 1 on `o2` the written value has a program.
 So it does not equal 0 for every past, and `!=` holds where `=` does not.
 
-A value that is compared can begin after any past, the empty one included.
-`O`, `H`, `S`, `T` and the clock `run` inside it see that past, as a lookback
-does. So `{ always O (o1[t]:bv[1] = 1) }:tau` and
-`{ always ([t = 0] -> o1[t]:bv[1] = 1) }:tau` are not equal: after a past with 1
-on `o1` the first asks for nothing more. A specification that is itself asked,
-by `sat` or `run`, starts at step 0.
+`O`, `H`, `S` and `T` in a value begin at the value's own step 0, as in an
+update that is taken. So `{ always O (o1[t]:bv[1] = 1) }:tau` and
+`{ always ([t = 0] -> o1[t]:bv[1] = 1) }:tau` are equal. Of the past a value
+sees only the samples that it reads by name before its step 0, as `o1[-3]`, or
+`o1[t-1]` at its first step. Two values are equal when they agree for every
+value of these samples.
 
-Each stream has one unknown value at each step before that past begins, the
-same in all values that are compared. For example, no program can satisfy
+Each of these samples is one unknown value, the same in all values that are
+compared. For example, no program can satisfy
 `o9[-1]:bv[1] = i2[0]:bv[1]`. For either past bit the input can be the
 other bit.
 
@@ -9075,8 +9089,8 @@ tau> realizable G (o1[t]:bv[4] = o1[t-1]:bv[4] + {1}:bv[4]) && G ([t < 3] -> o1[
 ```
 
 A formula that can depend on an earlier value that is not given is an error that says
-so. A past operator (`O`, `H`, `S`) reads the given steps too, so what it depends on there
-has to be given. An input that is not given can have had any value: the answer is T where one
+so. A past operator begins at the first step of the formula, as in an update, and does not read
+the given steps. An input that is not given can have had any value: the answer is T where one
 program fits all of them, and the same error where none does. Both formulas are written out: `%N` does not stand for one of them, and a
 formula that ends in a call, as `p(o1[t])`, needs the values in parentheses, as in
 `realizable G p(o1[t]) after (o1[0] = 1)`, since the letters of `after` would be read as variables
