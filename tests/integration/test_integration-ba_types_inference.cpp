@@ -2666,6 +2666,148 @@ TEST_SUITE("ba_types_inference: io definitions, binders and fallbacks") {
 	}
 }
 
+TEST_SUITE("a constant in a cast operand") {
+
+	// The operand of the cast, typed, and the types of its constants.
+	void check_operand(const char* src, size_t x_type,
+		std::vector<size_t> expected_ctes)
+	{
+		CAPTURE(src);
+		tref parsed = tau::get(src, parse_opts_wff_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		REQUIRE( inferred != nullptr );
+		auto expected = std::vector<std::pair<std::string, size_t>> {
+			{"x", x_type}, {"y", bv8_type_id<node_t>()} };
+		CHECK( check_vars(inferred, expected) );
+		CHECK( check_ctes(inferred, expected_ctes) );
+	}
+
+	TEST_CASE("a constant takes the type of its sibling, not the cast type") {
+		const size_t bv16 = bv16_type_id<node_t>();
+		check_operand("(bv[8]) (x:bv[16] >> {8}) = y", bv16, { bv16 });
+		check_operand("(bv[8]) (x:bv[16] + {8}) = y", bv16, { bv16 });
+		check_operand("(bv[8]) (x:bv[16] & {255}) = y", bv16, { bv16 });
+		check_operand("(bv[8]) (x:bv[16] << {4}) = y", bv16, { bv16 });
+	}
+
+	TEST_CASE("a parameter annotation takes the type of its sibling") {
+		const size_t bv16 = bv16_type_id<node_t>();
+		check_operand("(bv[8]) (x:bv[16] >> {8}:bv) = y", bv16, { bv16 });
+	}
+
+	TEST_CASE("a nested cast gives its own type to its sibling") {
+		check_operand("(bv[8]) ((bv[16]) x:bv[32] >> {8}) = y",
+			bv_type_id<node_t>(32), { bv16_type_id<node_t>() });
+	}
+
+	TEST_CASE("an operand without a typed leaf stays an error") {
+		CHECK( !infers_wff("(bv[8]) ({1} + {2}) = y") );
+	}
+
+	TEST_CASE("a cast keeps its boundary: (bv[16]) x:bv[8] = c") {
+		tref parsed = tau::get("(bv[16]) x:bv[8] = c",
+			parse_opts_wff_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		auto [inferred, _] = infer_ba_types<node_t>(parsed);
+		REQUIRE( inferred != nullptr );
+		auto expected = std::vector<std::pair<std::string, size_t>> {
+			{"x", bv8_type_id<node_t>()}, {"c", bv16_type_id<node_t>()} };
+		CHECK( check_vars(inferred, expected) );
+	}
+}
+
+TEST_SUITE("a cast beside typed arithmetic") {
+
+	// tau_spec::get infers each part, then the whole spec once more.
+	bool spec_infers(const std::string& main) {
+		api<node_t>::reset_definitions();
+		tau_spec<node_t> spec;
+		REQUIRE( spec.parse("o1 : bv[8] := out console.\n"
+			"o2 : bv[8] := out console.\n"
+			"o3 := out console.\n" + main) );
+		bool inferred = spec.get().has_value();
+		api<node_t>::reset_definitions();
+		return inferred;
+	}
+
+	TEST_CASE("a cast of the same stream") {
+		CHECK( spec_infers("o1[t] = o1[t-1] + {1} && o1[t] = (bv[8]) o1[t].") );
+	}
+
+	TEST_CASE("a typed constant") {
+		CHECK( spec_infers("o1[t] = o1[t-1] + {1}:bv[8] && o1[t] = (bv[8]) o1[t].") );
+	}
+
+	TEST_CASE("the cast first") {
+		CHECK( spec_infers("o1[t] = (bv[8]) o1[t] && o1[t] = o1[t-1] + {1}.") );
+	}
+
+	TEST_CASE("a cast of another stream") {
+		CHECK( spec_infers("o1[t] = o1[t-1] + {1} && o2[t] = (bv[8]) o2[t].") );
+	}
+
+	TEST_CASE("no cast") {
+		CHECK( spec_infers("o1[t] = o1[t-1] + {1} && o2[t] = o2[t].") );
+	}
+
+	TEST_CASE("a cast of a typed constant") {
+		CHECK( spec_infers("o1[t] = o1[t-1] + {1} && o2[t] = (bv[8]) {3}:bv[8].") );
+	}
+
+	TEST_CASE("a disjunction") {
+		CHECK( spec_infers("o1[t] = o1[t-1] + {1} || o1[t] = (bv[8]) o1[t].") );
+	}
+
+	TEST_CASE("arithmetic without a type stays an error") {
+		CHECK( !spec_infers("o3[t] = o3[t-1] + o3[t-1].") );
+	}
+}
+
+TEST_SUITE("arithmetic over a type without arithmetic") {
+
+	// The report of the refused formula @p src.
+	std::string refusal(const char* src) {
+		CAPTURE(src);
+		tref parsed = tau::get(src, parse_opts_wff_no_infer).value_or(nullptr);
+		REQUIRE( parsed != nullptr );
+		report rep;
+		auto [inferred, _] = infer_ba_types<node_t>(parsed, nullptr, nullptr,
+			{ .diagnostics = &rep });
+		CHECK( inferred == nullptr );
+		std::stringstream ss;
+		ss << rep;
+		return ss.str();
+	}
+
+	const std::string by_default = ", so it takes the default type. The type ";
+	const std::string no_arithmetic = " has no arithmetic operations";
+
+	TEST_CASE("a term with no type names the default type as the cause") {
+		const std::string text = refusal("x + y = 0");
+		CAPTURE(text);
+		CHECK( text.find("No type found for x+y" + by_default)
+			!= std::string::npos );
+		CHECK( text.find(no_arithmetic) != std::string::npos );
+	}
+
+	TEST_CASE("a written type is named alone") {
+		const std::string text = refusal("x:sbf + y = 0");
+		CAPTURE(text);
+		CHECK( text.find("The type :sbf" + no_arithmetic)
+			!= std::string::npos );
+		CHECK( text.find("No type found") == std::string::npos );
+	}
+
+	TEST_CASE("an opposite that took the default type under overflow off") {
+		overflow_mode_scope exact(true);
+		const std::string text = refusal("x + (-y) = 0");
+		CAPTURE(text);
+		CHECK( text.find("No type found for ") != std::string::npos );
+		CHECK( text.find(by_default) != std::string::npos );
+	}
+}
+
 TEST_SUITE("ba_types lookups and buildability") {
 
 	// An id past the registered types is reported, not clamped.

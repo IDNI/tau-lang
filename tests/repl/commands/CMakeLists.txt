@@ -240,6 +240,7 @@ include(test_repl-load_growth.cmake)
 include(test_repl-output_prefer.cmake)
 include(test_repl-run_written_output.cmake)
 include(test_repl-run_asked_inputs.cmake)
+include(test_repl-bv_cast_operand.cmake)
 
 # substitution and instantiation commands
 include(test_repl-instantiation_cmd.cmake)
