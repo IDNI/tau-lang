@@ -490,12 +490,12 @@ conditional_without_a_solution_in_one_branch_is_a_predicate
 	right F
 	> sat all a:sbf ex y:sbf (a = 0 ? y = 0 : (y != 0 && y = 0))
 
-# Comparing updates (README): a value that is compared can begin after any past, the
-# empty one included, and each stream has one unknown value at each step before that past.
+# Comparing updates (README): two values are equal when they agree for every value of the
+# samples that they read by name before step 0. Each such sample is one unknown value.
 # Taking an update is a separate question.
 
-# After no step at all a program writes o8 = 1 and the same bit on o9 and o7. The other test reads
-# o8 before that step, where the unknown value can be 0. So the offer is not 0.
+# Where the clock of the run is 0 at the first step, a program writes o8 = 1 and the same bit on o9 and
+# o7 there. The other test reads o8[-1], which can be 0. So the offer is not 0.
 once_with_a_first_output_still_implies_its_other_conjunct
 	open
 	right o3 0
@@ -512,9 +512,8 @@ once_and_a_direct_mixed_read_cannot_disagree
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
 	> O ([run = 0] && o9[t]:bv[1] = o7[0]:bv[1]) && o9[-1]:bv[1] != o7[0]:bv[1]
 
-# Quantifying the second comparison cannot remove the first one.
-# A witness for even one x needs A at run step 0. The bit domain is
-# nonempty and the right side asks just for A at that same step.
+# o9 has one bit at step 0, so no program meets the once for x = 0 and for x = 1.
+# The left value is 0 and below every other.
 once_with_a_bound_argument_still_implies_its_other_conjunct
 	right o3 1
 	> i1:tau := in console
@@ -523,8 +522,7 @@ once_with_a_bound_argument_still_implies_its_other_conjunct
 	> all x:bv[1] O ([run = 0] && o8[t]:bv[1] = 1 && o9[t]:bv[1] = x)
 	> o8[-1]:bv[1] = 1
 
-# The same for one value of x. The right value is 0 after a past that ends with 0 on o8, the
-# left one is not.
+# The same for one value of x. The right value is 0 where o8[-1] is 0, the left one is not.
 once_with_some_bound_argument_still_implies_its_other_conjunct
 	open
 	right o3 0
@@ -544,17 +542,16 @@ once_and_a_direct_read_agree_on_a_bound_name
 	> ex x:bv[1] (O ([run = 0] && o9[t]:bv[1] = x) && o7[0]:bv[1] = x)
 	> ex x:bv[1] (o9[-1]:bv[1] = x && o7[0]:bv[1] = x)
 
-# After a past of two steps whose first had o9 equal to o7[0], a program that writes o6 = 1 is in
-# the offer. So the offer is not empty.
+# The once starts with the value. Where [run >= 2] holds from there on, [run = 0] does not. So the value
+# is 0, whatever the clock of the run is.
 a_future_in_once_cannot_postpone_the_start_of_the_update
-	open
-	right o3 0
+	right o3 1
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
 	> G ([run >= 2]) && O ([run = 0] && o9[t]:bv[1] = o7[0]:bv[1] && F ([run > 0] && o6[t]:bv[1] = 1))
 
-# The equality is asked at step 0, the disequality at the step before. A past and a program
-# meet both.
+# The equality is asked at step 0, the disequality at the step before. A program meets both where the
+# two samples of that step differ.
 exchanging_the_sides_of_a_missing_equality_keeps_its_truth
 	open
 	right o3 0
@@ -633,8 +630,8 @@ the_result_handed_to_another_name_types_its_parameter
 	> overflow off
 	> sat g(y:bv[4], z:bv[4]) := max(y, {9}) & o1[t]. f(x) := (bv[8]) (x'). always f(g({3}, {0})) = {14}:bv[8]
 
-# The once compares the two words at step 0, the other test at the step before. A past and a
-# program meet both.
+# The once compares the two words at step 0, the other test at the step before. A program meets both
+# where the words of that step are in the other order.
 an_order_and_its_strict_opposite_share_the_step
 	open
 	right o3 0
@@ -707,10 +704,3 @@ a_dated_equality_and_its_negation_cover_every_program
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 1) <-> o3[t]:bv[1] = 1))
 	> O ([run = 0] && o8[t]:bv[1] = o9[t]:bv[1]) || !(o8[-1]:bv[1] = o9[-1]:bv[1])
-
-# After no step at all the clock `run` is 0 and the set is empty. After a step it holds the
-# programs for which <:c> is 1. So it is neither 0 nor 1.
-a_call_can_leave_a_constant_beside_the_written_clock
-	open
-	right T
-	> sat G (u[t] = { J(x:bv[1]) := x = <:c>:bv[1]. J(1:bv[1]) && G ([run >= 1]) }:tau && u[t] != 0 && u[t] != 1)

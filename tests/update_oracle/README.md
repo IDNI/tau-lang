@@ -13,7 +13,9 @@ For each unread past the judge varies missing comparisons and dropped bits **on 
 
 [Generate](generate.py) with `--unread` for [80 suite cases](../repl/regressions/updates_unread.txt) (seed 29122026) or `--questions` to write 280 separate cases (653701) to `questions.txt`, which is not kept here. Each of 20 families splits evenly. Plain `--check` covers both suite files including [the original 100](../repl/regressions/updates_unplayed.txt). [Self-checks](test_judge.py) use 104 named prompts and four deliberately wrong rules.
 
-An input nobody read refuses an update only where no output fits every value. With the first new input zero, `G (o2[t+1] = 0 || O (i2[t] = 1))` can always write zero. `G (o2[t] = 1 <-> O (i2[t] = 1))` cannot answer both pasts.
+An input nobody read refuses an update only where no output fits every value. `G (o2[t+1] = 0 || i2[t-1] = 1)` can always write zero. `G (o2[t] = 1 <-> i2[t-1] = 1)` cannot answer both values of the unread row.
+
+A past operator begins at step 0 of the update, so it depends on no played step. The families named `from_step_0` ask this. Each question in them would be answered by the played steps if the operator saw them (`SeesPlayed`), so a program that lets it look there fails some of them.
 
 The draws cover clocks, fixed and shifted reads, stars, bit quantifiers, goals, `O/H/S`, partial reads, short retention and a second offer. They skip nested future operators, general program unions, and cases where reading only the steps kept leaves the start of a truncated past decisive or the same sample is both expired and unread.
 
@@ -30,12 +32,11 @@ complement travels with its operand. For inclusion the judge asks both direction
 The run reads offers on the console. The file for `i2` gives it rows to skip.
 The judge never uses their contents. It tries both bits independently at each
 of one to three unread dates. Within a date the same bit supplies both sets,
-including a call of `lit` and a visit through `O`, `H` or `S`. The run clock
-restricts those visits to the played prefix. A quotation in the running rule
-remembers its own past operator through `recall()` even after the first row
-expires. A late fixed read of an expired output varies one bit for the date.
-At an output that never existed each written comparison varies independently.
-Only its visit at run step zero matters here. All of this is for taking an offer.
+including a call of `lit`. The clock under `O`, `H` and `S` asks for the first
+rows of the run. The operator begins with the offer and does not see them, also
+where it stands in a quotation of the running rule (`recall()`). A late fixed
+read of an expired output varies one bit for the date.
+All of this is for taking an offer.
 
 **Why three letters suffice.** Once a past is fixed, each statement tests
 `o1` at local step 0, at step 1, or at every step. In the last case the same
@@ -59,27 +60,24 @@ to neither set of programs with a fixed first reply.
   one past that leaves a program makes it 0. The next two `o1` values
   check whether the rule changed, including the return of the old rule
   after a demand on step zero alone. In these draws any dependence on a
-  discarded or absent sample also leaves no common program.
-* In six draws the two sides of a meet exclude each other at each past of
-  the run, so the offer is refused. Both ask for the same reply, one where the
-  sample is a bit p and the other where it is not. Read apart, the samples
-  would leave a program. The sample is a discarded output or an unread
-  input, also beside a stream that never existed, and each time also
-  beside a past operator that looks back before step 0.
+  discarded sample also leaves no common program.
+* In six draws both sides of a meet ask for the same reply, one where a
+  sample is a bit p and the other where a past operator does not find p at
+  the date of that sample. The operator begins later and never finds it, so
+  the offer hangs on the first side alone.
 * A comparison does not ask what the run has played
-  ([Comparing updates](../../README.md#comparing-updates)). It asks every past, the
-  empty one too (`pasts`): `run` counts the steps of that past and the past operators
-  read them. Both values see the same past. A sample from before it is one unknown
-  bit, the same in both. Two pasts are asked once where both values remember the same
-  of them and go on reading the same samples. For `<=` and `=` the bit `o3` reports
+  ([Comparing updates](../../README.md#comparing-updates)). Past operators begin at
+  step 0 of the value. Each sample read before it is one unknown bit, the same in both
+  values, and `run` can have counted any number of steps (`pasts`).
+  For `<=` and `=` the bit `o3` reports
   whether **every** past passes. `!=` holds exactly where `=` does not, so there one
   past that tells the two sets apart is enough. To tell them apart is to find a
   program all of whose words lie in one set and that has a word outside the other
   (`some_program`). In a meet of two complements two words are owed, perhaps behind
   different inputs.
 
-The generator checks the split of 36 true and 48 false comparisons and 36
-taken and 48 refused offers. In 12 of the refused ones no past of the run leaves a
-program, and yet the value is not 0, for another past does. Of the refusals, 28
+The generator checks the split of 32 true and 52 false comparisons and 42
+taken and 42 refused offers. In 8 of the refused ones no value of the unknown samples
+leaves a program. Of the refusals, 28
 require the warning to name `i2`. No draw needs a ruling on a single sample that was
 both unread and discarded.

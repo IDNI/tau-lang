@@ -2325,6 +2325,7 @@ so_step_gets_bits_from_start
 	right T
 	> h[0](f:sbf[1]) := f(0) = 1. h[n](f) := h[n-1](f)
 	> sat ex g h[2](g)
+
 # At x = 1 the inclusion says h1(1) <= h2(1), but h1(1) = 1 and h2(1) = 0.
 inclusion_axiom_between_operators_is_accepted
 	right F

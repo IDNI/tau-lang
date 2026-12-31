@@ -348,12 +348,13 @@ unread_clock_taken_02
 	> F
 	> F
 
-# The witness selected by the run clock and the lookback read the same row.
-unread_once_taken_01
+# The once does not see the row before the update. The lookback reads it.
+unread_once_from_step_0_01
+	open
 	input i2 1 0 0
-	right no no update was performed|the rule was not applied
-	right o1 0 1 1
-	right o3 x 1 x
+	right text no update was performed
+	right text i2
+	right o1 0 0 0
 	> i2:bv[1] := in file("i2")
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
@@ -361,12 +362,13 @@ unread_once_taken_01
 	> F
 	> F
 
-# The witness selected by the run clock and the lookback read the same row.
-unread_once_taken_02
+# The once does not see the row before the update. The lookback reads it.
+unread_once_from_step_0_02
+	open
 	input i2 1 0 1 1
-	right no no update was performed|the rule was not applied
-	right o1 0 0 1 1
-	right o3 x x 1 x
+	right text no update was performed
+	right text i2
+	right o1 0 0 0 0
 	> i2:bv[1] := in file("i2")
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
@@ -375,8 +377,8 @@ unread_once_taken_02
 	> F
 	> F
 
-# The witness selected by the run clock and the lookback read the same row.
-unread_once_unread_01
+# The once does not see the row before the update. The lookback reads it.
+unread_once_from_step_0_03
 	input i2 1 0 1 1
 	right text no update was performed
 	right text i2
@@ -389,8 +391,8 @@ unread_once_unread_01
 	> F
 	> F
 
-# The witness selected by the run clock and the lookback read the same row.
-unread_once_unread_02
+# The once does not see the row before the update. The lookback reads it.
+unread_once_from_step_0_04
 	input i2 0 1 1 1
 	right text no update was performed
 	right text i2
@@ -403,12 +405,13 @@ unread_once_unread_02
 	> F
 	> F
 
-# The first input can leave the witness undecided. One output must fit either past.
-unread_once_now_unread_01
+# The once begins with the first new input, so the unread row does not matter.
+unread_once_now_from_step_0_01
+	open
 	input i2 1 0 0
-	right text no update was performed
-	right text i2
-	right o1 0 0 0
+	right no no update was performed|the rule was not applied
+	right o1 0 1 1
+	right o3 x 0 0
 	> i2:bv[1] := in file("i2")
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
@@ -416,8 +419,8 @@ unread_once_now_unread_01
 	> F
 	> F
 
-# The first input can leave the witness undecided. One output must fit either past.
-unread_once_now_taken_01
+# The once begins with the first new input, so the unread row does not matter.
+unread_once_now_from_step_0_02
 	input i2 0 0 1 1
 	right no no update was performed|the rule was not applied
 	right o1 0 0 1 1
@@ -430,8 +433,8 @@ unread_once_now_taken_01
 	> F
 	> F
 
-# The first input can leave the witness undecided. One output must fit either past.
-unread_once_now_taken_02
+# The once begins with the first new input, so the unread row does not matter.
+unread_once_now_from_step_0_03
 	input i2 1 1 1 0 1
 	right no no update was performed|the rule was not applied
 	right o1 0 0 0 1 1
@@ -445,12 +448,13 @@ unread_once_now_taken_02
 	> F
 	> F
 
-# The first input can leave the witness undecided. One output must fit either past.
-unread_once_now_unread_02
+# The once begins with the first new input, so the unread row does not matter.
+unread_once_now_from_step_0_04
+	open
 	input i2 0 0 1
-	right text no update was performed
-	right text i2
-	right o1 1 1 1
+	right no no update was performed|the rule was not applied
+	right o1 1 0 0
+	right o3 x 0 1
 	> i2:bv[1] := in file("i2")
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 1)
@@ -458,12 +462,13 @@ unread_once_now_unread_02
 	> F
 	> F
 
-# One next output must work whether or not the unread past supplied a witness.
-unread_ahead_unread_01
+# One next output answers the inputs from step 0 of the update on.
+unread_ahead_from_step_0_01
+	open
 	input i2 1 0 1 0 1
-	right text no update was performed
-	right text i2
-	right o1 0 0 0 0 0
+	right no no update was performed|the rule was not applied
+	right o1 0 0 0 1 1
+	right o3 x x x x 1
 	> i2:bv[1] := in file("i2")
 	> i1:tau := in console
 	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
@@ -473,12 +478,13 @@ unread_ahead_unread_01
 	> F
 	> F
 
-# One next output must work whether or not the unread past supplied a witness.
-unread_ahead_unread_02
+# One next output answers the inputs from step 0 of the update on.
+unread_ahead_from_step_0_02
+	open
 	input i2 0 0 1
-	right text no update was performed
-	right text i2
-	right o1 1 1 1
+	right no no update was performed|the rule was not applied
+	right o1 1 0 0
+	right o3 x x 0
 	> i2:bv[1] := in file("i2")
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 1)
@@ -486,8 +492,8 @@ unread_ahead_unread_02
 	> F
 	> F
 
-# One next output must work whether or not the unread past supplied a witness.
-unread_ahead_taken_01
+# One next output answers the inputs from step 0 of the update on.
+unread_ahead_from_step_0_03
 	input i2 0 1 1 0
 	right no no update was performed|the rule was not applied
 	right o1 1 1 0 0
@@ -500,8 +506,8 @@ unread_ahead_taken_01
 	> F
 	> F
 
-# One next output must work whether or not the unread past supplied a witness.
-unread_ahead_taken_02
+# One next output answers the inputs from step 0 of the update on.
+unread_ahead_from_step_0_04
 	input i2 0 0 0 0 0
 	right no no update was performed|the rule was not applied
 	right o1 0 0 0 1 1
@@ -515,12 +521,12 @@ unread_ahead_taken_02
 	> F
 	> F
 
-# The first new input can leave the entire history up to an unread bit.
-unread_historically_taken_01
+# The history begins with the first new input, so the unread row does not matter.
+unread_historically_from_step_0_01
 	input i2 1 0 0 0 1
 	right no no update was performed|the rule was not applied
 	right o1 0 0 0 1 1
-	right o3 x x x 1 1
+	right o3 x x x x 1
 	> i2:bv[1] := in file("i2")
 	> i1:tau := in console
 	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
@@ -530,12 +536,13 @@ unread_historically_taken_01
 	> F
 	> F
 
-# The first new input can leave the entire history up to an unread bit.
-unread_historically_unread_01
+# The history begins with the first new input, so the unread row does not matter.
+unread_historically_from_step_0_02
+	open
 	input i2 1 0 1 1
-	right text no update was performed
-	right text i2
-	right o1 0 0 0 0
+	right no no update was performed|the rule was not applied
+	right o1 0 0 1 1
+	right o3 x x 0 0
 	> i2:bv[1] := in file("i2")
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
@@ -544,12 +551,13 @@ unread_historically_unread_01
 	> F
 	> F
 
-# The first new input can leave the entire history up to an unread bit.
-unread_historically_unread_02
+# The history begins with the first new input, so the unread row does not matter.
+unread_historically_from_step_0_03
+	open
 	input i2 0 1 0 1 0
-	right text no update was performed
-	right text i2
-	right o1 0 0 0 0 0
+	right no no update was performed|the rule was not applied
+	right o1 0 0 0 1 1
+	right o3 x x x 0 1
 	> i2:bv[1] := in file("i2")
 	> i1:tau := in console
 	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
@@ -559,12 +567,12 @@ unread_historically_unread_02
 	> F
 	> F
 
-# The first new input can leave the entire history up to an unread bit.
-unread_historically_taken_02
+# The history begins with the first new input, so the unread row does not matter.
+unread_historically_from_step_0_04
 	input i2 1 1 0
 	right no no update was performed|the rule was not applied
 	right o1 1 0 0
-	right o3 x 1 1
+	right o3 x x 1
 	> i2:bv[1] := in file("i2")
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 1)
@@ -572,8 +580,8 @@ unread_historically_taken_02
 	> F
 	> F
 
-# The local clock admits a witness at the last played step and none earlier.
-unread_since_taken_01
+# The since has no witness before step 0 of the update.
+unread_since_from_step_0_01
 	input i2 0 1 0
 	right no no update was performed|the rule was not applied
 	right o1 0 1 1
@@ -585,12 +593,13 @@ unread_since_taken_01
 	> F
 	> F
 
-# The local clock admits a witness at the last played step and none earlier.
-unread_since_unread_01
+# The since has no witness before step 0 of the update.
+unread_since_from_step_0_02
+	open
 	input i2 0 1 0
-	right text no update was performed
-	right text i2
-	right o1 0 0 0
+	right no no update was performed|the rule was not applied
+	right o1 0 1 1
+	right o3 x 1 0
 	> i2:bv[1] := in file("i2")
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
@@ -598,8 +607,8 @@ unread_since_unread_01
 	> F
 	> F
 
-# The local clock admits a witness at the last played step and none earlier.
-unread_since_taken_02
+# The since has no witness before step 0 of the update.
+unread_since_from_step_0_03
 	input i2 1 1 1 0 0
 	right no no update was performed|the rule was not applied
 	right o1 1 1 1 0 0
@@ -613,12 +622,13 @@ unread_since_taken_02
 	> F
 	> F
 
-# The local clock admits a witness at the last played step and none earlier.
-unread_since_unread_02
+# The since has no witness before step 0 of the update.
+unread_since_from_step_0_04
+	open
 	input i2 0 1 1 1 1
-	right text no update was performed
-	right text i2
-	right o1 0 0 0 0 0
+	right no no update was performed|the rule was not applied
+	right o1 0 0 0 1 1
+	right o3 x x x 1 1
 	> i2:bv[1] := in file("i2")
 	> i1:tau := in console
 	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)

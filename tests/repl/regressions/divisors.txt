@@ -560,11 +560,12 @@ update_that_hangs_on_a_quotient_by_0_is_not_applied
 	> F
 	> F
 
-# An update that looks back is carried to the revision undecided. Its quotient at a divisor 0
-# is no number of the machine: with that one o1[1] would be 255 and o1[2] would be 4.
+# The once starts with the update, and i2 can be another word at every step from there on. So no program
+# holds the rule, whatever step 0 read.
 update_that_looks_back_and_divides_by_an_input_is_not_applied
+	open
 	input i2 1 0 2
-	right text not applied
+	right text no update was performed
 	right text o1\[1\][^\n]*:= 0
 	right text o1\[2\][^\n]*:= 2
 	> i0 : tau := in console
@@ -574,12 +575,13 @@ update_that_looks_back_and_divides_by_an_input_is_not_applied
 	> F
 	> F
 
-# The control: the same update where the text says what holds at 0.
-update_that_looks_back_and_covers_its_divisor_is_applied
+# The same where the text says what holds at 0.
+update_that_looks_back_and_covers_its_divisor_is_not_applied
+	open
 	input i2 1 0 2
-	right no not applied
+	right text no update was performed
 	right text o1\[1\][^\n]*:= 0
-	right text o1\[2\][^\n]*:= 4
+	right text o1\[2\][^\n]*:= 2
 	> i0 : tau := in console
 	> i2 : bv[8] := in file("i2")
 	> overflow off. run 3 steps G (u[t] = i0[t]) && G (o1[t]:bv[8] = i2[t]:bv[8])
@@ -873,6 +875,7 @@ minterm_form_leaves_the_zero_case_for_the_question
 	right text the divisor can be 0
 	> overflow off. mnf <:x>:bv[4] / <:y>:bv[4] = {3}:bv[4]
 	> sat %1 && <:y>:bv[4] = 0
+
 # Dividing a bare zero by one adds no carry bit to the widest word.
 zero_quotient_by_one_needs_no_carry
 	right T

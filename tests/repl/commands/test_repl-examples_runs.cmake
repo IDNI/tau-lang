@@ -175,9 +175,9 @@ add_repl_test(examples_runs-value_strictly_below
 	FAIL_REGEX "Error|Assertion|Aborted"
 	REQUIRES bv ltlsynt)
 
-# i2 was 1 at step 0, so "once" holds at every step from 1 on.
+# i2 was 1 at step 0 only. The update holds from step 1 on, and its "once" with it.
 add_multiline_repl_test(examples_runs-past_operator_in_an_update
-	"o2\\[2\\] := 1.*o2\\[3\\] := 1"
+	"o2\\[2\\] := 0.*o2\\[3\\] := 0"
 	STDIN "i1:tau := in console\\ni2:bv[1] := in console\\nrun 4 steps G(u[t] = i1[t]) && G(o1[t]:bv[1] = i2[t]:bv[1])\\nG([t > 0] -> (o2[t]:bv[1] = 1 <-> O(i2[t]:bv[1] = 1)))\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
 	REQUIRES bv)
 
@@ -274,3 +274,8 @@ add_multiline_repl_test(examples_runs-update_by_a_complement_that_the_old_rule_m
 	STDIN "i1:tau := in console\\ni2:bv[1] := in console\\nrun 4 steps G(u[t] = i1[t]) && G([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) && o2[0]:bv[1] = 1\\n{ G(o2[t]:bv[1] = i2[t]:bv[1]') }:tau'\\n1\\nT\\n1\\nT\\n1\\nT\\n1\\nq\\n"
 	FAIL_REGEX "o2\\[[0-9]\\] := 0|no update was performed"
 	REQUIRES bv)
+
+# Known fault: a past operator of an update that is taken sees the steps that the
+# run played before the update. It begins at step 0 of the update.
+tau_repl_open(
+	examples_runs-past_operator_in_an_update)

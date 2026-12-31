@@ -97,19 +97,12 @@ past_over_future_set_run(set_complement_in_union
 	"-((G (o1[t]:sbf = 1)) || (O (G (i1[t]:sbf = 1)))) ||| (always o1[t]:sbf = 0)"
 	"o1\\[0\\] := (0\n.*o1\\[1\\] := [01]\n.*o1\\[2\\] := [01]|1\n.*o1\\[1\\] := (0\n.*o1\\[2\\] := [01]|1\n.*o1\\[2\\] := 0))\n")
 
-# A revision made after step 0 is decided at its step, where the identities
-# that hold only at step 0 are not applied: the game of the revision gets
-# only those that hold at every step. The update below arrives after
-# i2 = 1 at step 0. Read with the steps before it, `O ψ` holds from then on
-# as long as i3 stays 0, so the update asks o2 = 1 at every step. Read as
-# if from step 0, as `G (ψ -> G (o2 = 1))`, it would let o2 be 0 while i2
-# stays 0, and a game that applies that identity at the revision accepts
-# the update and writes o2 = 0.
-# The revision reads the steps before it, so it accepts the update and
-# writes o2 = 1 at steps 2 to 4, while i3 stays 0.
-add_multiline_repl_test(ltl_run_past_over_future-update_after_step_zero_reads_history
+# An update begins at its own step 0, so it is `G (ψ -> G (o2 = 1))` as a
+# specification is. i2 is 1 at step 2, its first step, and `O ψ` holds from
+# there on as long as i3 stays 0, so o2 is 1 at steps 2 to 4.
+add_multiline_repl_test(ltl_run_past_over_future-update_after_step_zero
 	"Updated specification.*o2\\[2\\] := 1\n.*o2\\[3\\] := 1\n.*o2\\[4\\] := 1"
-	STDIN "run 5 steps (G (u[t] = i1[t])) && (G (o1[t]:bv[1] = i2[t]:bv[1])) && (G (o4[t]:bv[1] = i3[t]:bv[1])).\\nF.\\n1\\n0\\nG((o2[t]:bv[1] = 1) || !O((i2[t]:bv[1] = 1) && G(i3[t]:bv[1] = 0))).\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\nq\\nq\\n"
+	STDIN "run 5 steps (G (u[t] = i1[t])) && (G (o1[t]:bv[1] = i2[t]:bv[1])) && (G (o4[t]:bv[1] = i3[t]:bv[1])).\\nF.\\n0\\n0\\nG((o2[t]:bv[1] = 1) || !O((i2[t]:bv[1] = 1) && G(i3[t]:bv[1] = 0))).\\n0\\n0\\nF.\\n1\\n0\\nF.\\n0\\n0\\nF.\\n0\\n0\\nq\\nq\\n"
 	FAIL_REGEX "o2\\[[0-9]+\\] := 0|no update was performed|not executable|Error" REQUIRES ltlsynt bv)
 
 # An identity that holds at every step, `O (G χ)` = `G χ`, applies in a

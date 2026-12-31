@@ -856,6 +856,7 @@ two_goals_by_turns_with_a_strategy_asked_for
 explicit_form_of_the_complement_of_a_rule
 	right text -[^\n]*\[t >
 	> explicit -(G o1[t-1]:bv[1] = 0)
+
 explicit_form_of_an_intersection_says_what_to_do
 	right text rewrite each operand
 	> explicit (G o1[t-1]:bv[1] = 0) &&& -(G o2[t]:bv[1] = 0)
@@ -1614,12 +1615,11 @@ part_of_a_constant_that_ends_after_one_step
 	> k() := 0:bv[1]
 	> sat { G (!(o2[t+1]:bv[1] = k()) && !(o2[t+1]:bv[1] = 1)) }:tau != 0
 
-# The second part allows one step only. A past with both values on o1 meets the onces of the first
-# part there, so the value is not 0. A constant that calls a definition is the one that is decided in parts.
+# Together they have no program, though they share no stream. A constant that
+# calls a definition is the one that is decided in parts.
 parts_of_a_constant_that_share_the_end_of_the_trace
-	open
 	flags --ltl-semantics finite
-	right T
+	right F
 	> k() := 0:bv[1]
 	> sat { G ((F (o1[t]:bv[1] = 1) || once (o1[t]:bv[1] = 1)) && (F (o1[t]:bv[1] = 0) || once (o1[t]:bv[1] = 0))) && G (!(o2[t+1]:bv[1] = k()) && !(o2[t+1]:bv[1] = 1)) }:tau != 0
 
@@ -1851,6 +1851,7 @@ normal_form_says_from_where_a_goal_that_reads_ahead_counts
 constraint_in_a_conjunction_covers_a_read_beside_a_read_ahead
 	right T
 	> realizable G (o3[t]:bv[1] = 1 -> ([t > 0] && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+
 constraint_in_a_conjunction_covers_a_read_beside_the_stream_u
 	right T
 	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ([t > 0] && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
@@ -1890,15 +1891,19 @@ normal_form_of_a_rule_that_reads_ahead_says_its_start
 finite_rule_keeps_its_steps_beside_one_that_reads_further
 	right F
 	> set ltl-semantics finite. sat G (o1[t+1*]:bv[1] = 0) && G (o2[t+2*]:bv[1] = 0) && o1[1]:bv[1] = 1
+
 finite_rule_leaves_its_first_step_beside_one_that_reads_further
 	right T
 	> set ltl-semantics finite. sat G (o1[t+1*]:bv[1] = 0) && G (o2[t+2*]:bv[1] = 0) && o1[0]:bv[1] = 1 && o2[1]:bv[1] = 1
+
 finite_conjunction_keeps_the_steps_of_both_parts
 	right F
 	> set ltl-semantics finite. sat G (o1[t+1*]:bv[1] = 0 && o2[t+2*]:bv[1] = 0) && o1[1]:bv[1] = 1
+
 finite_plain_read_past_the_end_breaks_the_rule
 	right F
 	> set ltl-semantics finite. sat G (o1[t+1]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
+
 finite_disjunction_ends_with_the_rule_that_reads_nothing_ahead
 	right T
 	> set ltl-semantics finite. sat G (o1[t+1]:bv[1] = 0 || o2[t]:bv[1] = 1) && o1[1]:bv[1] = 1 && o2[1]:bv[1] = 1
@@ -1919,9 +1924,11 @@ constraints_on_both_sides_do_not_excuse_each_other
 constraint_under_a_quantifier_covers_a_read_back
 	right T
 	> realizable G (o3[t]:bv[1] = 1 -> ((all x:bv[1] ([t > 0] && (x = o4[t] || o5[t]:bv[1] != x))) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+
 constraint_under_a_quantifier_covers_a_read_back_beside_the_stream_u
 	right T
 	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ((all x:bv[1] ([t > 0] && (x = o4[t] || o5[t]:bv[1] != x))) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+
 constraint_under_a_quantifier_forbids_the_first_step
 	right F
 	> realizable G (o3[t]:bv[1] = 1 -> ((all x:bv[1] ([t > 0] && (x = o4[t] || o5[t]:bv[1] != x))) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
@@ -1930,9 +1937,11 @@ constraint_under_a_quantifier_forbids_the_first_step
 constraint_under_an_existential_quantifier_covers_a_read_back
 	right T
 	> realizable G (o3[t]:bv[1] = 1 -> ((ex x:bv[1] ([t > 0] && x != o4[t] && o5[t]:bv[1] = x)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+
 constraint_under_an_existential_quantifier_covers_a_read_back_beside_the_stream_u
 	right T
 	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ((ex x:bv[1] ([t > 0] && x != o4[t] && o5[t]:bv[1] = x)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+
 constraint_under_an_existential_quantifier_forbids_the_first_step
 	right F
 	> realizable G (o3[t]:bv[1] = 1 -> ((ex x:bv[1] ([t > 0] && x != o4[t] && o5[t]:bv[1] = x)) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
@@ -1941,9 +1950,11 @@ constraint_under_an_existential_quantifier_forbids_the_first_step
 constraint_on_both_sides_of_an_exclusive_or_covers_a_read_back
 	right T
 	> realizable G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) ^^ ([t > 0] && o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+
 constraint_on_both_sides_of_an_exclusive_or_covers_a_read_back_beside_the_stream_u
 	right T
 	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) ^^ ([t > 0] && o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+
 constraint_on_both_sides_of_an_exclusive_or_forbids_the_first_step
 	right F
 	> realizable G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) ^^ ([t > 0] && o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
@@ -1952,9 +1963,11 @@ constraint_on_both_sides_of_an_exclusive_or_forbids_the_first_step
 constraint_on_both_sides_of_an_equivalence_covers_a_read_back
 	right T
 	> realizable G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) <-> ([t < 1] || o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+
 constraint_on_both_sides_of_an_equivalence_covers_a_read_back_beside_the_stream_u
 	right T
 	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) <-> ([t < 1] || o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+
 constraint_on_both_sides_of_an_equivalence_forbids_the_first_step
 	right F
 	> realizable G (o3[t]:bv[1] = 1 -> ((([t > 0] && o4[t]:bv[1] = 1) <-> ([t < 1] || o5[t]:bv[1] = 1)) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
@@ -1963,9 +1976,11 @@ constraint_on_both_sides_of_an_equivalence_forbids_the_first_step
 constraint_as_the_condition_of_a_choice_covers_a_read_back
 	right T
 	> realizable G (o3[t]:bv[1] = 1 -> (([t > 0] ? o4[t]:bv[1] = 1 : F) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+
 constraint_as_the_condition_of_a_choice_covers_a_read_back_beside_the_stream_u
 	right T
 	> realizable G (u[t]:tau = i5[t]:tau) && G (o3[t]:bv[1] = 1 -> (([t > 0] ? o4[t]:bv[1] = 1 : F) && o1[t+1]:bv[1] = o2[t-1]:bv[1]))
+
 constraint_as_the_condition_of_a_choice_forbids_the_first_step
 	right F
 	> realizable G (o3[t]:bv[1] = 1 -> (([t > 0] ? o4[t]:bv[1] = 1 : F) && o1[t+1]:bv[1] = o2[t-1]:bv[1])) && o3[0]:bv[1] = 1
@@ -1974,9 +1989,11 @@ constraint_as_the_condition_of_a_choice_forbids_the_first_step
 solve_of_two_equations_that_read_ahead
 	right text solution: \{
 	> solve o1[t+1]:bv[2] = {2}:bv[2] && o2[t]:bv[2] = {1}:bv[2]
+
 solve_of_two_equations_that_no_value_meets
 	right text no solution
 	> solve o1[t+1]:bv[2] = {2}:bv[2] && o1[t+1] = {1}:bv[2]
+
 lgrs_of_an_equation_that_reads_ahead
 	right text solution: \{
 	> lgrs o1[t+1]:sbf & o2[t] = 0
@@ -2047,10 +2064,12 @@ solve_of_what_dnf_gave_of_a_formula_that_reads_ahead
 	right text solution: \{
 	> dnf o1[t+1]:sbf = 1 && x:sbf = 0
 	> solve %1
+
 solve_of_what_cnf_gave_of_a_formula_that_reads_ahead
 	right text solution: \{
 	> cnf o1[t+1]:sbf = 1 && x:sbf = 0
 	> solve %1
+
 solve_of_what_subst_gave_of_a_formula_that_reads_ahead
 	right text solution: \{
 	> subst o1[t+1]:sbf = x [x / 1]
@@ -2861,10 +2880,12 @@ same_equivalence_written_twice_before_step_0
 	right refused
 	right text o6\[t-1\]
 	> realizable G (([t = 0] -> ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))) && ([t > 0] -> ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))))
+
 same_equivalence_written_twice_before_step_0_under_sat
 	right refused
 	right text o6\[t-1\]
 	> sat G (([t = 0] -> ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))) && ([t > 0] -> ([t = 0] <-> O ([t = 0] && o6[t-1]:bv[1] = 1))))
+
 same_exclusive_or_written_twice_before_step_0
 	right refused
 	right text o6\[t-1\]
@@ -3431,6 +3452,7 @@ time_copy_with_both_reads_in_the_past
 	unplayed
 	right F
 	> sat (G ([t > 6] -> o1[t-7]:bv[1] = o1[t-1]:bv[1])) && o1[0]:bv[1] != o1[6]:bv[1]
+
 # Both rules make both goals impossible. No choice about o5 or o6 can help.
 temporal_product_forbidden_goals
 	right F
@@ -3511,21 +3533,21 @@ two_goals_with_the_steady_one_beside_the_once
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && ((G F (o5[t]:bv[1] = 1) && O (F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1)) || O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && o7[t]:bv[1] = 1))
 
-# Control: after a past with o7 = 1, and o5 = 1 at that step or after it, i1 is not 0.
-two_goals_that_some_run_meets
+# Control: the once starts with the value, where o5 and o6 are 0. So i1 is 0, whatever o7 is.
+two_goals_that_the_first_step_does_not_meet
+	open
 	flags --time-limit 20 --memory-limit 1024
-	right o1 0
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
 
 # The run asks o1 = 1 exactly where the input of type tau is 0, and a value of type tau is 0 where it has
-# no program after any past. Here one has: after two steps with o6 at 0 and one of them with o5 and o7
-# at 1 a program keeps o5 and o6 at 0. The chain must not be played to see it. G F G F a says what G F a says.
+# no program. The once starts with the value, where o5 is 0 for ever and o6 is 0, so here it has none: o1 = 1.
+# The chain must not be played to see it. G F G F a says what G F a says.
 goals_in_turn_below_a_once_over_a_long_chain_of_always_eventually
-	open
 	flags --time-limit 8 --memory-limit 512
-	right o1 0
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G ([run >= 2] && o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F G F G F G F G F G F G F G F G F G F G F G F G F G F G F G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))

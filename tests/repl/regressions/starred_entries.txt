@@ -77,7 +77,8 @@ star_on_one_entry_of_a_lookback_keeps_the_witness_at_the_other
 	> F
 	> F
 
-# The first step of the update asks `historically` of the step before it too, where o9(0) = 0.
+# At the first step of the update the read is of step 0, where o9(0) = 0. The star covers o9(1) alone,
+# which has no value there.
 star_on_one_entry_in_the_past_does_not_settle_the_other
 	right text no update was performed
 	right o1 0 0

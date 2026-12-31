@@ -366,8 +366,8 @@ a_free_constant_beside_a_bound_one
 	> F
 	> F
 
-# The update hangs on i2 at step 0, which the run did not read, so it is refused. The
-# question that finds the words for it is a game with six predictions, and it has to end too.
+# The once starts with the update, and i2 can be another word there. So the first set is empty and the
+# update is refused. Finding that is a game with six predictions, and it has to end too.
 one_past_test_and_none_of_six_others
 	right text no update was performed
 	flags --time-limit 12 --memory-limit 512
@@ -446,8 +446,8 @@ an_empty_side_that_looks_back_beside_a_complement_is_no_side
 	> F
 	> F
 
-# Nobody read i2 at step 0. The first set holds a program only if i2 was 1 there, and then
-# the second one holds them all, so its complement none. The nine others change nothing.
+# Each once starts with the value, and i2 can be another word than 1 there. So the first set is empty,
+# whatever the nine others are.
 one_unread_word_in_eleven_tests_leaves_no_program
 	right o1 1 1
 	> i1:tau := in console
@@ -503,9 +503,9 @@ a_finite_complement_on_another_output_keeps_both_sides_open
 	> F
 	> F
 
-# README, Pointwise revision: an older rule gives way only where it contradicts
-# the update. The set says nothing after its step 1, which is step 2 of the run.
-# The past operator asks the steps before that one alone.
+# README, Pointwise revision: an older rule gives way only where it contradicts the
+# update. The set says nothing after its step 1, which is step 2 of the run. The once
+# asks its steps 0 and 1 alone.
 a_complement_that_asks_the_past_at_a_later_step_leaves_the_rule_after_it
 	input i2 1 0 1 1 0
 	right no no update was performed|the rule was not applied
@@ -533,11 +533,11 @@ a_complement_that_looks_back_into_the_run_leaves_the_rule_after_it
 	> F
 	> F
 
-# The offer needs a step with i2 at 1 and, there or later, one with i2 at 0. After a past
-# with both, and o2 at 0 since, a program keeps o2 at 0. So the offer is not empty.
+# The offer needs a step with i2 at 1 and, there or later, one with i2 at 0. The run
+# played one step and has not read i2, so no program meets that for every later input
+# and the offer is empty. After more steps an earlier i2 could have met it.
 a_since_over_an_unread_input_is_compared_after_the_steps_of_its_run
-	open
-	right o1 0 1
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> (o2[t]:bv[1] = 0) S ((i2[t]:bv[1] = 1) && (sometimes (i2[t]:bv[1] = 0)))

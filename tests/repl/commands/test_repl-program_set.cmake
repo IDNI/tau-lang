@@ -1095,14 +1095,8 @@ add_repl_test(program_set-lookback_in_a_definition_meets_the_other
 # An until, a since or a release beside an always statement is asked at one
 # step only, also when an operand reads back and the complement of the other
 # one writes its always part out: a set is equal to itself, spelled with the
-# read one step earlier, and solve gives it back. Each pair below is one set, but
-# for the since: a value that is compared can begin after any past, and with
-# o2[0] = 1 and o3[0] = 1 the since holds from the step before on, also where
-# o2[1] is 0.
+# read one step earlier, and solve gives it back. Each pair below is one set.
 set(_ps_beside_always "(always o1[t]:bv[1] = 0)")
-set(_verdict_since F)
-set(_verdict_until T)
-set(_verdict_release T)
 foreach(_case
 	"until|(o3[t+1]:bv[1] = 1) U (o2[t]:bv[1] = 1)|((o3[t]:bv[1] = 1) || [t < 1]) U ((o2[t-1]:bv[1] = 1) && [t >= 1])"
 	"since|(o3[t]:bv[1] = 1) S (o2[t+1]:bv[1] = 1)|o2[1]:bv[1] = 1"
@@ -1116,7 +1110,7 @@ foreach(_case
 	list(GET _pair 1 _b)
 	add_repl_test(program_set-${_name}_beside_always_is_asked_once
 		"n { (${_a}) && ${_ps_beside_always} }:tau = { (${_b}) && ${_ps_beside_always} }:tau"
-		"%1: ${_verdict_${_name}}\n" FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
+		"%1: T\n" FAIL_REGEX "%1: F|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
 		REQUIRES ltlsynt bv)
 	add_repl_test(program_set-solve_${_name}_beside_always
 		"solve x:tau = { (${_a}) && ${_ps_beside_always} }:tau"
@@ -1124,8 +1118,6 @@ foreach(_case
 		FAIL_REGEX "does not satisfy|${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
 		REQUIRES ltlsynt bv)
 endforeach()
-
-tau_repl_open(program_set-since_beside_always_is_asked_once)
 
 # A since outside every other operator is asked at step 0 only, also in a
 # complement beside a constant that reads back: with o2 = 1 and o4 = 1 at step 0
@@ -1151,9 +1143,7 @@ endforeach()
 
 # Every statement of a constant is asked from step 0 on, whatever the one
 # beside it reads: `{ A && B }` is `{ A } & { B }`. A keeps o1 as it was at the
-# step before, B asks o3 = 1 at every step. A since sees the steps before the
-# value too: with o3 = 1 and o4 = 1 at one of them it holds at step 0 although
-# o4[0] is 0.
+# step before, B asks o3 = 1 at every step.
 set(_ps_keep "(always ([t > 0] -> o1[t]:bv[1] = o1[t-1]:bv[1]))")
 set(_ps_keep_bare "(always o1[t]:bv[1] = o1[t-1]:bv[1])")
 set(_ps_one "(always o3[t]:bv[1] = 1)")
@@ -1181,11 +1171,11 @@ foreach(_case
 	"exclusive_or_reads_ahead|{ ((always o1[t]:bv[1] = 1) ^^ ${_ps_later_0}) && ${_ps_once_0} }:tau != 0|F"
 	"choice_reads_ahead|{ ((always o1[t]:bv[1] = 1) ? ${_ps_later_0} : ${_ps_later_0}) && ${_ps_once_0} }:tau != 0|F"
 	"choice_reads_ahead_negated|{ ((always o1[t]:bv[1] = 1) ? ${_ps_later_0} : !${_ps_later_0}) && ${_ps_once_0} }:tau != 0|T"
-	"always_a_since|{ ${_ps_keep} && (always ((o3[t]:bv[1] = 1) S (o4[t]:bv[1] = 1))) && (o4[0]:bv[1] = 0) }:tau != 0|T"
+	"always_a_since|{ ${_ps_keep} && (always ((o3[t]:bv[1] = 1) S (o4[t]:bv[1] = 1))) && (o4[0]:bv[1] = 0) }:tau != 0|F"
 	"always_a_since_control|{ ${_ps_keep} && (always ((o3[t]:bv[1] = 1) S (o4[t]:bv[1] = 1))) && (o4[1]:bv[1] = 0) }:tau != 0|T"
 	"meet_of_a_since|{ ${_ps_always_since} }:tau & { ${_ps_back} }:tau != 0|T"
 	"meet_of_a_since_is_the_conjunction|{ ${_ps_always_since} }:tau & { ${_ps_back} }:tau = { ${_ps_always_since} && ${_ps_back} }:tau|T"
-	"meet_of_a_since_keeps_step_0|{ ${_ps_always_since} }:tau & { ${_ps_back} }:tau & { o4[0]:bv[1] = 0 }:tau = 0|F"
+	"meet_of_a_since_keeps_step_0|{ ${_ps_always_since} }:tau & { ${_ps_back} }:tau & { o4[0]:bv[1] = 0 }:tau = 0|T"
 	"meet_of_a_once|{ always O (o4[t]:bv[1] = 1) }:tau & { ${_ps_back} }:tau != 0|T"
 	"meet_of_a_historically|{ always H (o4[t]:bv[1] = 1) }:tau & { ${_ps_back} }:tau & { o4[1]:bv[1] = 0 }:tau = 0|T"
 	"meet_of_a_trigger|{ always ((o3[t]:bv[1] = 1) T (o4[t]:bv[1] = 1)) }:tau & { ${_ps_back} }:tau != 0|T"
@@ -1200,8 +1190,6 @@ foreach(_case
 		FAIL_REGEX "${TAU_REPL_DEFAULT_FAIL_REGEX}" NO_TRACE
 		REQUIRES ltlsynt bv)
 endforeach()
-tau_repl_open(program_set-statement_beside_a_read_back_always_a_since)
-tau_repl_open(program_set-statement_beside_a_read_back_meet_of_a_since_keeps_step_0)
 
 # A call shows neither the operators nor the streams of its definition, and an
 # operation on `{ p() }:tau` is the one on the body written out. The outputs

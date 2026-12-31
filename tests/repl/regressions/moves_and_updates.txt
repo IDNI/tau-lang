@@ -412,8 +412,8 @@ offer_that_holds_is_not_empty_with_the_route_off
 	> 0
 	> 0
 
-# With the implication reversed the offer has a counterexample after a past that ends with 1 on
-# o1. After one that ends with 0 every program is in it, so it is not 0.
+# With the implication reversed the offer has a counterexample where o1[-1] is 1. Where it is 0 every
+# program is in it, so it is not 0.
 a_loss_with_hidden_testers_really_excludes_the_move
 	open
 	right o3 0
@@ -524,7 +524,7 @@ two_unread_dates_under_a_complement_are_independent
 	> { i2[-1]:bv[1] != i2[-2]:bv[1] }:tau'
 
 # The first conjunct asks for a one where the run played zero, so the
-# update cannot be made. After another past it can, so u is not 0.
+# update cannot be made. Where o1[-2] is 1 a program meets both, so u is not 0.
 a_played_zero_settles_a_meet_with_an_unresolved_past
 	open
 	right o3 0 1 0
@@ -589,7 +589,7 @@ an_undecided_comparison_without_a_move_parameter_keeps_its_diagnostic
 	> run 1 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 1 <-> u[t] = 0))
 	> G (all x:tau F (o4[t]:tau = x)) && O (o9[t]:bv[1] = 1)
 
-# After a past that ends with 1 on o1 every program is in the first set, so the offer is not 0.
+# Where o1[-1] is 1 every program is in the first set, so the offer is not 0.
 an_open_prefix_keeps_its_output_names_without_compiling_a_game
 	open
 	right o1 0
@@ -654,10 +654,11 @@ equality_keeps_one_assignment_on_both_sides
 	> i2[-1]:bv[1] = 1
 	> G ([t = 0] -> i2[t-1]:bv[1] = 1)
 
-# The quotation has been present from the start. Once remembers
-# the first one even after the history window has moved past it.
-a_run_clock_in_a_quoted_once_keeps_the_first_one
-	right o1 0 0 0 0 0 0
+# The quotation asks for o1 = 0 only after an o2 = 1 that it has seen itself. The fifth offer keeps o2
+# at 0, so it is below it and is taken. The o2 = 1 of step 0 does not count.
+a_run_clock_in_a_quoted_once_does_not_see_the_first_one
+	open
+	right o1 0 0 0 0 0 1
 	> set revision-history-steps 2
 	> i1:tau := in console
 	> run 6 steps o2[0]:bv[1] = 1 && G ([t > 0] -> o2[t]:bv[1] = 0) && G (o1[t]:bv[1] = 0) && G ((i1[t] <= { G (O ([run = 0] && o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
@@ -668,11 +669,10 @@ a_run_clock_in_a_quoted_once_keeps_the_first_one
 	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
 	> F
 
-# After a past whose first step had o2 at 1 the quotation asks for o1 at 0, which the fifth offer
-# does not keep. So the offer is not below it and the rule stays.
-a_run_clock_in_a_quoted_once_keeps_the_first_zero
-	open
-	right o1 0 0 0 0 0 0
+# The quotation asks for o1 = 0 only after an o2 = 1 that it has seen itself. The fifth offer keeps o2
+# at 0, so it is below it and is taken.
+a_run_clock_in_a_quoted_once_does_not_see_the_first_zero
+	right o1 0 0 0 0 0 1
 	> set revision-history-steps 2
 	> i1:tau := in console
 	> run 6 steps G (o2[t]:bv[1] = 0 && o1[t]:bv[1] = 0) && G ((i1[t] <= { G (O ([run = 0] && o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
@@ -773,8 +773,8 @@ a_past_operator_in_a_quoted_definition_keeps_its_value
 	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
 	> F
 
-# The quotation comes too late to have its own carried truth.
-# A possible one at date zero puts the proposed program outside.
+# The quotation is compared with the clock of the run at every number that it can have at step 0 of the
+# value, 0 too. There it asks something of a program that writes o2 = 1.
 a_late_quotation_cannot_assume_a_dropped_bit
 	right o3 1 1 0
 	> set revision-history-steps 1
@@ -847,13 +847,13 @@ this_keeps_a_constant_where_the_update_ties_a_new_output
 	> F
 	> F
 
-# README, Past operators and The time of an update. Step 1 is the
-# only witness. The quoted O has been in the rules from the start.
-# Once true it stays true even after the two-step window drops step 1.
-a_quoted_once_keeps_a_witness_on_the_run_clock
+# README, Past operators. The quoted once starts with the update, where the clock of the run has passed 2.
+# So it never holds. The o2 = 1 of step 1 is not seen.
+a_quoted_once_does_not_see_a_witness_before_the_update
+	open
 	input i2 0 1 0 0 0 0
 	right o2 0 1 0 0 0 0
-	right o1 0 0 0 0 0 1
+	right o1 0 0 0 0 0 0
 	> set revision-history-steps 2
 	> i2:bv[1] := in file("i2")
 	> run 6 steps G (o2[t]:bv[1] = i2[t]:bv[1] && o1[t]:bv[1] = 0 && ([t = 4] ? u[t] = { G (o1[t]:bv[1] = 1 <-> O ([run < 2] && o2[t]:bv[1] = 1)) }:tau : u[t] = 0))
@@ -1002,12 +1002,12 @@ a_rule_spent_at_zero_is_spent_even_with_a_relative_output
 	> F
 	> F
 
-# README, Steps without a value: each entry of a table is an output of its
-# own. The run has the entry (0,0,0) of o9 and no other. Both tables are 1
-# there, which is a witness whatever the seven others would say.
-an_update_that_compares_a_table_with_one_that_misses_entries
-	right no no update was performed
-	right o1 0 1 1 1
+# The once starts with the update, where the clock of the run has passed 0. So it never holds and the
+# update has no program, whatever the two tables were at step 0.
+an_update_whose_once_compares_two_tables_of_step_0
+	open
+	right text no update was performed
+	right o1 0 0 0 0
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
 	> G (o1[t]:bv[1] = 1) && O ([run = 0] && (ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) != 0))
@@ -1015,9 +1015,11 @@ an_update_that_compares_a_table_with_one_that_misses_entries
 	> F
 	> F
 
-# The negation of the one above: false at (0,0,0), so it has no program.
+# The negation of the one above. H starts with the update, where the clock of the run has passed 0. So it
+# holds and the update is taken.
 an_update_that_forbids_what_a_table_with_missing_entries_shares
-	right o1 0 0 0 0
+	open
+	right o1 0 1 1 1
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
 	> G (o1[t]:bv[1] = 1) && H ([run > 0] || (all a:bv[1] all b:bv[1] all c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) = 0))
@@ -1025,13 +1027,11 @@ an_update_that_forbids_what_a_table_with_missing_entries_shares
 	> F
 	> F
 
-# README, Steps without a value: an update is refused if the choice
-# matters. Both tables are 1 at 000 at step 0, so J holds there, whatever
-# the seven entries never played would say. The unary function on o6 can
-# be the constant zero under either reading.
-a_table_comparison_called_under_once_needs_no_more_than_its_witness
-	right no no update was performed
-	right o1 0 1 1 1
+# The same with a definition that is called under the once.
+a_table_comparison_called_under_once_sees_no_step_of_the_run
+	open
+	right text no update was performed
+	right o1 0 0 0 0
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
 	> J() := ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) != 0. G (o1[t]:bv[1] = 1) && O ([run = 0] && J()) && (ex f:bf<bv[1]>[1->1] G (o6[t]:bv[1] = f(0)))
@@ -1040,10 +1040,10 @@ a_table_comparison_called_under_once_needs_no_more_than_its_witness
 	> F
 
 # The same comparison in place, with a choice of a function before it.
-# f(0) can be one, and (0,0,0) is the witness as above.
-choosing_a_function_before_once_keeps_the_witness
-	right no no update was performed
-	right o1 0 1 1 1
+choosing_a_function_before_once_brings_no_witness
+	open
+	right text no update was performed
+	right o1 0 0 0 0
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
 	> ex f:bf<bv[1]>[1->1] (G (o1[t]:bv[1] = 1 && f(0) = 1) && O ([run = 0] && (ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) != 0)))
@@ -1051,11 +1051,11 @@ choosing_a_function_before_once_keeps_the_witness
 	> F
 	> F
 
-# With all entries played, 000 witnesses the comparison and the new
-# rule writes one. The test in the quotation has no missing read.
+# The same as an operand of `&`, with all entries of both tables played.
 a_table_comparison_in_a_quotation_has_all_its_entries
-	right text Updated specification
-	right o1 0 1 1
+	open
+	right text no update was performed
+	right o1 0 0 0
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1] = 1)
 	> { G (o1[t]:bv[1] = 1) }:tau & { O ([run = 0] && (ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) != 0)) }:tau
@@ -1063,20 +1063,18 @@ a_table_comparison_in_a_quotation_has_all_its_entries
 	> F
 
 # Calling J in the future as well can be met by writing 1 at 000 in both
-# tables, which the running rules ask anyway. Its past occurrence has its
-# witness at 000, as above.
+# tables, which the running rules ask anyway. The call under the once cannot.
 one_table_definition_read_both_in_the_past_and_in_the_future
-	right no no update was performed
-	right o1 0 1 1
+	open
+	right text no update was performed
+	right o1 0 0 0
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
 	> J() := ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) != 0. G (o1[t]:bv[1] = 1) && O ([run = 0] && J()) && F (J()) && (ex f:bf<bv[1]>[1->1] G (o6[t]:bv[1] = f(0)))
 	> F
 	> F
 
-# With the constant table 0 at (0,0,0) the truth of the missing entries
-# decides. So the choice matters, although a table that is 1 there would
-# not need it.
+# The same as an operand of `&`, with one entry of one table played.
 a_constant_table_does_not_complete_a_partly_played_one
 	right text no update was performed
 	right o1 0 0 0
@@ -1089,26 +1087,28 @@ a_constant_table_does_not_complete_a_partly_played_one
 # The definition alone, with no function bound beside it: a call says what
 # its body says.
 a_table_comparison_called_under_once_with_no_function_beside_it
-	right no no update was performed
-	right o1 0 1 1
+	open
+	right text no update was performed
+	right o1 0 0 0
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
 	> J() := ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[t]:bf<bv[1]>[3->1](a,b,c) & o9[t]:bf<bv[1]>[3->1](a,b,c)) != 0. G (o1[t]:bv[1] = 1) && O ([run = 0] && J())
 	> F
 	> F
 
-# README, Comparing functions: two functions differ if they disagree at one
-# argument. The run played a 1 in o9.
+# The run played a 1 in o9 at step 0. The once starts after it, where the clock of the run has passed 0.
 a_table_is_not_zero_where_one_entry_played_is_one
-	right no no update was performed
-	right o1 0 1 1
+	open
+	right text no update was performed
+	right o1 0 0 0
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
 	> G (o1[t]:bv[1] = 1) && O ([run = 0] && o9[t]:bf<bv[1]>[3->1] != 0)
 	> F
 	> F
 
-# Every entry played is 1, and the others decide.
+# The once starts with the update, where the clock of the run has passed 0. So it never holds.
+# The entries played at step 0 are not asked.
 a_table_is_one_only_if_the_entries_never_played_are
 	right text no update was performed
 	right o1 0 0 0
@@ -1118,7 +1118,7 @@ a_table_is_one_only_if_the_entries_never_played_are
 	> F
 	> F
 
-# Neither (0,0,1) nor (1,0,1) was played.
+# The same with a quantifier over the entries.
 a_quantifier_over_entries_never_played_leaves_the_update_open
 	right text no update was performed
 	right o1 0 0 0
@@ -1147,8 +1147,8 @@ a_lookback_at_all_entries_needs_those_never_played
 	> F
 	> F
 
-# After no step at all the clock of the run is 0, which meets both clock tests. Take zero for o9,
-# o7 and x there. So the offer is not 0.
+# Where the clock of the run is 0 at the first step of the value, both clock tests hold. Take zero for
+# o9, o7 and x there. So the offer is not 0.
 a_clock_inside_a_step_quantifier_is_read_at_the_witness
 	right o3 0
 	> i1:tau := in console
@@ -1172,12 +1172,12 @@ a_bound_comparison_can_agree_with_the_zero_test_for_every_argument
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
 	> O ([run = 0] && (all x:bv[1] (o9[t]:bv[1] = x <-> x = 0)))
 
-# There is just one possible witness. Moving the existential over that
-# witness changes nothing. Both sides are true for a past zero, false
-# for a past one. Either value of a single independent truth would
-# instead let x make the equivalence true.
+# Where the clock of the run is 0 at the first step of the value, both sides ask for o9 = 0 there. Where
+# it has passed 0 no once holds: the left side has no program, and x = 1 is a witness on the right.
+# So the two are not equal.
 a_bound_comparison_keeps_its_date_when_the_binder_moves_over_once
-	right o3 1
+	open
+	right o3 0
 	> i1:tau := in console
 	> i3:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = i3[t]) <-> o3[t]:bv[1] = 1))
@@ -1200,11 +1200,77 @@ a_stretch_shares_a_fixed_comparison_across_quotations
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
 	> { G ([t < 2] -> o9[t-3]:bv[1] = 1) }:tau & { G ([run = 1] -> o9[-2]:bv[1] != 1) }:tau
 
-# Both rules speak of run step 2 alone. After a past of three steps and more it is over,
-# and every program is in the value.
-two_different_open_comparisons_in_a_stretch_have_their_own_truths
-	open
-	right o3 0
+# The steps before an update read by name. A past operator would not see them.
+
+# One entry that both tables have is enough, although the second one misses the others.
+an_update_that_compares_two_tables_of_the_step_before
+	right no no update was performed
+	right o1 0 1 1 1
 	> i1:tau := in console
-	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
-	> { G ([run = 2] -> o9[t-3]:bv[1] = 0) }:tau & { G ([run = 2] -> o9[t-3]:bv[1] = 1) }:tau
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
+	> G (o1[t]:bv[1] = 1) && ((ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[-1]:bf<bv[1]>[3->1](a,b,c) & o9[-1]:bf<bv[1]>[3->1](a,b,c)) != 0))
+	> F
+	> F
+	> F
+
+# The same comparison with a choice of a function before it.
+choosing_a_function_beside_a_table_of_the_step_before
+	right no no update was performed
+	right o1 0 1 1 1
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
+	> ex f:bf<bv[1]>[1->1] (G (o1[t]:bv[1] = 1 && f(0) = 1) && ((ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[-1]:bf<bv[1]>[3->1](a,b,c) & o9[-1]:bf<bv[1]>[3->1](a,b,c)) != 0)))
+	> F
+	> F
+	> F
+
+# The same as an operand of `&`, with all entries of both tables played.
+a_table_comparison_of_the_step_before_in_a_quotation
+	right text Updated specification
+	right o1 0 1 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o8[t]:bf<bv[1]>[3->1] = 1 && o9[t]:bf<bv[1]>[3->1] = 1)
+	> { G (o1[t]:bv[1] = 1) }:tau & { ((ex a:bv[1] ex b:bv[1] ex c:bv[1] (o8[-1]:bf<bv[1]>[3->1](a,b,c) & o9[-1]:bf<bv[1]>[3->1](a,b,c)) != 0)) }:tau
+	> F
+	> F
+
+# With the constant table 0 at (0,0,0) the truth of the missing entries decides. So the choice matters,
+# although a table that is 1 there would not need it.
+a_constant_table_beside_a_partly_played_one_of_the_step_before
+	right text no update was performed
+	right o1 0 0 0
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
+	> { G (o1[t]:bv[1] = 1) }:tau & { ((ex a:bv[1] ex b:bv[1] ex c:bv[1] (<:k>:bf<bv[1]>[3->1](a,b,c) & o9[-1]:bf<bv[1]>[3->1](a,b,c)) != 0)) }:tau
+	> F
+	> F
+
+# One entry played is 1, whatever the others are.
+a_table_of_the_step_before_is_not_zero_where_one_entry_is_one
+	right no no update was performed
+	right o1 0 1 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
+	> G (o1[t]:bv[1] = 1) && (o9[-1]:bf<bv[1]>[3->1] != 0)
+	> F
+	> F
+
+# Every entry played is 1, and the others decide.
+a_table_of_the_step_before_is_one_only_if_the_entries_never_played_are
+	right text no update was performed
+	right o1 0 0 0
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
+	> G (o1[t]:bv[1] = 1) && (o9[-1]:bf<bv[1]>[3->1] = 1)
+	> F
+	> F
+
+# Neither (0,0,1) nor (1,0,1) was played.
+a_quantifier_over_entries_of_the_step_before_that_nobody_played
+	right text no update was performed
+	right o1 0 0 0
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[3->1](0,0,0) = 1)
+	> G (o1[t]:bv[1] = 1) && ((ex a:bv[1] (o9[-1]:bf<bv[1]>[3->1](a,0,1) != 0)))
+	> F
+	> F

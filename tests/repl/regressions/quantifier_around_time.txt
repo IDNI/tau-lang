@@ -1,6 +1,6 @@
-# At run step 0 none of the twelve deadlines of the update has come.
-# The twelve once values therefore ask about twelve different future bits.
-# But the last once already holds. The update must write 1 from step 1 on.
+# The onces start with the update, where the clock of the run has passed 0.
+# So the first twelve never hold. The last one holds at the first step, where o1 is 0.
+# The update must write 1 from step 1 on.
 twelve_open_past_values_need_no_product
 	right o2 x 1 1
 	> i0 : tau := in console
@@ -9,7 +9,7 @@ twelve_open_past_values_need_no_product
 	> F
 	> F
 
-# The recorded zeros settle every once at the update. Writing zeros for every output keeps every implication true.
+# Writing zeros for every output keeps every implication true.
 twelve_once_rules_in_a_ring_keep_the_recorded_zeros
 	right o1 0 0 0
 	right o2 0 0 0
@@ -29,12 +29,11 @@ twelve_once_rules_in_a_ring_keep_the_recorded_zeros
 	> F
 	> F
 
-# Only run step 0 can witness either once. o1 is 0 then, 1 at the
-# update's first step and 0 thereafter. The eventual 1 stays witnessed
-# and the uninterrupted zeros stay broken even after the 1 has passed.
+# Both onces start with the update, where the clock of the run has passed 0. So neither ever holds.
 open_past_values_keep_the_update_step
+	open
 	right o1 0 1 0 0
-	right o2 x 1 1 1
+	right o2 x 0 0 0
 	right o3 x 0 0 0
 	> i0 : tau := in console
 	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 1 <-> [t = 1])

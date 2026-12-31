@@ -77,13 +77,10 @@ read_ahead_start_bv_test(typed_sometimes
 	"sat {F (o2[t+1]:bv[1] = 1)}:tau != 0" T F)
 read_ahead_start_bv_test(typed_both_values
 	"sat {(G (o2[t+1]:bv[1] = 1)) && (F (o2[t+2]:bv[1] = 0))}:tau != 0" F T)
-# A once or a historically that reads ahead, whatever the other statements of the
-# constant read. A value that is compared can begin after any past: the read at
-# the step before it is o1[0], so `O (o1[t+1] = 1)` holds with o1[0] = 1 and
-# o1[1] = 0, and `H (o1[t+1] = 1)` asks o1[1] = 1 after every past.
+# A since or a trigger that reads only ahead is asked at step 0, whatever the
+# other statements of the constant read.
 read_ahead_start_bv_test(once_step_1
-	"sat {(O (o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 0}:tau != 0" T F)
-tau_repl_open(tau_constant_read_ahead_start-once_step_1)
+	"sat {(O (o1[t+1]:bv[1] = 1)) && o1[1]:bv[1] = 0}:tau != 0" F T)
 read_ahead_start_bv_test(once_other_steps
 	"sat {(O (o1[t+1]:bv[1] = 1)) && o1[0]:bv[1] = 0 && o1[2]:bv[1] = 0}:tau != 0" T F)
 read_ahead_start_bv_test(once_negated
@@ -97,8 +94,7 @@ read_ahead_start_bv_test(historically_always
 read_ahead_start_bv_test(historically_always_step_0
 	"sat {(H (G (o1[t+1]:bv[1] = 1))) && o1[0]:bv[1] = 0}:tau != 0" T F)
 read_ahead_start_bv_test(once_step_1_beside_lookback
-	"sat {(O (o1[t+1]:bv[1] = 1)) && (G (o2[t-3]:bv[1] = 1 || o2[t]:bv[1] = 1)) && o1[1]:bv[1] = 0}:tau != 0" T F)
-tau_repl_open(tau_constant_read_ahead_start-once_step_1_beside_lookback)
+	"sat {(O (o1[t+1]:bv[1] = 1)) && (G (o2[t-3]:bv[1] = 1 || o2[t]:bv[1] = 1)) && o1[1]:bv[1] = 0}:tau != 0" F T)
 read_ahead_start_bv_test(once_other_steps_beside_lookback
 	"sat {(O (o1[t+1]:bv[1] = 1)) && (G (o2[t-3]:bv[1] = 1 || o2[t]:bv[1] = 1)) && o1[0]:bv[1] = 0 && o1[2]:bv[1] = 0}:tau != 0" T F)
 read_ahead_start_bv_test(once_negated_beside_lookback
@@ -114,8 +110,7 @@ read_ahead_start_bv_test(historically_always_step_0_beside_lookback
 read_ahead_start_bv_test(once_implied
 	"sat {((i1[1]:bv[1] = 1) || (G (o1[t]:bv[1] = 1))) -> (O (o1[t+1]:bv[1] = 1))}:tau != 0" T F)
 read_ahead_start_bv_test(once_or_always
-	"sat {((O (o1[t+1]:bv[1] = 1)) || (G (o3[t]:bv[1] = 1))) && o1[1]:bv[1] = 0 && o3[4]:bv[1] = 0}:tau != 0" T F)
-tau_repl_open(tau_constant_read_ahead_start-once_or_always)
+	"sat {((O (o1[t+1]:bv[1] = 1)) || (G (o3[t]:bv[1] = 1))) && o1[1]:bv[1] = 0 && o3[4]:bv[1] = 0}:tau != 0" F T)
 read_ahead_start_bv_test(once_fixed_step
 	"sat {((O (o1[0]:bv[1] = 1)) -> (G (o2[t+1]:bv[1] = 1))) && o1[0]:bv[1] = 1 && o2[1]:bv[1] = 0}:tau != 0" F T)
 read_ahead_start_bv_test(once_read_now_simplifies_away

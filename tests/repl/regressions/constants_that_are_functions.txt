@@ -1115,6 +1115,7 @@ constant_hemi_below_a_definition_with_a_stream_as_argument
 	needs ltlsynt
 	right T
 	> sat J(x:sbf) := <:r>:hemi<sbf,sbf>(x) = 0. G J(i1[t]:sbf)
+
 # The zero element gives zero at zero.
 a_parenthesized_sbf_constant_can_take_zero_as_argument
 	right T

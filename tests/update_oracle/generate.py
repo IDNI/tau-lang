@@ -7,7 +7,7 @@ from pathlib import Path
 from random import Random
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from judge import Update, TAKEN, HISTORY, UNREAD, IMPOSSIBLE
+from judge import Update, SeesPlayed, TAKEN, HISTORY, UNREAD, IMPOSSIBLE
 from oracle_common.repl import Quota, write
 from oracle_common.syntax import stream
 
@@ -24,21 +24,21 @@ FAMILIES = {
     'iff': 'Each side of the equivalence has its own comparison.',
     'branches': 'The condition is written once even when both branches use it.',
     'quantifier': 'Try both bits with the same truth for the independent comparison.',
-    'once': 'The once includes the played part of the run.',
-    'historically': 'The history includes each step before the stream arrived.',
-    'since': 'A right witness needs the left side only strictly after it.',
-    'nested': 'The inner history ends at the witness of the outer once.',
+    'once': 'The once begins at step 0 of the update, so no played step is its witness.',
+    'historically': 'The history begins at step 0 of the update, where its guard holds.',
+    'since': 'A witness at a played step is none for a since that begins at step 0 of the update.',
+    'nested': 'The outer once has no witness from step 0 of the update on.',
     'goal': 'The goal can wait only until its clock expires.',
     'change': 'The first change can witness the goal after a missing comparison.',
     'fixed': 'Fixed negative positions count back from the new origin.',
-    'ahead': 'The past witness reads one row ahead of its own date.',
+    'ahead': 'Both witnesses are played steps, and the once does not see them.',
     'call': 'Expand the predicate before looking for missing operands.',
     'meet': 'Both offers have the same past and constrain the same outputs.',
     'other_input': 'The first future input can also differ from the file.',
     'played_input': 'The copy in the running rule made the earlier input known.',
     'second': 'The first update introduced a stream with just one played bit.',
     'continuation': 'A played bit can rule out every continuation independently of the gap.',
-    'revisit': 'Both chances at the goal revisit the same comparison at the same date.',
+    'revisit': 'The once is false at every step, so only a step after the first meets the goal.',
     'later': 'The next step constrains the trace on which the comparison would count.',
     'prediction': 'A program cannot promise the next input before seeing it.',
 }
@@ -50,11 +50,11 @@ HISTORIES = {
     'some_steps': 'A known bit can settle the disjunction before the unknown one matters.',
     'star': 'Only the starred comparison skips the unread bit. Inequality is false there.',
     'clock': 'The later start skips the unread row but still copies the played one.',
-    'once': 'The witness selected by the run clock and the lookback read the same row.',
-    'once_now': 'The first input can leave the witness undecided. One output must fit either past.',
-    'ahead': 'One next output must work whether or not the unread past supplied a witness.',
-    'historically': 'The first new input can leave the entire history up to an unread bit.',
-    'since': 'The local clock admits a witness at the last played step and none earlier.',
+    'once': 'The once does not see the row before the update. The lookback reads it.',
+    'once_now': 'The once begins with the first new input, so the unread row does not matter.',
+    'ahead': 'One next output answers the inputs from step 0 of the update on.',
+    'historically': 'The history begins with the first new input, so the unread row does not matter.',
+    'since': 'The since has no witness before step 0 of the update.',
     'goal': 'Two dates allow both outputs, one date requires a common answer.',
     'quantifier': 'The bound bit is fixed by the input in each history. The output must work in both.',
     'new': 'Unless the two input tests cover both bits, a never-played comparison can decide.',
@@ -65,6 +65,11 @@ HISTORIES = {
     'second': 'The second offer reads the value forced by the first, even after the old rule resumes.',
     'together': 'Two tests of the unread input can cover both a discarded and a never-played row.',
 }
+
+
+# What a past operator sees decides these. They are chosen by the answers it would give if it
+# saw the played steps too, half of them taken, and answered by the rule.
+OWN_START = ('once', 'historically', 'since', 'nested', 'ahead', 'revisit', 'once_now')
 
 
 @dataclass
@@ -318,10 +323,10 @@ def draw_history(family, rng, probes):
     return Sample(files, commands, past, [offer], keep=keep, resumes=resumes, copy=copy)
 
 
-def question(sample):
+def question(sample, judge=Update):
     files, past = sample.files, sample.past
     inputs = [{'i2': int(b)} for b in files[0].split()[-2:]] if files else []
-    update = Update(sample.offers, past, sample.definitions, keep=sample.keep)
+    update = judge(sample.offers, past, sample.definitions, keep=sample.keep)
     answer, rows = update.judge(2, inputs)
     # README: "the update is not in force, and nothing changed".
     # The running output is constant. Every taken offer here forces o1.
@@ -352,6 +357,37 @@ def question(sample):
     return answer, '\n'.join('\t' + line for line in block)
 
 
+# Questions whose right answer the program does not give yet.
+OPEN = {
+    'unplayed_once_from_step_0_01',
+    'unplayed_once_from_step_0_03',
+    'unplayed_historically_from_step_0_01',
+    'unplayed_historically_from_step_0_04',
+    'unplayed_since_from_step_0_01',
+    'unplayed_since_from_step_0_04',
+    'unplayed_nested_from_step_0_01',
+    'unplayed_nested_from_step_0_02',
+    'unplayed_nested_from_step_0_03',
+    'unplayed_nested_from_step_0_04',
+    'unplayed_ahead_from_step_0_01',
+    'unplayed_ahead_from_step_0_02',
+    'unplayed_ahead_from_step_0_03',
+    'unplayed_ahead_from_step_0_04',
+    'unplayed_revisit_from_step_0_01',
+    'unplayed_revisit_from_step_0_02',
+    'unread_once_from_step_0_01',
+    'unread_once_from_step_0_02',
+    'unread_once_now_from_step_0_01',
+    'unread_once_now_from_step_0_04',
+    'unread_ahead_from_step_0_01',
+    'unread_ahead_from_step_0_02',
+    'unread_historically_from_step_0_02',
+    'unread_historically_from_step_0_03',
+    'unread_since_from_step_0_02',
+    'unread_since_from_step_0_04',
+}
+
+
 def corpus(seed, each=EACH, unread=False, probes=False):
     rng = Random(seed)
     counts, seen = Counter(), set()
@@ -367,11 +403,15 @@ def corpus(seed, each=EACH, unread=False, probes=False):
                 continue
             seen.add(key)
             answer, block = question(sample)
-            index = quota.take(answer == TAKEN)
+            chosen = question(sample, SeesPlayed)[0] if family in OWN_START else answer
+            index = quota.take(chosen == TAKEN)
             if index:
                 counts[answer] += 1
                 name = f'{prefix}_{family}_{answer.replace(" ", "_")}_{index:02}'
-                blocks.append(f'# {reason}\n{name}\n{block}')
+                if family in OWN_START:
+                    name = f'{prefix}_{family}_from_step_0_{sum(quota.count.values()):02}'
+                mark = '\topen\n' if name in OPEN else ''
+                blocks.append(f'# {reason}\n{name}\n{mark}{block}')
     print('seed', seed, dict(counts))
     return '\n\n'.join(blocks) + '\n'
 

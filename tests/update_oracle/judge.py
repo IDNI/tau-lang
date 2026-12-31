@@ -139,7 +139,7 @@ class Update(Judge):
         # README: "its step 0", "run counts from the start of the run",
         # "o1[-1] is the value of the step that wrote the update."
         self.past = dict(enumerate(past, -len(past)))
-        self.warm = -len(past) if any(g[0] in PAST for g in nodes) else 0
+        self.warm = self.oldest_seen() if any(g[0] in PAST for g in nodes) else 0
         # README: a run keeps the values of its last `revision-history-steps`
         # steps, with 0 of every step. A key absent
         # from a row never existed. A present key names ONE sample, even
@@ -165,6 +165,11 @@ class Update(Judge):
         self.blank = (False, *(g[0] in ('H', 'G') for g in regs))
         self.inputs = self.steps([n for n in self.names if is_input(n)])
         self.outputs = self.steps([n for n in self.names if not is_input(n)])
+
+    def oldest_seen(self):
+        """README: a past operator begins at the update's own step 0. What was
+        played before that is read by name alone, as `o1[-1]` or `o1[t-1]`."""
+        return 0
 
     @staticmethod
     def completions(past, samples):
@@ -228,9 +233,8 @@ class Update(Judge):
             if op == '->': return not a or args[1]
             if op == '<->': return a == args[1]
             if op == '?:': return args[1] if a else args[2]
-            # README: a past operator in an update reads the steps the
-            # run played before it. Fold each step
-            # once. Revisiting it through an outer operator reuses its bit.
+            # Fold each step once. Revisiting it through an outer operator
+            # reuses its bit.
             i = self.slot[id(f)]
             old = previous[i]
             if op == 'O': now[i] = old or a
@@ -286,38 +290,19 @@ class Update(Judge):
     def nonempty(self):
         """Whether the value has a program after some past, as a comparison asks.
 
-        README, Comparing updates: a value that is compared can begin after any past,
-        the empty one included. The clock `run` and the past operators see that past,
-        and each sample before it is one unknown bit. A past longer than the clocks
-        and the lookbacks of the value tells it nothing new.
+        README, Comparing updates. What a run has played is not asked. Past operators
+        begin at step 0, each sample read before it is one unknown bit, and the clock
+        `run` can have counted any number of steps.
         """
-        reads = [(name, base, offset) for _, name, (base, offset), _ in
-                 (f for f in parts(self.f) if f[0] == 'io')]
-        looks_back = any(f[0] in PAST for f in parts(self.f))
-        clocks = [f[2] for f in parts(self.f) if f[0] == 'run']
-        longest = max([0, *(c + 1 for c in clocks), *([2] * looks_back)]) + max(
-            [0, *(-offset for _, _, offset in reads)]) * (looks_back and bool(clocks))
-        for n in range(longest + 1):
-            self.past, self.warm = dict.fromkeys(range(-n, 0), {}), -n if looks_back else 0
-            before = sorted({(date, name) for name, base, offset in reads
-                             for t in (range(self.warm, self.window + 1) if base == 't' else (0,))
-                             for date in (t + offset,) if date < 0})
-            rows = {t: {} for t in range(min((t for t, _ in before), default=0), 0)}
-            seen = set()
-            for past in self.completions(rows, before):
-                if not self.delay:
-                    # Nothing but the operators' memory and the samples in reach is left of a past.
-                    flags = self.blank
-                    for t in range(self.warm, 0):
-                        keys = {id(f): self.comparison(f, past, t) for f in self.atoms}
-                        flags = self.tick(flags, past, t, keys, {})
-                    key = flags, tuple(past[t][name] for t, name in before
-                                       if any(t >= offset for s, _, offset in reads if s == name))
-                    if key in seen:
-                        continue
-                    seen.add(key)
-                if self.game([past], 0, ())[0] == TAKEN:
-                    return True
+        dates = {(t + f[2][1] if f[2][0] == 't' else f[2][1], f[1])
+                 for f in parts(self.f) if f[0] == 'io' for t in range(self.window + 1)}
+        before = sorted(key for key in dates if key[0] < 0)
+        rows = {t: {} for t in range(min((t for t, _ in before), default=0), 0)}
+        # Beyond the last number that `run` is compared with its count no longer matters.
+        for n in range(2 + max((f[2] for f in parts(self.f) if f[0] == 'run'), default=-1)):
+            self.past = dict.fromkeys(range(-n, 0), {})
+            if any(self.game([past], 0, ())[0] == TAKEN for past in self.completions(rows, before)):
+                return True
         return False
 
     def depends(self, past, alternate):
@@ -400,6 +385,13 @@ class Update(Judge):
             forced.append(dict(sorted(common)))
             reachable = {w for _, w in plays}
         return TAKEN, forced
+
+
+class SeesPlayed(Update):
+    """Another reading, for choosing questions that tell the two apart: a past
+    operator also sees the steps the run played before the update."""
+    def oldest_seen(self):
+        return min(self.past)
 
 
 if __name__ == '__main__':

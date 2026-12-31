@@ -40,7 +40,7 @@ from oracle_common.repl import Quota, write
 from oracle_common.syntax import SPELL, fold
 from temporal_oracle import game_oracle as game
 from temporal_oracle.finite_traces import Parser, Judge, parts
-from update_oracle.judge import Update, HISTORY, IMPOSSIBLE, TAKEN
+from update_oracle.judge import Update, SeesPlayed, HISTORY, IMPOSSIBLE, TAKEN
 
 SEED = 30122026
 BITS = (0, 1)
@@ -62,42 +62,26 @@ class Prefix(Judge):
                 self.term(right, rows, t, ('bv', 1))) == (op == '=')
 
 
-# While a question is chosen, no step comes before a value. Its answer is then worked out with
-# every past, so what a comparison asks decides the answers of the file and never its questions.
-choosing = False
+# A question is chosen by the answers it would have if a past operator also saw the steps
+# played, and answered by the rule that it begins at step 0 of its value. So the questions
+# that tell the two readings apart stay in the file.
+judge = Update
 
 
 def drawn(make, rng):
-    """The answer from step 0 alone and the row of the question that @p make draws, or None."""
-    global choosing
-    state, choosing = rng.getstate(), True
+    """The answer by the other reading, and the row that @p make draws, or None."""
+    global judge
+    state, judge = rng.getstate(), SeesPlayed
     first = make(rng)
-    choosing = False
+    judge = Update
     if first is None:
         return None
     rng.setstate(state)
     return first[1], make(rng)
 
 
-def dated(f, n):
-    """The formula @p f of date n written for date 0: its clock and its fixed reads move."""
-    if not isinstance(f, tuple):
-        return f
-    if f[0] == 'con':
-        return ('con', f[1], f[2] + n)
-    if f[0] == 'io' and f[2][0] != 't':
-        return ('io', f[1], (f[2][0], f[2][1] + n), *f[3:])
-    return tuple(dated(g, n) for g in f)
-
-
-def bounded_cells(texts, past=None, asked=False):
-    """Sets of possible membership masks at each node of the input tree.
-
-    Without @p past the values are compared: they begin after any past, the empty one
-    included, and a past operator sees it. No past of more than three steps leaves an
-    operator here in a state that a shorter one does not, and two are enough where the
-    operator reads ahead. A specification that is itself @p asked starts at step 0.
-    """
+def bounded_cells(texts, past=None):
+    """Sets of possible membership masks at each node of the input tree."""
     formulas, types = [], {}
     for text in texts:
         p = Parser(text.replace('[]', 'G').replace('<>', 'F'), types)
@@ -105,44 +89,24 @@ def bounded_cells(texts, past=None, asked=False):
         if p.peek()[0]:
             raise ValueError(text)
         formulas.append(formula)
-    operators = [f for f in parts(fold('&&', formulas)) if f[0] in ('O', 'H', 'S')]
-    ahead = any(g[0] in 'GFURW' or g[0] == 'io' and g[2][0] == 't' and g[2][1] > 0
-                for f in operators for g in parts(f))
-    longest = 0 if past is not None or asked or choosing or not operators else 2 if ahead else 3
-    cells = set()
-    for n in range(longest + 1):
-        cells |= cells_after(n, formulas, types, past, ahead)
-    return frozenset(cells)
-
-
-def cells_after(n, formulas, types, past, ahead):
-    """The cells of @p formulas asked at date n, after n steps that the outputs and the
-    inputs filled in any way. Of two pasts with which every operator stands the same and
-    that end alike one is enough, unless an operator reads @p ahead."""
-    if n:
-        formulas = [('F', ('&&', ('con', '=', n), dated(f, n))) for f in formulas]
     columns = [Prefix(f, types) for f in formulas]
     nodes = list(parts(fold('&&', formulas)))
     constants = sorted({f[1] for f in nodes if f[0] == 'uc'})
     reads = [(f[1], *f[2]) for f in nodes if f[0] == 'io']
+    old = sorted({(name, j) for name, kind, i in reads
+                  for j in (range(i, 0) if kind == 't' else [i]) if j < 0})
     # Live calls here use only direct reads of already played samples.
     # Update handles gaps and past operators over the played prefix.
-    names = sorted({name for name, _, _ in reads})
-    old = sorted({(name, j) for name, kind, i in reads
-                  for j in (range(i, 0) if kind == 't' else [i]) if j < 0}
-                 | {(name, j) for name in names for j in range(n)})
     history = {} if past is None else dict(enumerate(past, -len(past)))
     if past is not None:
         old = []
     end = max(f[2] + (f[1] != '<') for f in nodes if f[0] == 'con')
     horizon = max([end] + [i + (end if k == 't' else 1) for _, k, i in reads])
+    names = sorted({n for n, _, _ in reads})
     inputs, outputs = (columns[0].steps([n for n in names if n.startswith(d)])
                        for d in ('i', 'o'))
     full = (1 << len(columns)) - 1
-    rows, met = {}, set()
-    memory = [Prefix(('F', ('&&', ('con', '=', n - 1), f)), types)
-              for f in nodes if n and not ahead and f[0] in ('O', 'H', 'S')]
-    reach = n + min([0, *(i for _, kind, i in reads if kind == 't')])
+    rows = {}
 
     def tables(t):
         if t == horizon:
@@ -158,26 +122,17 @@ def cells_after(n, formulas, types, past, ahead):
 
     cells = set()
     for bits in product(BITS, repeat=len(constants) + len(old)):
-        for col in columns + memory:
+        for col in columns:
             col.consts = dict(zip(constants, bits))
             col.past = history
-        rows.clear()
-        for (name, j), bit in zip(old, bits[len(constants):]):
-            (rows if j >= 0 else history).setdefault(j, {})[name] = bit
-        if memory:
-            fixed = {(name, i) for name, kind, i in reads if kind != 't'}
-            state = (bits[:len(constants)], *(f.holds(rows) for f in memory),
-                     *(bit for key, bit in zip(old, bits[len(constants):])
-                       if key[1] >= reach or key in fixed))
-            if state in met:
-                continue
-            met.add(state)
+        for (n, j), bit in zip(old, bits[len(constants):]):
+            history.setdefault(j, {})[n] = bit
         # Intersections of any nonempty subfamily, never the empty meet.
         available = set()
-        for mask in tables(n):
+        for mask in tables(0):
             available.update({mask} | {mask & other for other in available})
         cells.update(tuple(mask >> i & 1 for i in range(len(columns))) for mask in available)
-    return cells
+    return frozenset(cells)
 
 
 def can_break(pg, positive, negative):
@@ -378,8 +333,6 @@ def draw_sets(rng, family):
         pattern = term + (' = 1' if verb == 'valid' else ' != 0')
         if rng.randrange(2):
             body = literal(body) + (' = 1' if verb == 'valid' else ' != 0')
-        else:
-            cells = bounded_cells(texts, asked=True)
     elif family == 'nested':
         # One writer can repeat a at every date. Its test against b is
         # closed at depth two, regardless of the bit chosen at depth one.
@@ -477,7 +430,7 @@ def draw_after(rng, live):
     bits = [rng.randrange(2) for _ in range(n)]
     past = [dict(i2=b, o2=b if live else rng.randrange(2)) for b in bits]
     text = offer(rng, n)
-    status, _ = Update(text, past).judge(0)
+    status, _ = judge(text, past).judge(0)
     if status not in (TAKEN, IMPOSSIBLE):
         raise ValueError('incomplete history for ' + text)
     why = f'Local zero is run step {n}. With those rows fixed the continuation has ' + (
@@ -493,7 +446,7 @@ def draw_after(rng, live):
     test = rng.choice(('=', '!='))
     # A comparison asks every past, whatever the run has played.
     empty = not Update(text, past).nonempty()
-    if not re.search(r'\brun\b|\b[OHS]\b', text):
+    if not re.search(r'\brun\b', text):
         assert empty == (not any(row[0] for row in bounded_cells([text])))
     why = 'The offer has ' + ('no program after any past.' if empty else 'a program after some past.')
     signal = int(empty == (test == '='))
@@ -525,7 +478,7 @@ def draw_stream(rng):
         cells = bounded_cells([value, guard])
         partitions.append(cells)
         results.append(str(int(holds(pattern, cells))))
-    if choosing and len(set(results[delayed:])) == 1:
+    if len(set(results[delayed:])) == 1:
         return None
     why = describe(pattern, *partitions) + ' Read each result ' + (
         'one row later.' if delayed else 'at the same step.')
@@ -625,13 +578,13 @@ def draw_chain(rng):
             f'G (({O} = {b}) <-> [run = {n}])',
             f'G (([t = 0] && {O} != o2[-{k}]:bv[1]) || ([t > 0] && {O} = {b}))',
         ))
-        status, forced = Update(pick, rows).judge(1 if n < count else 2)
+        status, forced = judge(pick, rows).judge(1 if n < count else 2)
         if status != TAKEN or any('o2' not in row for row in forced):
             return None
         rows.extend(forced)
         replies.append(f'G (u[t] = i1[t]) && {pick}')
     values = [row['o2'] for row in rows]
-    if sum(x != y for x, y in zip(values, values[1:])) < 2:
+    if judge is SeesPlayed and sum(x != y for x, y in zip(values, values[1:])) < 2:
         return None
     why = f'Each of {count} offers wins and fixes the next bit. Replay that bit before solving the next game.'
     return why, 'o2 ' + ' '.join(map(str, values)), (
@@ -718,14 +671,15 @@ def later():
     """Seventeen questions of updates.txt and lasting_rule.txt, offered with a sufficient
     prefix. The reason of each is written by hand. Give every stream visited in the past a value.
 
-    Each body has a program after the past that the proof names, so it is not 0 and o1
-    reports that. All witnesses can also write o6 = 1, so the guard never forwards the
-    proposal and o1 observes the comparison alone. The second question of each pair
-    offers the body with this demand, and o6 shows that the run has taken it.
+    Where a body has a program after some past it is not 0, and o1 reports that. All
+    witnesses can also write o6 = 1, so the guard never forwards the proposal and o1
+    observes the comparison alone. The second question of each pair offers the body with
+    this demand, and o6 shows whether the run has taken it. In each pair the run plays
+    what would let the body's past operators hold if they saw it.
     """
     gate = '((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0)'
 
-    def ask(name, body, proof, pins=(), n=2, compare=False, copy=False):
+    def ask(name, body, proof, pins=(), n=2, compare=False, copy=False, empty=False):
         test = literal(body) if compare else '0'
         probe = f'((i1[t] = {test}) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)'
         spec = ' && '.join((probe, gate, *pins))
@@ -737,20 +691,25 @@ def later():
         if compare:
             replies.append('F')
         # F equals 0 and no other value here. The body equals itself and is not 0.
-        answer = 'o1 ' + ' '.join(['0'] * (n - 1) + ['1', '0'] if compare else ['1'] * (n - 1) + ['0'])
-        why = f'It is compared after every past. One of {n} steps leaves it a program: ' + proof
+        answer = 'o1 ' + ' '.join(['0'] * (n - 1) + ['1', '0'] if compare else ['1'] * (n - 1) + [str(int(empty))])
+        why = ('No past leaves it a program: ' if empty else
+               f'It is compared after every past. One of {n} steps leaves it a program: ') + proof
         return name, (why, answer, (*setup, f'run {len(replies)} steps always ({spec})', *replies), extras)
 
-    def take(name, body, proof, pins=(), n=2, compare=False, copy=False):
+    def take(name, body, proof, pins=(), n=2, compare=False, copy=False, empty=False):
         spec = ' && '.join(('u[t] = i1[t]', 'o6[t]:bv[1] = 0', *pins))
         replies = ['F'] * (n-1) + [f'({body}) && always o6[t]:bv[1] = 1', 'F']
         setup, extras = [CONSOLE], ()
         if copy:
             setup.append(FILE)
             extras = ('input i2 ' + ' '.join(['0'] * (n + 1)),)
-        why = f'First eligible start at run step {n}. ' + proof + ' The run takes it.'
-        return name + '_taken', (why, 'o6 ' + '0 ' * n + '1',
-                                 (*setup, f'run {n + 1} steps always ({spec})', *replies), extras)
+        why = 'The run refuses it. ' + proof if empty else (
+            f'First eligible start at run step {n}. ' + proof + ' The run takes it.')
+        if empty:
+            extras += ('right text no update was performed',)
+        return name + ('_refused' if empty else '_taken'), (
+            why, 'o6 ' + '0 ' * n + str(int(not empty)),
+            (*setup, f'run {n + 1} steps always ({spec})', *replies), extras)
 
     for form in ask, take:
         yield from starts(form)
@@ -760,19 +719,11 @@ def starts(ask):
     yield ask('update_that_asks_for_an_input_early_in_the_run_is_not_empty',
               'always ([run < 3] -> i2[t]:bv[1] = 1)',
               'The antecedent is false at every date from here on.', n=3)
-    yield ask('update_equals_a_rule_that_only_a_later_step_of_the_run_meets',
-              'always ([run >= 3])',
-              'F equals this empty set at starts 1 and 2. At 3 and 4 every program meets it.',
-              n=3, compare=True)
-    yield ask('update_equals_a_rule_that_the_second_step_of_the_run_breaks',
-              'always (![run = 2])',
-              'Starts 1 and 2 reach the forbidden date. Starts 3 and 4 never do.',
-              n=3, compare=True)
     yield ask('update_with_an_eventuality_that_only_the_input_decides_after_the_run',
               '(always (o2[t]:bv[1] = 0 && ([run >= 3]))) && '
               '((O (o2[t]:bv[1] = 1 && (sometimes (i2[t]:bv[1] = 1)))) <-> (sometimes (i2[t]:bv[1] = 1)))',
-              'Write o2 = 0. Each played o2 was 1 and i2 was 0, so both sides ask for the same future input event.',
-              ('o2[t]:bv[1] = 1', 'o5[t]:bv[1] = i2[t]:bv[1]'), n=3, copy=True)
+              'The once begins at step 0 and o2 stays 0, so its side is false. The other side is for the inputs to decide.',
+              ('o2[t]:bv[1] = 1', 'o5[t]:bv[1] = i2[t]:bv[1]'), n=3, copy=True, empty=True)
 
     clock = '(G [run >= 2]) && '
     for width, suffix in ((1, ''), (4, '_and_sixteen_onces'), (1, '_that_starts_once')):
@@ -785,13 +736,12 @@ def starts(ask):
             pins.append('o4[t]:bv[1] = 0')
         yield ask('update_with_one_goal_on_both_sides_of_a_since' + suffix,
                   clock + f'({goal3} S {right})',
-                  'The played bottom and top cannot both equal x. Set o3 to 1 now'
-                  + (' and o4 to 1 now' if len(pins) == 3 else '')
-                  + '. The right operand already holds.', pins)
+                  'At step 0 the right operand has to hold, and no word on o2 differs there from every x.',
+                  pins, empty=True)
 
     yield ask('once_with_a_future_for_each_word_after_two_steps',
               clock + 'O (o2[t]:bv[1] = 1 && (all x:bv[4] F (o3[t]:bv[4] != x)))',
-              'At the last played 1 on o2, o3 was zero. Write a nonzero word now. Every x differs from at least one.',
+              'Set o2 to 1 now and write two different words on o3. Every x differs from at least one.',
               ('o2[t]:bv[1] = 1', 'o3[t]:bv[4] = 0'))
 
     for width in (1, 4):
@@ -805,9 +755,8 @@ def starts(ask):
         if width == 1:
             yield ask('since_with_an_always_on_the_left_that_only_the_run_can_start',
                       clock + '(G (o3[t]:bv[1] = 0)) && ' + since,
-                      'At the last played 1 on o3 both bits are still in its future including that date.'
-                      ' Write o3 = 0 and o4 = 1 thereafter.',
-                      ('o3[t]:bv[1] = 1', 'o4[t]:bv[1] = 1'))
+                      'At step 0 the right operand asks for both bits on o3, which stays 0.',
+                      ('o3[t]:bv[1] = 1', 'o4[t]:bv[1] = 1'), empty=True)
         yield ask('once_beside_sixteen_recurring_goals' if width == 4 else 'once_beside_a_recurring_goal_for_each_word',
                   clock + f'O (o2[t]:bv[1] = 1 && G {every})',
                   f'Set o2 to 1 now and cycle forever through all {1 << width} words on o3.',
@@ -825,14 +774,14 @@ def starts(ask):
     pins = ('o2[t]:bv[1] = 1', 'o3[t]:bv[1] = 0', 'o4[t]:bv[1] = 1', 'o5[t]:bv[1] = 0')
     yield ask('once_over_nested_untils_that_only_the_run_met',
               zero + f'O (o2[t]:bv[1] = 1 && {until})',
-              'The last played o4 settles both untils immediately with o2 also 1. Now write o4 = 0.', pins)
+              'The once begins at step 0, and from there on o4 stays 0.', pins, empty=True)
     yield ask('history_of_nested_untils_beside_a_condition_that_holds',
               zero + f'H (o2[t]:bv[1] = 1 || {until})',
               'Keep o2 at 1 and set o4 to 0. Every date of the history satisfies the left disjunct.', pins)
     yield ask('once_over_nested_releases_that_only_the_run_met',
               zero + 'O ((o3[t]:bv[1] = 1) R ((o5[t]:bv[1] = 1) R (o4[t]:bv[1] = 1)))',
-              'Both releases finish on the last played date since all three bits were 1. Now write o4 = 0.',
-              [f'o{j}[t]:bv[1] = 1' for j in (3, 4, 5)])
+              'Both releases ask for o4 = 1 at the step where they begin, and o4 stays 0.',
+              [f'o{j}[t]:bv[1] = 1' for j in (3, 4, 5)], empty=True)
 
 
 def corpus(seed):

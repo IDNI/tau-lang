@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from judge import Update, HISTORY, UNREAD, IMPOSSIBLE, TAKEN
+from judge import Update, SeesPlayed, HISTORY, UNREAD, IMPOSSIBLE, TAKEN
 
 SOURCE = Path(__file__).resolve().parents[1] / 'repl/regressions/updates.txt'
 BLOCKS = dict(re.findall(r'^([a-z0-9_]+)\n((?:\t[^\n]*\n?)+)', SOURCE.read_text(), re.M))
@@ -38,9 +38,8 @@ missing_stream_in_a_union_that_is_true_without_it
 missing_stream_in_a_union_of_four_that_is_true_without_it
 missing_stream_behind_a_clock_of_the_run_that_is_over
 union_beside_a_step_before_the_run_that_nothing_depends_on
-update_that_asks_for_an_input_before_the_start
 update_with_a_starred_step_before_the_run_holds_once
-update_with_a_starred_step_before_the_run_does_not_hold_ever_since
+update_with_a_starred_step_before_the_run_holds_ever_since
 a_starred_read_far_back_in_an_update
 missing_stream_that_only_the_normal_form_loses
 missing_step_in_a_goal_that_a_later_step_meets
@@ -80,13 +79,14 @@ meet_loses_a_second_offer_that_folds_to_one
 meet_loses_a_second_offer_that_folds_to_the_first
 fixed_zero_hides_a_missing_relative_read_in_a_reflexive_equality
 a_dropped_step_masks_a_later_unplayed_step_inside_since
-once_mistakes_a_forward_read_for_the_current_played_zero
-once_forgets_a_witness_that_does_not_need_the_missing_read
+once_with_a_forward_read_is_met_by_the_program
+once_does_not_see_a_witness_that_needs_no_missing_read
 once_whose_only_witness_is_the_missing_read
 missing_step_in_a_rule_that_u_does_not_take
 """.split()
 
 INPUT_CASES = """
+update_that_asks_for_an_input_before_the_start
 update_that_reads_an_input_it_has_no_value_for
 update_with_a_past_input_reads_ahead
 update_that_looks_back_at_an_input_nobody_read
@@ -111,7 +111,14 @@ an_input_read_before_an_update_with_goals
 an_input_read_before_an_update_without_goals
 a_starred_copy_of_an_input_that_was_read_keeps_its_value
 a_starred_read_under_a_past_operator_skips_the_step_nobody_read
-a_starred_read_under_a_past_operator_keeps_the_steps_that_were_read
+a_starred_read_under_a_past_operator_does_not_see_the_steps_that_were_read
+""".split()
+
+# The once begins with the update, which has no program that meets it.
+IMPOSSIBLE_CASES = """
+once_at_a_step_before_the_stream_was_there
+once_does_not_see_a_witness_that_needs_no_missing_read
+once_whose_only_witness_is_the_missing_read
 """.split()
 
 
@@ -221,12 +228,6 @@ class ShareByText(Update):
         return f if type(key) is int else key
 
 
-class ForgetPlayedPrefix(Update):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.warm = 0
-
-
 class UnreadAsNew(Update):
     def __init__(self, text, past, *args, **kwargs):
         past = [{k: bit for k, bit in row.items() if bit is not None} for row in past]
@@ -241,7 +242,8 @@ class JudgeTests(unittest.TestCase):
                 block = BLOCKS[name]
                 expected = TAKEN
                 if re.search(r'\tright text .*(no update|refus)', block):
-                    expected = UNREAD if name in INPUT_CASES else HISTORY
+                    expected = (IMPOSSIBLE if name in IMPOSSIBLE_CASES else
+                                UNREAD if name in INPUT_CASES else HISTORY)
                 outputs = re.findall(r'\tright (o\d+|a) ([01x ]+)', block)
                 steps = max([2] + [len(s.split()) - len(past) for _, s in outputs])
                 answer, rows = update.judge(steps, inputs)
@@ -318,15 +320,19 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(update.judge()[0], UNREAD)
         self.assertIn('right o1 7 7 7', block)
 
-    def test_one_output_for_all_unread_pasts_even_under_once(self):
+    def test_a_past_operator_begins_at_step_0_of_the_update(self):
         text = 'G (o2[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1))'
-        past = [{'i2': None}]
-        for bit in (0, 1):
-            # The program has to cover a first input of 0, even when
-            # the supplied continuation happens to start with a 1.
-            self.assertEqual(Update(text, past).judge(1, [{'i2': bit}])[0], UNREAD)
-        self.assertEqual(Update(text, [{'i2': 1}]).judge(), (TAKEN, [{'o2': 1}]))
-        self.assertEqual(Update(text, [{}]).judge()[0], HISTORY)
+        # Whether the step before was 1, 0, not read, or without the stream
+        # makes no difference, since the once does not see it.
+        for past in ({'i2': 1}, {'i2': 0}, {'i2': None}, {}):
+            for bits in ((0, 0), (0, 1), (1, 0)):
+                rows = [{'o2': bits[0]}, {'o2': max(bits)}]
+                self.assertEqual(Update(text, [past]).judge(2, [{'i2': b} for b in bits]), (TAKEN, rows))
+        # A read by name sees it.
+        copy = 'G ([t = 0] -> (o2[t]:bv[1] = 1 <-> i2[t-1]:bv[1] = 1))'
+        self.assertEqual(Update(copy, [{'i2': 1}]).judge(), (TAKEN, [{'o2': 1}]))
+        self.assertEqual(Update(copy, [{'i2': None}]).judge()[0], UNREAD)
+        self.assertEqual(Update(copy, [{}]).judge()[0], HISTORY)
 
     def test_the_same_discarded_sample_has_one_bit(self):
         past = [{'o1': 1}, {'o1': 0}]
@@ -348,8 +354,8 @@ class JudgeTests(unittest.TestCase):
         for mutant, name, right, wrong in [
             (FoldFirst, 'missing_stream_compared_with_itself_in_a_live_update', HISTORY, TAKEN),
             (ShareByText, 'missing_stream_beside_its_own_negation_in_a_live_update', HISTORY, TAKEN),
-            (ForgetPlayedPrefix, 'once_at_a_step_before_the_stream_was_there', HISTORY, IMPOSSIBLE),
-            (UnreadAsNew, 'update_with_a_past_input_reads_ahead', TAKEN, HISTORY),
+            (SeesPlayed, 'once_at_a_step_before_the_stream_was_there', IMPOSSIBLE, HISTORY),
+            (UnreadAsNew, 'update_that_looks_back_at_an_input_nobody_read', TAKEN, HISTORY),
         ]:
             with self.subTest(rule=mutant.__name__):
                 self.assertEqual(fixture(name)[0].judge()[0], right)

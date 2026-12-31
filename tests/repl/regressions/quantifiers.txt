@@ -419,6 +419,7 @@ qelim_over_a_product_of_short_words
 	> qelim ex x:bv[2] x * y:bv[2] = z:bv[2]
 	> s %1 [y:bv[2] / <:y>:bv[2], z:bv[2] / <:z>:bv[2]]
 	> valid (%) <-> (<:z>:bv[2] = 0 || <:z> = <:y>:bv[2] || <:z> = {2}:bv[2] * <:y> || <:z> = {3}:bv[2] * <:y>)
+
 # ex x of the exclusive-or of [f_i(x) = 0] holds iff some class of equal solvable f_i has an odd number of members.
 # With 11 equations x = 0 makes all 11 true, an odd number, so T for every a.
 exclusive_or_of_11_equations_under_one_exists_holds_for_every_parameter

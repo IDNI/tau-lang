@@ -241,9 +241,9 @@ rule_held_by_a_stream_lets_a_starred_read_through_beside_it
 	> F
 	> F
 
-# The first command contains the rule and gives u a value of its own. The O in that value
-# reads o2 = 1 at the steps the run played, so as an update it drops the rule at its first
-# step.
+# The first command contains the rule and gives u a value of its own. The O in that value starts with the
+# value and does not see the o2 = 1 of the run. At its first step the value asks for o2 = 0 and the rule,
+# and from then on for the rule. So no later command drops the rule.
 rule_held_by_a_stream_and_a_constant_with_a_past_operator
 	right o1 0 0 0 0 0
 	> i1:tau := in console
@@ -271,8 +271,8 @@ rule_held_by_a_stream_and_a_past_operator_two_constants_deep
 	> F
 	> F
 
-# This value says the rule as it stands, and an O beside it: it implies the rule whatever o2
-# was, so the command is taken, and the value after it.
+# This value says the rule as it stands, and an O beside it: it implies the rule whatever o2 is,
+# so the command is taken, and the value after it.
 rule_held_by_a_stream_lets_a_constant_with_a_past_operator_through_beside_it
 	right o1 0 0 0 0
 	right o3 x x 1 1
@@ -285,10 +285,12 @@ rule_held_by_a_stream_lets_a_constant_with_a_past_operator_through_beside_it
 	> F
 	> F
 
-# This rule remembers with a past operator: once o2 was 1, o1 is 0. The command says that o2
-# is never 1, and it implies the rule only where no step was played before.
-lasting_rule_with_a_past_operator_is_not_implied_from_step_0_alone
-	right o1 0 0 0
+# This rule remembers with a past operator: once o2 was 1, o1 is 0. As a value it starts with its own
+# step 0, so the command, which says that o2 is never 1, implies it and is taken. The o2 = 1 that the
+# run played does not count for either.
+lasting_rule_with_a_past_operator_is_implied_from_its_own_step_0
+	open
+	right o1 0 1 1
 	> i1:tau := in console
 	> ok:tau := out console
 	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((O (o2[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0)) }:tau
@@ -319,7 +321,8 @@ lasting_rule_with_the_clock_of_the_run_is_asked_at_the_first_step_of_a_command
 	> F
 	> F
 
-# The value is kept in o9 and reaches u with the second command.
+# The value is kept in o9 and reaches u with the second command. At its own first step the once is o2 = 1
+# there, which it forbids. So it holds the rule from the start.
 lasting_rule_beside_a_value_that_waited_in_another_stream
 	right o1 0 0 0 0 0
 	> i1:tau := in console
@@ -332,10 +335,12 @@ lasting_rule_beside_a_value_that_waited_in_another_stream
 	> always o1[t]:bv[1] = 1
 	> F
 
-# The value stands in the specification and not at an input. i2 was 1 at step 0, which the
-# O remembers; from step 0 of its own the value has no program.
-value_of_the_specification_that_reads_the_past_is_performed
-	right o2 x 1 1
+# The value stands in the specification and not at an input. Its once starts with it and needs an i2 = 1
+# that no program can bring, so it is not performed. The i2 = 1 of step 0 is not seen.
+value_of_the_specification_whose_once_asks_for_an_input_is_not_performed
+	open
+	right o2 x x x
+	right text no update was performed
 	input i1 1 0 0
 	input i2 1 0 0
 	> i1:bv[1] := in file("i1")
@@ -366,8 +371,7 @@ lasting_rule_with_a_past_operator_lets_a_command_through_that_says_more
 	> F
 	> F
 
-# The O of this command remembers less: o4 was not 1, so it leaves o1 free where the rule
-# does not.
+# The O of this command asks for less: where o2 is 1 and o4 is 0 it leaves o1 free, and the rule does not.
 lasting_rule_with_a_past_operator_keeps_a_command_out_that_remembers_less
 	right o1 0 0 0
 	right no Updated specification
@@ -463,16 +467,6 @@ update_that_is_empty_at_the_first_step_of_the_run_alone
 	> always (([run < 1] -> i2[t]:bv[1] = 1) && o2[t]:bv[1] = 1)
 	> F
 
-# After no step at all the clock of the run is 0, and the rule asks for o5 = 0 where the update
-# writes 1. After any other past it asks for nothing. `<=` has to hold for every past.
-rule_on_the_first_step_of_the_run_lets_every_update_through
-	open
-	right o1 0 1
-	> i1:tau := in console
-	> run 2 steps always (((i1[t] <= { always ([run < 1] -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
-	> always o5[t]:bv[1] = 1
-	> F
-
 # After no step at all the clock of the run is 0 and a program writes o2 = 1 there, so the value
 # is not 0. As an update after a step it has no program.
 update_that_waits_for_the_first_step_of_the_run_is_empty
@@ -481,16 +475,6 @@ update_that_waits_for_the_first_step_of_the_run_is_empty
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> sometimes ([run < 1] && o2[t]:bv[1] = 1)
-	> F
-
-# After no step at all the clock of the run is 0 and every program breaks the set, so all of them
-# are in the complement.
-complement_of_a_set_that_only_the_first_step_of_the_run_breaks_is_empty
-	open
-	right o1 0 1
-	> i1:tau := in console
-	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
-	> { always (![run < 1]) }:tau'
 	> F
 
 # The same with a formula beside the clock.
@@ -502,20 +486,9 @@ complement_of_a_set_that_a_rule_on_the_first_step_of_the_run_breaks_is_empty
 	> { always (!(((((o2[t]:bv[1] = 0) S (o2[t]:bv[1] = 0)) -> ((o2[t]:bv[1] = 1) S (o2[t]:bv[1] = 1))) -> !(i2[t]:bv[1] = 1)) && [run < 1])) }:tau'
 	> F
 
-# Every program breaks the first set at step 0, where the clock is 0, and the second one after
-# a past that ends with 0 on o2.
-update_outside_two_sets_of_which_the_clock_of_the_run_fills_one_is_empty
-	open
-	right o1 0 1
-	> i1:tau := in console
-	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
-	> ({ always (([t < 2] -> [run >= 1])) }:tau' & { always (([t < 1] -> ((!(i2[t]:bv[1] = 0) && (i2[t]:bv[1] = 0)) || !(o2[t-1]:bv[1] = 0)))) }:tau')
-	> F
-
-# At step 0 no step before says that o2 = 0 since i2 = 0. After a past that ends with 0 on i2
-# and 1 on o2 a program that answers i2[0] = 1 with 0 breaks the first set, and it can be in the
-# other value too.
-update_outside_a_set_that_its_past_operator_fills_is_empty
+# A program that answers i2[0] = 1 with 0 breaks the first set where i2[-1] is 0. Where o2[-1] is 0 and
+# the clock of the run stands at 3 at that step, it is in the other value too if it writes 1 next.
+update_outside_a_set_with_a_since_at_its_first_step_is_not_empty
 	open
 	right o1 0 1
 	> i1:tau := in console
@@ -531,9 +504,9 @@ update_that_waits_for_the_second_step_of_the_run_is_not_empty
 	> sometimes ([run < 2] && o2[t]:bv[1] = 1)
 	> F
 
-# After no step at all the once sees nothing, and the read of the step before gives the unknown
-# value there. Where that is 1 a program that never writes 1 meets both.
-update_whose_past_operator_denies_the_step_before_it_is_empty
+# The once starts with the value and does not see the step before, which the other rule reads by name.
+# Where o3 is 1 there a program that never writes 1 meets both.
+update_whose_once_denies_what_the_step_before_it_was_is_not_empty
 	open
 	right o1 0 1
 	> i1:tau := in console
@@ -556,7 +529,7 @@ update_that_asks_a_past_operator_about_every_value_is_empty
 	> always (all x:bv[1] ((O (o3[t]:bv[1] = x)) -> i2[t]:bv[1] = x))
 	> F
 
-# After a run in which o3 was 0 only, it can stay so.
+# A program that writes the same bit on o3 at every step holds this.
 update_that_asks_a_past_operator_about_every_value_is_not_empty
 	right o1 0 1
 	> i1:tau := in console
@@ -564,17 +537,21 @@ update_that_asks_a_past_operator_about_every_value_is_not_empty
 	> always (all x:bv[1] ((O (o3[t]:bv[1] = x)) -> o3[t]:bv[1] = x))
 	> F
 
-# No step has read i2. Where it was 1, once holds from then on and the program writes o2 = 1.
-update_that_asks_an_unread_input_to_have_been_1_is_not_empty
-	right o1 0 1
+# The once starts with the value, so it needs i2 = 1 at the first step, and the input can be 0
+# there. No program is in the value, whatever was read before.
+update_that_asks_an_unread_input_to_have_been_1_is_empty
+	open
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (o2[t]:bv[1] = 1 && (O (i2[t]:bv[1] = 1)))
 	> F
 
-# After a past with i2 = 1 once holds from then on and o2 = 1 is left to the program. The run read such a one.
-update_that_reads_an_input_of_the_past_is_not_empty
-	right o1 0 1
+# The once starts with the value, so it needs i2 = 1 at the first step, and the input can be 0
+# there. No program is in the value, whatever was read before.
+update_whose_once_asks_for_an_input_that_was_1_is_empty
+	open
+	right o1 1 1
 	right o7 1 0
 	input i2 1 0
 	> i2:bv[1] := in file("i2")
@@ -583,11 +560,9 @@ update_that_reads_an_input_of_the_past_is_not_empty
 	> always (o2[t]:bv[1] = 1 && (O (i2[t]:bv[1] = 1)))
 	> F
 
-# The run read i2 = 0 at step 0. After another past, with i2 = 1, once holds and o2 = 1 is left to
-# the program. So the offer is not empty.
-update_that_reads_an_input_of_the_past_that_was_0_is_empty
-	open
-	right o1 0 1
+# The run read i2 = 0 at step 0, and i2 can be 0 at the next step.
+update_whose_once_asks_for_an_input_that_was_0_is_empty
+	right o1 1 1
 	right o7 0 0
 	input i2 0 0
 	> i2:bv[1] := in file("i2")
@@ -641,17 +616,21 @@ lasting_rule_once_witness_counts_without_an_update
 	> T
 	> F
 
-# No step has read i3. Where it was 1, once holds from then on. The program sees i2 at its first step and answers it there.
-update_that_answers_an_input_at_its_first_step_after_an_unread_one_is_not_empty
-	right o1 0 1
+# The once starts with the value, so it needs i3 = 1 at the first step, and the input can be 0
+# there. No program is in the value, whatever was read before.
+update_that_answers_an_input_at_its_first_step_after_an_unread_one_is_empty
+	open
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (always (O (i3[t]:bv[1] = 1))) && (i2[0]:bv[1] = 1 -> o2[0]:bv[1] = 1)
 	> F
 
-# After a past with i3 = 1, as the run read it, the once holds. The program sees i2 at its first step and answers it there.
-update_that_answers_an_input_at_its_first_step_is_not_empty
-	right o1 0 1
+# The once starts with the value, so it needs i3 = 1 at the first step, and the input can be 0
+# there. No program is in the value, whatever was read before.
+update_that_answers_an_input_at_its_first_step_is_empty
+	open
+	right o1 1 1
 	right o7 1 0
 	input i3 1 0
 	> i3:bv[1] := in file("i3")
@@ -660,17 +639,21 @@ update_that_answers_an_input_at_its_first_step_is_not_empty
 	> (always (O (i3[t]:bv[1] = 1))) && (i2[0]:bv[1] = 1 -> o2[0]:bv[1] = 1)
 	> F
 
-# No step has read i3. Where it was 1, once holds from then on. The program sees i2 at its third step and answers it there.
-update_that_answers_an_input_at_its_third_step_after_an_unread_one_is_not_empty
-	right o1 0 1
+# The once starts with the value, so it needs i3 = 1 at the first step, and the input can be 0
+# there. No program is in the value, whatever was read before.
+update_that_answers_an_input_at_its_third_step_after_an_unread_one_is_empty
+	open
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (always (O (i3[t]:bv[1] = 1))) && (i2[2]:bv[1] = 1 -> o2[2]:bv[1] = 1)
 	> F
 
-# After a past with i3 = 1, as the run read it, the once holds. The program sees i2 at its third step and answers it there.
-update_that_answers_an_input_at_its_third_step_is_not_empty
-	right o1 0 1
+# The once starts with the value, so it needs i3 = 1 at the first step, and the input can be 0
+# there. No program is in the value, whatever was read before.
+update_that_answers_an_input_at_its_third_step_is_empty
+	open
+	right o1 1 1
 	right o7 1 0
 	input i3 1 0
 	> i3:bv[1] := in file("i3")
@@ -703,18 +686,21 @@ empty_update_with_a_statement_or_a_condition
 	> (always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1))) || (i2[0]:bv[1] = 1)
 	> F
 
-# No step has read i3. Where it was 1, once holds from then on. The program plays o2 = 1 before it sees i2[2],
-# and answers it from then on.
-update_with_a_statement_that_reads_a_step_to_come_after_an_unread_input_is_not_empty
-	right o1 0 1
+# The once starts with the value, so it needs i3 = 1 at the first step, and the input can be 0
+# there. No program is in the value, whatever was read before.
+update_with_a_statement_that_reads_a_step_to_come_after_an_unread_input_is_empty
+	open
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (always (O (i3[t]:bv[1] = 1))) && (always (i2[2]:bv[1] = 1 -> o2[t]:bv[1] = 1))
 	> F
 
-# After a past with i3 = 1, as the run read it, the once holds. The program plays o2 = 1 before it sees i2[2], and answers it from then on.
-update_with_a_statement_that_reads_a_step_to_come_is_not_empty
-	right o1 0 1
+# The once starts with the value, so it needs i3 = 1 at the first step, and the input can be 0
+# there. No program is in the value, whatever was read before.
+update_with_a_statement_that_reads_a_step_to_come_is_empty
+	open
+	right o1 1 1
 	right o7 1 0
 	input i3 1 0
 	> i3:bv[1] := in file("i3")
@@ -723,18 +709,21 @@ update_with_a_statement_that_reads_a_step_to_come_is_not_empty
 	> (always (O (i3[t]:bv[1] = 1))) && (always (i2[2]:bv[1] = 1 -> o2[t]:bv[1] = 1))
 	> F
 
-# No step has read i3. Where it was 1, once holds from then on. The program keeps its own o3 at 1, and o2[2] copies
-# i2[1], which it has seen.
-update_whose_later_output_follows_an_input_after_an_unread_one_is_not_empty
-	right o1 0 1
+# The once starts with the value, so it needs i3 = 1 at the first step, and the input can be 0
+# there. No program is in the value, whatever was read before.
+update_whose_later_output_follows_an_input_after_an_unread_one_is_empty
+	open
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (always (O (i3[t]:bv[1] = 1))) && (always (o2[2]:bv[1] = 1 -> o3[t]:bv[1] = 1)) && (o2[2]:bv[1] = i2[1]:bv[1])
 	> F
 
-# After a past with i3 = 1, as the run read it, the once holds. The program keeps its own o3 at 1, and o2[2] copies i2[1], which it has seen.
-update_whose_later_output_follows_an_input_is_not_empty
-	right o1 0 1
+# The once starts with the value, so it needs i3 = 1 at the first step, and the input can be 0
+# there. No program is in the value, whatever was read before.
+update_whose_later_output_follows_an_input_is_empty
+	open
+	right o1 1 1
 	right o7 1 0
 	input i3 1 0
 	> i3:bv[1] := in file("i3")
@@ -759,7 +748,7 @@ update_that_asks_for_an_input_late_in_the_run_is_empty
 	> always ([run >= 3] -> i2[t]:bv[1] = 1)
 	> F
 
-# No run has played both inputs at 1 in one step and never i3 at 1.
+# i3 and i4 at 1 in one step, and i3 never at 1: no two such steps go together.
 update_after_steps_that_no_run_plays_is_empty
 	right o1 1 1
 	> i1:tau := in console
@@ -767,17 +756,21 @@ update_after_steps_that_no_run_plays_is_empty
 	> always ((O (i3[t]:bv[1] = 1 && i4[t]:bv[1] = 1)) && !(O (i3[t]:bv[1] = 1)))
 	> F
 
-# No step has read i3, and no step has played an o2. Where both were 1, the program keeps o2 at 1.
-update_whose_past_reads_ahead_after_an_unread_input_is_not_empty
-	right o1 0 1
+# The once starts with the value, so it needs i3 = 1 at the first step, and the input can be 0
+# there. No program is in the value, whatever was read before.
+update_whose_past_reads_ahead_after_an_unread_input_is_empty
+	open
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (O (i3[t]:bv[1] = 1 && (always o2[t]:bv[1] = 1)))
 	> F
 
-# After a past with i3 = 1 and o2 = 1, as the run played it, the program keeps o2 at 1.
-update_whose_past_reads_ahead_is_not_empty
-	right o1 0 1
+# The once starts with the value, so it needs i3 = 1 at the first step, and the input can be 0
+# there. No program is in the value, whatever was read before.
+update_whose_past_reads_ahead_is_empty
+	open
+	right o1 1 1
 	right o7 1 0
 	input i3 1 0
 	> i3:bv[1] := in file("i3")
@@ -804,9 +797,7 @@ update_outside_two_specifications_that_ask_for_one_past_is_not_empty
 	> always ([run < 2] -> o5[t]:bv[1] = 1)
 	> F
 
-# The run has to have played o5 with o4 at 1 as the update sees i2 at its step 1, and never
-# otherwise. No run has done so for both values of i2, and what it has done was settled
-# before the program sees that input.
+# At its first step o4 has to be 1 and o5 the bit that i2 has at step 1. No program knows that bit yet.
 update_whose_past_waits_for_an_input_of_its_own_is_empty
 	open
 	right o1 1 1
@@ -845,9 +836,11 @@ update_whose_missing_read_stands_behind_a_clock_that_is_still_on
 	> F
 	> F
 
-# A past operator reads the steps played: the run had o2 = 1 at its step 0.
+# A past operator starts with the update, where the clock of the run has passed 0. The o2 = 1 of step 0
+# is not seen.
 update_with_the_clock_of_the_run_under_a_past_operator
-	right o3 x 1 1
+	open
+	right o3 x 0 0
 	> i1:tau := in console
 	> run 3 steps always (u[t] = i1[t] && o2[t]:bv[1] = 1)
 	> always (o3[t]:bv[1] = 1 <-> (O ([run < 1] && o2[t]:bv[1] = 1)))
@@ -880,18 +873,21 @@ lasting_rule_run_guard_has_expired_before_missing_read
 	> F
 	> F
 
-# No step has read i2. Where it was 1, once holds from then on. The first step of the update sets o2[0] to its input
-# i3, and o3 keeps that o2[0].
-update_that_keeps_its_first_output_after_an_unread_input_is_not_empty
-	right o1 0 1
+# The once starts with the value, so it needs i2 = 1 at the first step, and the input can be 0
+# there. No program is in the value, whatever was read before.
+update_that_keeps_its_first_output_after_an_unread_input_is_empty
+	open
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always ((O (i2[t]:bv[1] = 1)) && o2[t]:bv[1] = i3[t]:bv[1] && o3[t]:bv[1] = o2[0])
 	> F
 
-# After a past with i2 = 1, as the run read it, the once holds. The first step of the update sets o2[0] to its input i3, and o3 keeps that o2[0].
-update_keeps_its_first_output_only_once_it_has_seen_the_input
-	right o1 0 1
+# The once starts with the value, so it needs i2 = 1 at the first step, and the input can be 0
+# there. No program is in the value, whatever was read before.
+update_that_keeps_its_first_output_after_an_input_that_was_read_is_empty
+	open
+	right o1 1 1
 	right o7 1 0
 	input i2 1 0
 	> i2:bv[1] := in file("i2")
@@ -900,17 +896,21 @@ update_keeps_its_first_output_only_once_it_has_seen_the_input
 	> always ((O (i2[t]:bv[1] = 1)) && o2[t]:bv[1] = i3[t]:bv[1] && o3[t]:bv[1] = o2[0])
 	> F
 
-# No step has read i2. Where it was 1, every program is in the first set and none in the others.
-update_symmetric_difference_of_eight_tests_of_an_unread_input_is_not_empty
-	right o1 0 1
+# Each once starts with the value, and i2[0] can be another word than the one it asks for. So
+# each of the eight sets is 0, and so is their symmetric difference.
+update_symmetric_difference_of_eight_tests_of_an_unread_input_is_empty
+	open
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> ((((((({ G (O (i2[t]:bv[4] = {1})) }:tau ^ { G (O (i2[t]:bv[4] = {2})) }:tau) ^ { G (O (i2[t]:bv[4] = {3})) }:tau) ^ { G (O (i2[t]:bv[4] = {4})) }:tau) ^ { G (O (i2[t]:bv[4] = {5})) }:tau) ^ { G (O (i2[t]:bv[4] = {6})) }:tau) ^ { G (O (i2[t]:bv[4] = {7})) }:tau) ^ { G (O (i2[t]:bv[4] = {8})) }:tau)
 	> F
 
-# After a past with i2 = 1, as the run read it, every program is in the first set and none in the others.
+# Each once starts with the value, and i2[0] can be another word than the one it asks for. So
+# each of the eight sets is 0, and so is their symmetric difference.
 update_symmetric_difference_of_eight_past_tests
-	right o1 0 1
+	open
+	right o1 1 1
 	right o7 1 0
 	input i2 1 0
 	> i2:bv[4] := in file("i2")
@@ -919,17 +919,21 @@ update_symmetric_difference_of_eight_past_tests
 	> ((((((({ G (O (i2[t]:bv[4] = {1})) }:tau ^ { G (O (i2[t]:bv[4] = {2})) }:tau) ^ { G (O (i2[t]:bv[4] = {3})) }:tau) ^ { G (O (i2[t]:bv[4] = {4})) }:tau) ^ { G (O (i2[t]:bv[4] = {5})) }:tau) ^ { G (O (i2[t]:bv[4] = {6})) }:tau) ^ { G (O (i2[t]:bv[4] = {7})) }:tau) ^ { G (O (i2[t]:bv[4] = {8})) }:tau)
 	> F
 
-# No step has read i2. Where it was 1, every program is in the first set and none in the others.
-update_in_one_test_of_an_unread_input_and_outside_eleven_others_is_not_empty
-	right o1 0 1
+# The first once starts with the value and needs i2[0] = 1. The input can be another word, so
+# no program is in the first set.
+update_in_one_test_of_an_unread_input_and_outside_eleven_others_is_empty
+	open
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> { G (O (i2[t]:bv[4] = {1})) }:tau & { G (O (i2[t]:bv[4] = {2})) }:tau' & { G (O (i2[t]:bv[4] = {3})) }:tau' & { G (O (i2[t]:bv[4] = {4})) }:tau' & { G (O (i2[t]:bv[4] = {5})) }:tau' & { G (O (i2[t]:bv[4] = {6})) }:tau' & { G (O (i2[t]:bv[4] = {7})) }:tau' & { G (O (i2[t]:bv[4] = {8})) }:tau' & { G (O (i2[t]:bv[4] = {9})) }:tau' & { G (O (i2[t]:bv[4] = {10})) }:tau' & { G (O (i2[t]:bv[4] = {11})) }:tau' & { G (O (i2[t]:bv[4] = {12})) }:tau'
 	> F
 
-# After a past with i2 = 1, as the run read it, every program is in the first set and none in the others.
+# The first once starts with the value and needs i2[0] = 1. The input can be another word, so
+# no program is in the first set.
 update_in_one_past_test_and_outside_eleven_others
-	right o1 0 1
+	open
+	right o1 1 1
 	right o7 1 0
 	input i2 1 0
 	> i2:bv[4] := in file("i2")
@@ -938,9 +942,9 @@ update_in_one_past_test_and_outside_eleven_others
 	> { G (O (i2[t]:bv[4] = {1})) }:tau & { G (O (i2[t]:bv[4] = {2})) }:tau' & { G (O (i2[t]:bv[4] = {3})) }:tau' & { G (O (i2[t]:bv[4] = {4})) }:tau' & { G (O (i2[t]:bv[4] = {5})) }:tau' & { G (O (i2[t]:bv[4] = {6})) }:tau' & { G (O (i2[t]:bv[4] = {7})) }:tau' & { G (O (i2[t]:bv[4] = {8})) }:tau' & { G (O (i2[t]:bv[4] = {9})) }:tau' & { G (O (i2[t]:bv[4] = {10})) }:tau' & { G (O (i2[t]:bv[4] = {11})) }:tau' & { G (O (i2[t]:bv[4] = {12})) }:tau'
 	> F
 
-# After no step at all o2 copies i2[0], and once and historically say the same at that step. So the
-# value is not 0. After a step played before it the two differ for one of the two inputs.
-update_with_a_program_from_step_0_and_none_after_a_step_before_its_input
+# Both operators start with the value. So each of the two statements says that o2[0] is i2[0], and a
+# program can write that. An operator that saw a step before would let the two differ for one input.
+update_whose_once_and_historically_say_the_same_at_step_0_is_not_empty
 	open
 	right o1 0 1
 	> i1:tau := in console
@@ -948,9 +952,8 @@ update_with_a_program_from_step_0_and_none_after_a_step_before_its_input
 	> ((O (o2[t]:bv[1] = 1)) <-> i2[0]:bv[1] = 1) && ((H (o2[t]:bv[1] = 1)) <-> i2[0]:bv[1] = 1)
 	> F
 
-# After no step at all its clock t is 0 and nothing lies before it, so the value has a program. As
-# an update after a step it has none.
-update_whose_own_clock_was_at_0_at_every_step_so_far_is_empty
+# H starts with the value, whose clock t is 0 there. So it holds at step 0 and the value has a program.
+update_whose_own_clock_was_at_0_at_every_step_so_far_is_not_empty
 	open
 	right o1 0 1
 	> i1:tau := in console
@@ -958,10 +961,9 @@ update_whose_own_clock_was_at_0_at_every_step_so_far_is_empty
 	> (H [t = 0]) && G (o2[t]:bv[1] = 1)
 	> F
 
-# After no step at all a program plays o2 = 0 on one input and o2 = 1 on another, and is in neither set.
-# So the value is not 0. After a step played before it one of the two sets would hold every
-# program.
-two_complements_whose_past_the_run_has_settled
+# Both onces start with the value. A program plays o2 = 0 on one input and o2 = 1 on another, and is in
+# neither set. So the value is not 0.
+two_complements_whose_onces_start_with_the_value
 	open
 	right o1 0 1
 	> i1:tau := in console
@@ -980,7 +982,7 @@ two_complements_over_a_stream_that_the_run_plays
 
 # The same for a union: a program that writes 0 on one input and another word on the other is
 # in neither side.
-union_that_the_past_of_every_run_fills
+union_whose_onces_start_with_the_value_is_not_1
 	open
 	right o1 0 0
 	> i1:tau := in console
@@ -989,7 +991,7 @@ union_that_the_past_of_every_run_fills
 	> F
 
 # The same where the run has played a word.
-union_that_the_past_of_the_run_fills
+union_whose_onces_start_with_the_value_is_not_1_beside_a_stream_of_the_run
 	open
 	right o1 0 0
 	> i1:tau := in console
@@ -1015,8 +1017,8 @@ update_once_over_sixteen_future_witnesses
 	> G (O (o2[t]:bv[1] = 1 && (all x:bv[4] F (o3[t]:bv[4] = x))))
 	> F
 
-# After a step that played o2 = 0 a program keeps o2 and o4 at 0. Then once has no witness, and
-# i2 = 1 breaks the copy, so the program is outside both sets.
+# A program keeps o2 and o4 at 0. Then the once has no witness, and i2 = 1 breaks the copy, so the
+# program is outside both sets.
 two_complements_with_sixteen_goals_inside_a_past_operator
 	right o1 0 1
 	slow
@@ -1034,7 +1036,7 @@ update_once_over_a_machine_word_of_future_witnesses
 	> G (O (o2[t]:bv[1] = 1 && (all x:bv[6] F (o3[t]:bv[6] = x))))
 	> F
 
-# A run with o3 always 0 meets both the distant read and never having seen 1.
+# A program with o3 always 0 meets the first rule, and the sample far before the value can have been 0.
 update_once_fills_the_gap_to_one_distant_read
 	right o1 0 1
 	slow
@@ -1060,28 +1062,11 @@ update_quantifier_drops_a_stream_only_while_collecting_names
 	> (G (O (o2[t]:bv[1] = 0))) && (ex x:bv[2] G ((o4[t]:bv[2] & x) = 0))
 	> F
 
-# After a past of three steps the rule holds, so it is not empty and F does not equal it.
-update_equals_a_rule_that_only_a_later_step_of_the_run_meets
-	open
-	right o1 1 0
-	> i1:tau := in console
-	> run 2 steps always (((i1[t] = { always ([run >= 3]) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
-	> always ([run >= 3])
-	> F
-
-# After a past of three steps the forbidden step is over, so the rule is not empty and F does
-# not equal it.
-update_equals_a_rule_that_the_second_step_of_the_run_breaks
-	open
-	right o1 1 0
-	> i1:tau := in console
-	> run 2 steps always (((i1[t] = { always (![run = 2]) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
-	> always (![run = 2])
-	> F
-
-# The step at o2 = 1 that the rule asks for has to lie two steps back or more.
+# At the first step of the rule the once needs o2 = 1, and at the next step the lookback needs a 0 there.
+# So the value is 0.
 update_equals_a_rule_whose_past_operator_needs_a_step_of_the_run
-	right o1 1 0
+	open
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = { always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1))) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always ((O (o2[t]:bv[1] = 1)) && o2[t-1]:bv[1] = 0)
@@ -1095,20 +1080,20 @@ update_is_below_a_rule_by_the_part_that_only_a_later_step_meets
 	> always ([run >= 3])
 	> F
 
-# After a past of three steps that ends with o2 = 1 and i2 = 0 both sides of the equivalence ask
-# whether i2 = 1 comes. So the offer is not empty.
+# The once starts with the value, where o2 is 0. So the equivalence asks that i2 = 1 never comes,
+# and the input can bring it. The value is 0.
 update_with_an_eventuality_that_only_the_input_decides_after_the_run
-	open
-	right o1 0 1
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (always (o2[t]:bv[1] = 0 && ([run >= 3]))) && ((O (o2[t]:bv[1] = 1 && (sometimes (i2[t]:bv[1] = 1)))) <-> (sometimes (i2[t]:bv[1] = 1)))
 	> F
 
-# After a past that ends with o2 = 1 the past operator holds, and o3 = 1 from there on is
-# for a program to play. The update itself never plays o2 = 1.
-update_whose_past_operator_holds_what_a_program_can_keep
-	right o1 0 1
+# The once starts with the value. There o2 has to be 1 for it and 0 for the other rule, so no
+# program is in the value.
+update_whose_past_operator_asks_against_its_own_rule_is_empty
+	open
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (always o2[t]:bv[1] = 0) && (O (o2[t]:bv[1] = 1 && (always o3[t]:bv[1] = 1)))
@@ -1121,20 +1106,20 @@ update_with_what_holds_from_a_step_on_inside_once_and_since
 	> (O ((i2[t]:bv[1] = 1) && (always (i2[t]:bv[1] = 1)))) && ((O ((i2[t]:bv[1] = 1) || (sometimes (i2[t]:bv[1] = 0)))) && ((i2[t]:bv[1] = 1) S ((o2[t]:bv[1] = 0) -> (always (o2[t]:bv[1] = 1)))))
 	> F
 
-# After a past with o2 = 0 and i2 = 0 at one step and o2 = 1 and i2 = 1 at another both onces hold,
-# so the offer is not empty.
+# The onces start with the value. Where i2 is 0 at its first step the second once waits for an i2 = 1,
+# and where it is 1 the first one waits for a later i2 = 0. The input can refuse either.
 update_with_two_goals_inside_once_after_one_step_is_empty
-	open
-	right o1 0 1
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (O ((o2[t]:bv[1] = 0) && (sometimes ((o2[t]:bv[1] = 0) && (i2[t]:bv[1] = 0))))) && (O ((i2[t]:bv[1] = 1) && (sometimes (o2[t]:bv[1] = 1))))
 	> F
 
-# The steps played were i2 = 0 and then i2 = 1, both with o2 = 0. The first once has its step, and
-# the second one waits for an o2 = 1 that the program plays.
+# The onces start with the update. The first one waits for a step with i2 = 0 and the second for one with
+# i2 = 1, and the input can refuse one of them.
 update_with_two_goals_inside_once_that_wait_for_the_output
-	right o1 1 0 1
+	open
+	right o1 1 1 1
 	right o7 0 1 0
 	input i2 0 1 0
 	> i2:bv[1] := in file("i2")
@@ -1180,37 +1165,33 @@ update_with_two_equal_statements_about_the_future_inside_a_since
 	> (always (i2[t]:bv[1] = 0)) && ((o2[t]:bv[1] = 1) S ((always (i2[t]:bv[1] = 0)) <-> (sometimes (o2[t]:bv[1] = 0))))
 	> F
 
-# After a past with 0 and then 1 on o2 a program that writes o3 = 1 at once meets every once, and so
-# the right side of the since, which needs no step before. So the value is not 0.
+# The onces start with the value. At its first step o2 has one word, and for that one no once holds.
+# So the right side of the since fails there and the value is 0, whatever the clock of the run is.
 update_with_one_goal_on_both_sides_of_a_since
-	open
-	right o1 0 1
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S (all x:bv[1] O (o2[t]:bv[1] != x && (F (o3[t]:bv[1] = 1)))))
 	> F
 
-# The same with sixteen words for x: 0 and then 1 on o2 differ from each of them once.
+# The same with sixteen words for x.
 update_with_one_goal_on_both_sides_of_a_since_and_sixteen_onces
-	open
-	right o1 0 1
+	right o1 1 1
 	slow
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S (all x:bv[4] O (o2[t]:bv[4] != x && (F (o3[t]:bv[1] = 1)))))
 	> F
 
-# The right side need not last here. After a past with 0 and then 1 on o2 it holds at the first step
-# of the value with o4 = 1. So the value is not 0.
+# The right side need not last here. It fails at the first step of the value for the same reason.
 update_with_one_goal_on_both_sides_of_a_since_that_starts_once
-	open
-	right o1 0 1
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S ((o4[t]:bv[1] = 1) && (all x:bv[1] O (o2[t]:bv[1] != x && (F (o3[t]:bv[1] = 1))))))
 	> F
 
-# With o4 = 0 the since has to have started before, and with o3 = 0 its left side is false.
+# With o4 = 0 the right side of the since never holds, so the since does not hold either.
 update_that_breaks_both_ways_into_a_since
 	right o1 1 1
 	> i1:tau := in console
@@ -1274,19 +1255,20 @@ complement_of_a_test_of_an_unread_input_is_not_empty
 	> run 1 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> { i2[-1]:bv[1] = 1 }:tau'
 
-# Two values are compared after every past. After one that ends with o2 = 1
-# one asks for o2 = 0 and the other for o4 = 1 as well. After no step at all
-# neither has a program.
-two_values_of_u_that_differ_only_after_the_steps_played_are_not_equal
-	right o1 0
+# The once starts with the value. There o2 has to be 1 for it and 0 for the other rule, so both
+# sets are 0. The run has played an o2 = 1, which neither of them sees.
+two_values_of_u_with_a_once_that_neither_meets_are_equal
+	open
+	right o1 1
 	> i1:tau := in console
 	> i3:tau := in console
 	> run 1 step always (((i1[t] = i3[t]) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t] && o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0)
 	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0)
 	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1)
 
-two_values_of_u_that_differ_only_after_the_steps_played_two_steps
-	right o1 0 1
+two_values_of_u_with_a_once_that_neither_meets_after_two_steps
+	open
+	right o1 1 1
 	> i1:tau := in console
 	> i3:tau := in console
 	> run 2 steps always (((i1[t] = i3[t]) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t] && o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0)
@@ -1295,8 +1277,9 @@ two_values_of_u_that_differ_only_after_the_steps_played_two_steps
 	> F
 	> F
 
-value_of_u_and_a_written_value_that_differ_only_after_the_steps_played
-	right o1 0
+value_of_u_and_a_written_value_with_a_once_that_neither_meets
+	open
+	right o1 1
 	> i1:tau := in console
 	> run 1 step always (((i1[t] = { always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t] && o2[t]:bv[1] = 1 && o4[t]:bv[1] = 0)
 	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0)
@@ -1309,17 +1292,20 @@ two_values_of_u_that_agree_after_the_steps_played_are_equal
 	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0)
 	> always (o2[t]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)))
 
-two_values_of_u_in_the_order_when_they_differ_after_the_steps_played
-	right o1 0
+two_values_of_u_in_the_order_with_a_once_that_neither_meets
+	open
+	right o1 1
 	> i1:tau := in console
 	> i3:tau := in console
 	> run 1 step always (((i1[t] <= i3[t]) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t] && o2[t]:bv[1] = 1 && o4[t]:bv[1] = 0)
 	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0)
 	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1)
 
-# After a past with i2 = 1, as the run read it, the program plays o2 = 0 at its first step.
+# The since starts with the value and needs i2 = 1 at the first step. The input can be 0 there,
+# so no program is in the value, whatever the run has read.
 set_beside_an_input_that_was_read_1
-	right o1 0 1
+	open
+	right o1 1 1
 	right o7 1 0
 	input i2 1 0
 	> i2:bv[1] := in file("i2")
@@ -1328,10 +1314,12 @@ set_beside_an_input_that_was_read_1
 	> (o2[t]:bv[1] = 0) S ((i2[t]:bv[1] = 1) && ((sometimes (o2[t]:bv[1] = 1)) -> (sometimes ((i2[t]:bv[1] = 0) || (i2[t]:bv[1] = 1)))))
 	> F
 
-# After a past with i2 = 1, as the run read it, the since can start there. The
-# program keeps o2 at 1.
+# The since starts with the value. If i2 is 0 at the first step, the equivalence holds only if
+# i2 stays 0 and o2 is never 0, and i2 can become 1. So no program is in the value, whatever
+# the run has read.
 set_beside_an_input_that_was_read_2
-	right o1 0 1
+	open
+	right o1 1 1
 	right o7 1 0
 	input i2 1 0
 	> i2:bv[1] := in file("i2")
@@ -1340,10 +1328,11 @@ set_beside_an_input_that_was_read_2
 	> (always ((o2[t]:bv[1] = 1) || (i2[t]:bv[1] = 0))) && ((i2[t]:bv[1] = 0) S ((i2[t]:bv[1] = 1) <-> ((always (i2[t]:bv[1] = 0)) -> (sometimes (o2[t]:bv[1] = 0)))))
 	> F
 
-# After a past with i2 = 0, as the run read it, H (i2 = 1) is false from then on. The program plays o2 = 1 once and so
-# is outside the second set.
+# The history starts with the value. An input that is 1 at every step breaks the first set, so
+# no program is in the value, whatever the run has read.
 set_beside_an_input_that_was_read_3
-	right o1 0 1
+	open
+	right o1 1 1
 	right o7 0 0
 	input i2 0 0
 	> i2:bv[1] := in file("i2")
@@ -1352,10 +1341,11 @@ set_beside_an_input_that_was_read_3
 	> ({ sometimes (((H (i2[t]:bv[1] = 1)) -> (i2[0]:bv[1] = 0))) }:tau & { always ((o2[t-1]:bv[1] = 0)) }:tau')
 	> F
 
-# After a past with i2 = 0 every program is in the value. The rule asks for more there, so the
-# value does not imply it.
+# The history starts with the value. An input that is 1 at every step breaks it, since the clock of
+# the run does not stay at 3. The value is 0, and 0 is below every value.
 set_beside_an_input_that_was_read_4
-	right o1 0 1
+	open
+	right o1 1 1
 	right o7 0 0
 	input i2 0 0
 	> i2:bv[1] := in file("i2")
@@ -1364,8 +1354,8 @@ set_beside_an_input_that_was_read_4
 	> always (((H (i2[t]:bv[1] = 1)) -> [run = 3]))
 	> F
 
-# The run read i2 = 0. The program plays o2 = 0 first. With i2 = 0 at that step once i2 = 1 is
-# false, so it is outside the set.
+# The first two sets ask something of the input alone, so both are empty. What is left asks that o2[0] is
+# i2[-1], and for each value of that sample a program writes it.
 set_beside_an_input_that_was_read_5
 	right o1 0 1
 	right o7 0 0
@@ -1376,7 +1366,8 @@ set_beside_an_input_that_was_read_5
 	> ({ always (([t < 2] -> !(((i2[t]:bv[1] = 1) S (i2[t]:bv[1] = 1)) && (i2[t-1]:bv[1] = 1)))) }:tau ^ ({ always (([t < 1] -> !((O (i2[t]:bv[1] = 1)) -> ((o2[t-1]:bv[1] = 0) && (i2[t]:bv[1] = 0))))) }:tau' & { always (([t < 1] -> (o2[t]:bv[1] = i2[t-1]:bv[1]))) }:tau))
 	> F
 
-# The run read i2 = 1 and played o2 = 1. The program keeps o2 at 1.
+# At its first step the once is o2 = 0 itself, so the first set holds every program. In the second one o2
+# says whether i2 has been 1.
 set_beside_an_input_that_was_read_6
 	right o1 0 1
 	right o7 1 0
@@ -1387,9 +1378,11 @@ set_beside_an_input_that_was_read_6
 	> ({ always (([t < 1] -> ((O (o2[t]:bv[1] = 0)) -> (o2[t]:bv[1] = 0)))) }:tau & { always (([t < 2] -> ((o2[t]:bv[1] = 1) <-> (O (i2[t]:bv[1] = 1))))) }:tau)
 	> F
 
-# Two steps were played, i2 = 1 and then i2 = 0, both with o2 = 0. The program keeps o2 at 0.
+# The once starts with the value and needs i2 = 1 at its first step. The input can be 0 there, so no
+# program is in the value.
 set_beside_an_input_that_was_read_7
-	right o1 1 0 1
+	open
+	right o1 1 1 1
 	right o7 1 0 0
 	input i2 1 0 0
 	> i2:bv[1] := in file("i2")
@@ -1399,7 +1392,7 @@ set_beside_an_input_that_was_read_7
 	> (((O (i2[t]:bv[1] = 1)) && (!(((!(i2[t]:bv[1] = 1)) S ((!(i2[t]:bv[1] = 1)) && (o2[t]:bv[1] = 0))) && ((sometimes (!(o2[t]:bv[1] = 0))) || ((!(i2[t]:bv[1] = 1)) S ((!(o2[t]:bv[1] = 0)) && ((!(i2[t]:bv[1] = 1)) S ((!(i2[t]:bv[1] = 1)) && (o2[t]:bv[1] = 0))))))))) && ((O (!(i2[t]:bv[1] = 1))) || (sometimes (O (i2[t]:bv[1] = 0)))))
 	> F
 
-# Offered at step 1 of the run the update starts at run = 2, and every program is in it. One that
+# Where the clock of the run has passed 1 at the first step of the value every program is in it. One that
 # plays o2 = 1 and then o2 = 0 breaks the rule.
 set_that_the_clock_of_the_run_lets_in_1
 	right o1 1 0 1
@@ -1409,8 +1402,8 @@ set_that_the_clock_of_the_run_lets_in_1
 	> always ([run >= 2])
 	> F
 
-# Offered at step 2 of the run the update starts at run = 3, and every program is in the first
-# set. After o2 = 1 at each step so far the program keeps o2 at 1 and is outside the second one.
+# Where the clock of the run has passed 2 at the first step of the value every program is in the first
+# set. One that keeps o2 at 1 is outside the second one.
 set_that_the_clock_of_the_run_lets_in_2
 	right o1 1 1 0 1
 	> i1:tau := in console
@@ -1420,8 +1413,8 @@ set_that_the_clock_of_the_run_lets_in_2
 	> ({ always (([t < 2] -> ((i2[t]:bv[1] = 1) || [run >= 3]))) }:tau & { always (([t < 2] -> (O (o2[t]:bv[1] = 0)))) }:tau')
 	> F
 
-# Offered at step 1 of the run the update starts at run = 2. After i2 = 1 twice the input can be 1
-# again, which breaks the second set. The program plays o2 = 0 after an o2 that was 0.
+# Where the clock of the run has passed 1 at the first step of the value an i2 = 1 there breaks the second
+# set. The program plays o2 = 0 at that step, after an o2 that was 0.
 set_that_the_clock_of_the_run_lets_in_3
 	right o1 1 0 1
 	right o7 1 1 0
@@ -1433,41 +1426,46 @@ set_that_the_clock_of_the_run_lets_in_3
 	> ({ always (([t < 1] -> (((H (o2[t]:bv[1] = 0)) && (o2[t-1]:bv[1] = 0)) <-> [t < 1]))) }:tau & { always (([t < 1] -> (((H (i2[t]:bv[1] = 1)) -> ![t < 3]) || [run < 2]))) }:tau')
 	> F
 
-# After a past that ends with o2 = 1 the two sets differ. After no step at all both are empty.
-# `=` holds only where it holds after every past.
-sets_that_differ_after_some_past_are_not_equal
-	right o1 0
+# The once starts with the value. There o2 has to be 1 for it and 0 for the other rule, so both
+# sets are 0.
+sets_with_a_once_that_neither_meets_are_equal
+	open
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps always (((i1[t] = { always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1)
 
 # The same with both sets typed.
-typed_sets_that_differ_after_some_past_are_not_equal
-	right o1 0
+typed_sets_with_a_once_that_neither_meets_are_equal
+	open
+	right o1 1
 	> i1:tau := in console
 	> i3:tau := in console
 	> run 1 steps always (((i1[t] = i3[t]) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0)
 	> always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1)
 
-# The same with a lookback in both.
-sets_with_a_lookback_that_differ_after_some_past_are_not_equal
-	right o1 0
+# The same with a lookback in both: at the second step it asks for o2 = 0 at the first, where
+# the once needs 1.
+sets_with_a_lookback_and_a_once_that_neither_meets_are_equal
+	open
+	right o1 1
 	> i1:tau := in console
 	> i3:tau := in console
 	> run 1 steps always (((i1[t] = i3[t]) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)))
 	> always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)) && o4[t]:bv[1] = 1)
 
-# What is in one of the two sets alone, typed as one value, is not 0 for the same reason.
-typed_difference_of_sets_is_no_zero_after_some_past
-	right o1 0
+# What is in one of the two sets alone, typed as one value, is 0 for the same reason.
+typed_difference_of_sets_with_a_once_that_neither_meets_is_zero
+	open
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> { always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0) }:tau ^ { always ((O (o2[t]:bv[1] = 1)) && o2[t]:bv[1] = 0 && o4[t]:bv[1] = 1) }:tau
 
-# Where o2 was 1, o2 or o3 was 1, so the last part of the typed set adds nothing after any past.
-sets_equal_after_every_past_are_equal
+# Where o2 was 1, o2 or o3 was 1, so the last part of the typed set adds nothing.
+sets_with_a_once_and_a_weaker_one_are_equal
 	right o1 1
 	> i1:tau := in console
 	> run 1 steps always (((i1[t] = { always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1))) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
@@ -1487,22 +1485,22 @@ an_offer_beside_a_weaker_past_operator_is_below
 	> run 1 steps always (((i1[t] <= { always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always ((O (o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1)
 
-# O (o2 = 1) and !(H (o2 = 0)) say the same after every past.
+# O (o2 = 1) and !(H (o2 = 0)) say the same at every step.
 a_once_is_the_negation_of_a_historically_of_the_negation
 	right o1 1
 	> i1:tau := in console
 	> run 1 steps always (((i1[t] = { always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (!(H (o2[t]:bv[1] = 0)) -> o5[t]:bv[1] = 1)
 
-# After a past with o3 = 1 and o2 = 0 only the set of the rule asks for o5.
+# After a step with o3 = 1 and o2 = 0 only the set of the rule asks for o5.
 an_offer_beside_a_stronger_past_operator_is_not_below
 	right o1 0
 	> i1:tau := in console
 	> run 1 steps always (((i1[t] <= { always ((O (o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1)
 
-# The run plays o1 and has no o2, o7. Where o2 was 1, o2 or o7 was 1, so the second statement
-# adds nothing after any past, also beside a stream that the run plays.
+# The run plays o1 and has no o2, o7. Where o2 was 1, o2 or o7 was 1, so the second
+# statement adds nothing, also beside a stream that the run plays.
 past_operators_keep_their_order_beside_a_stream_of_the_run
 	right o3 1 1 0
 	> i1:tau := in console
@@ -1520,8 +1518,8 @@ past_operators_are_ordered_beside_the_clock_of_the_run
 	> always ((O (o2[t]:bv[1] = 1 && o7[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1)
 	> T
 
-# After no step at all the once sees nothing, and the bit of o2 before it is unknown. So each offer
-# has a program after some past.
+# The once starts with the value, and the bit of o2 before it is unknown. Where it is the one that the
+# offer asks for, a program meets both. So neither offer is 0.
 a_past_operator_agrees_with_a_lookback_beside_a_stream_of_the_run
 	open
 	right o3 0 0
@@ -1530,8 +1528,7 @@ a_past_operator_agrees_with_a_lookback_beside_a_stream_of_the_run
 	> (always !(O (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))) && o2[-1]:bv[1] = 1
 	> (always !(O (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))) && o2[-1]:bv[1] = 0
 
-# The same rule, but i1 never reaches u. After a past that ends with the o2 it asks for each
-# value has a program, so none is 0.
+# The same rule, but i1 never reaches u. Again neither value is 0.
 a_value_that_never_reaches_u_is_compared_from_its_step_zero
 	right o3 0 0
 	> i1:tau := in console
@@ -1574,7 +1571,7 @@ past_operators_keep_their_order_after_twenty_steps
 	> always ((O (o2[t]:bv[1] = 1)) && (O (o2[t]:bv[1] = 1 || o7[t]:bv[1] = 1)) && (O (o1[t]:bv[1] = 1)) -> o5[t]:bv[1] = 1)
 
 # The same with both sets typed.
-typed_sets_equal_after_every_past_are_equal
+typed_sets_with_a_once_and_a_weaker_one_are_equal
 	right o1 1
 	> i1:tau := in console
 	> i3:tau := in console
@@ -1582,18 +1579,20 @@ typed_sets_equal_after_every_past_are_equal
 	> always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)))
 	> always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)) && (O (o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1)))
 
-# q says nothing, and no past meets the rest of the typed set: an o2 that was 1 is an o2 or o3 that was.
-set_with_a_definition_is_empty_after_every_past
+# q says nothing, and no program meets the rest of the typed set: an o2 that was 1 is an o2 or o3 that
+# was.
+set_with_a_definition_and_a_once_that_excludes_a_weaker_one_is_empty
 	right o1 1
 	> q() := T
 	> i1:tau := in console
 	> run 1 steps always (((i1[t] & { always q() }:tau = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (o2[t-1]:bv[1] = 0 && (O (o2[t]:bv[1] = 1)) && !(O (o2[t]:bv[1] = 1 || o3[t]:bv[1] = 1)))
 
-# The run has dropped step 0, where o2 was 1, and carries that O (o2 = 1) is T. So the update of
-# step 4, which wants o1 = 1, is not below the statement, and the rule keeps it out.
-lasting_rule_reads_a_past_operator_after_its_step_was_dropped
-	right o1 0 0 0 0 0 0
+# The rule asks for o1 = 0 after an o2 = 1. As a value it starts with its own step 0, and the update of step
+# 4 keeps o2 at 0. So the update is below it and is taken. The o2 = 1 of step 0 does not count.
+lasting_rule_with_a_past_operator_does_not_ask_for_a_dropped_step
+	open
+	right o1 0 0 0 0 0 1
 	right o2 1 0 0 0 0 0
 	> set revision-history-steps 2
 	> i1:tau := in console
@@ -1626,9 +1625,11 @@ running_rule_with_a_past_operator_beside_an_update_after_its_steps_were_dropped
 rule_with_a_written_update_and_a_constant_has_a_program
 	right o2 1
 	> run 1 steps G (o2[t]:bv[1] = 1 && o1[t]:bv[8] = <:c>:bv[8] && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0 && o4[t]:tau = u[t]) && F (o3[t]:bv[1] = 1)
-# No rule but the quoted statement has the operator. The run carries its value all the same.
-lasting_rule_alone_reads_a_past_operator_after_its_step_was_dropped
-	right o1 0 0 0 0 0 0
+
+# The same where no rule but the quoted statement has the operator.
+lasting_rule_alone_with_a_past_operator_does_not_ask_for_a_dropped_step
+	open
+	right o1 0 0 0 0 0 1
 	> set revision-history-steps 2
 	> i1:tau := in console
 	> run 6 steps o2[0]:bv[1] = 1 && G ([t > 0] -> o2[t]:bv[1] = 0) && G (o1[t]:bv[1] = 0) && G ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
@@ -1639,8 +1640,10 @@ lasting_rule_alone_reads_a_past_operator_after_its_step_was_dropped
 	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
 	> F
 
-lasting_rule_alone_reads_historically_after_its_step_was_dropped
-	right o1 0 0 0 0 0 0
+# The same with H.
+lasting_rule_alone_with_historically_does_not_ask_for_a_dropped_step
+	open
+	right o1 0 0 0 0 0 1
 	> set revision-history-steps 2
 	> i1:tau := in console
 	> run 6 steps o2[0]:bv[1] = 1 && G ([t > 0] -> o2[t]:bv[1] = 0) && G (o1[t]:bv[1] = 0) && G ((i1[t] <= { G (!(H (o2[t]:bv[1] = 0)) -> o1[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0)
@@ -1651,10 +1654,11 @@ lasting_rule_alone_reads_historically_after_its_step_was_dropped
 	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
 	> F
 
-# The first update makes O (o2 = 1) -> o1 = 0 the rule o1 = 0, which has no operator. The second is
-# below the statement and the third is not.
+# Each of the three updates is below the statement, which starts with its own step 0. The third keeps o2
+# at 0 and so may ask for o1 = 1.
 lasting_rule_reads_a_past_operator_beside_a_rule_that_began_later
-	right o1 0 0 0 0 0 0 0 0 0
+	open
+	right o1 0 0 0 0 0 0 0 0 1
 	right o3 x x x x x x 1 1 1
 	> set revision-history-steps 2
 	> i1:tau := in console
@@ -1669,8 +1673,7 @@ lasting_rule_reads_a_past_operator_beside_a_rule_that_began_later
 	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
 	> F
 
-# The first side of the `||` is the value, with the same clock. The past of o2, which no step
-# played, is free, but it is the past of a run of the same length.
+# The first side of the `||` is the value, and the clock of the run is the same one on both sides.
 rule_with_a_past_that_nobody_played_keeps_the_clock_of_the_run
 	right o1 1 1
 	> i1:tau := in console
@@ -1686,8 +1689,8 @@ rule_with_a_past_that_nobody_played_beside_an_unread_input_keeps_the_clock_of_th
 	> always ((!([run >= 2] || H (o2[t]:bv[1] = 1)) || o2[t]:bv[1] = o2[t-1]:bv[1]) && (H (i2[t]:bv[1] = 0) || o2[t]:bv[1] = 0))
 	> F
 
-# The run writes o3 = 0, but the comparison asks every past. After one that ends with 1 on o3
-# the rule asks something of the update T.
+# The run writes o3 = 0, but the comparison asks every value of o3[-1]. With 1 there the rule asks
+# something of the update T.
 rule_with_a_past_that_nobody_played_keeps_the_values_played
 	open
 	right o1 0 1
@@ -1696,24 +1699,25 @@ rule_with_a_past_that_nobody_played_keeps_the_values_played
 	> T
 	> F
 
-# The `O` also reads o2 at step -1, which has no value, so that comparison can be true there. Then the
-# statement asks o3 = 0 for ever, and i1 says that o3 is 1: `<=` does not hold.
+# At the first step of the statement its `O` reads o2[-1], which can be 1. Then it asks o3 = 0 for ever,
+# and i1 says that o3 is 1: `<=` does not hold.
 rule_with_a_past_operator_that_looks_back_before_the_run_is_compared_for_every_past
 	right o1 0
 	> i1:tau := in console
 	> run 1 steps always (o2[t]:bv[1] = 0 && ((i1[t] <= { always (O (o2[t-1]:bv[1] = 1) -> o3[t]:bv[1] = 0) }:tau) ? (o1[t]:bv[1] = 1 && u[t] = i1[t]) : (o1[t]:bv[1] = 0 && u[t] = 0)))
 	> always (o3[t]:bv[1] = 1 && o2[t]:bv[1] = 0)
 
-# Where the comparison is true at step -1, which has no value, every program is in the set. So it is not 0.
+# The `O` reads o2[-1] at the first step of the value. With 1 there every program is in the set. So it is
+# not 0.
 value_with_a_past_operator_that_looks_back_before_the_run_is_not_empty
 	right o1 0
 	> i1:tau := in console
 	> run 1 steps always (o2[t]:bv[1] = 0 && ((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (O (o2[t-1]:bv[1] = 1))
 
-# README, The time of an update. Step 0 witnesses once if the bit
-# before the run is 1. Then every program is on the left, including
-# the one that always writes 1 on o6. Inclusion must hold for both bits.
+# README, Comparing updates. Where the clock of the run is 0 at the first step of the value, the once
+# holds if o9[-1] is 1. Then every program is on the left, including the one that always writes 1 on
+# o6. Inclusion must hold for both bits.
 value_comparison_sees_before_step_0_through_once
 	right o3 0
 	> i1:tau := in console
@@ -1732,11 +1736,10 @@ unread_input_does_not_close_a_read_before_step_0
 	> O ([run = 0] && i2[t]:bv[1] = 0 && o9[t-1]:bv[1] = 1)
 	> G (o6[t]:bv[1] = 0)
 
-# At the first step of the value o9 is 0 or 1, and one of the two onces holds. So every program
-# is in it.
+# Where the clock of the run is 0 at the first step of the value, o9 is 0 or 1 there, and one of the two
+# onces holds. Where it has passed 0 neither does. So u is not 1.
 two_missing_comparisons_do_not_exhaust_one_bit
-	open
-	right o3 1
+	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 1) <-> o3[t]:bv[1] = 1))
 	> O ([run = 0] && o9[t]:bv[1] = 0) || O ([run = 0] && o9[t]:bv[1] = 1)
@@ -1770,8 +1773,8 @@ meet_with_an_unread_input_stays_below_a_past_that_nobody_played
 	> G (O (o9[t]:bv[1] = 1) && (i2[-1]:bv[1] = 1 || o4[t]:bv[1] = 0))
 	> G (O (o9[t]:bv[1] = 1))
 
-# README, Comparing updates: an offer that repeats a statement of the rule passes. The past of o2 is
-# the same one in both, whichever way it goes and whatever stands beside it.
+# README, Comparing updates: an offer that repeats a statement of the rule passes. The once of o2 is
+# the same one in both, whatever stands beside it.
 update_that_repeats_a_statement_after_another_one_is_below_the_rule
 	right o3 1
 	> i1:tau := in console
@@ -1784,7 +1787,7 @@ update_that_repeats_a_statement_before_another_one_is_below_the_rule
 	> run 1 steps G (u[t] = i1[t] && ((u[t] <= { G (O (o2[t]:bv[1] = 1) -> o4[t]:bv[1] = 0) }:tau) <-> o3[t]:bv[1] = 1))
 	> G (O (o2[t]:bv[1] = 1) -> o4[t]:bv[1] = 0) && G (O (o2[t]:bv[1] = 1) -> o5[t]:bv[1] = 0)
 
-# The same beside an input that no step read, which gives the past a truth of its own.
+# The same beside an input that no step read.
 update_that_repeats_a_statement_beside_an_unread_input_is_below_the_rule
 	right o3 1
 	> i1:tau := in console
@@ -1827,9 +1830,9 @@ history_and_once_over_unplayed_streams_exclude_each_other
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
 	> H (o9[t]:bv[1] = 0) && O (o9[t]:bv[1] = 1 && o8[t]:bv[1] = 1)
 
-# After no step at all the history sees nothing before it, and the read of the step before gives
-# the unknown value there, which can be 0. So a program that writes 1 meets both.
-history_and_a_read_of_the_step_before_exclude_each_other
+# The history starts with the value and does not see o9[-1], which can be 0. So a program that writes 1
+# meets both.
+history_does_not_ask_a_read_of_the_step_before
 	open
 	right o3 1
 	> i1:tau := in console
@@ -1867,3 +1870,57 @@ once_that_is_equivalent_to_itself_asks_nothing_of_the_rest
 	> run 1 steps G (u[t] = i1[t] && ((u[t] <= i3[t]) <-> o3[t]:bv[1] = 1))
 	> ((O ([run = 0] && o9[t]:bv[1] = 1)) <-> (O ([run = 0] && o9[t]:bv[1] = 1))) -> o6[0]:bv[1] = 0
 	> o6[0]:bv[1] = 0
+
+# An alarm that updates must not forget stands on a stream: the first step of an update reads the last step played.
+lasting_rule_keeps_an_alarm_on_a_stream_over_an_update
+	right o9 1 1 1 1
+	right o1 0 0 0 0
+	right o3 x 1 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o9[t-1]:bv[1] = 1 -> o9[t]:bv[1] = 1) && (o9[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)) }:tau
+	> run 4 steps always (ok[t] = k() && o9[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o9[t-1]:bv[1] = 1 -> o9[t]:bv[1] = 1) && (o9[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) && o3[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+
+# The same over a second update.
+lasting_rule_keeps_an_alarm_on_a_stream_over_two_updates
+	right o9 1 1 1 1 1
+	right o1 0 0 0 0 0
+	right o4 x x x 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o9[t-1]:bv[1] = 1 -> o9[t]:bv[1] = 1) && (o9[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)) }:tau
+	> run 5 steps always (ok[t] = k() && o9[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o9[t-1]:bv[1] = 1 -> o9[t]:bv[1] = 1) && (o9[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) && o3[t]:bv[1] = 1)
+	> F
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o9[t-1]:bv[1] = 1 -> o9[t]:bv[1] = 1) && (o9[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) && o4[t]:bv[1] = 1)
+	> F
+	> F
+
+# The update repeats the rule and asks for o1 = 1. After o9 = 1 no program meets both, so it is refused.
+lasting_rule_with_an_alarm_on_a_stream_keeps_out_an_update_that_drops_the_alarm
+	right o9 1 1 1
+	right o1 0 0 0
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o9[t-1]:bv[1] = 1 -> o9[t]:bv[1] = 1) && (o9[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)) }:tau
+	> run 3 steps always (ok[t] = k() && o9[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && (o9[t-1]:bv[1] = 1 -> o9[t]:bv[1] = 1) && (o9[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) && o1[t]:bv[1] = 1)
+	> F
+	> F
+
+# Under a past operator the alarm begins anew with the update, which keeps o9 at 0 and sets o1 to 1.
+lasting_rule_with_an_alarm_under_once_forgets_it_with_an_update
+	open
+	right o9 1 0 0
+	right o1 0 1 1
+	> i1:tau := in console
+	> ok:tau := out console
+	> k() := { always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((O (o9[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0)) }:tau
+	> run 3 steps always (ok[t] = k() && o9[t]:bv[1] = 1 && o1[t]:bv[1] = 0 && ((i1[t] <= k()) ? u[t] = i1[t] : u[t] = 0))
+	> always (ok[t] = ok[-1] && u[t] <= ok[-1] && ((O (o9[t]:bv[1] = 1)) -> o1[t]:bv[1] = 0) && o9[t]:bv[1] = 0 && o1[t]:bv[1] = 1)
+	> F
+	> F

@@ -377,10 +377,11 @@ unplayed_quantifier_history_02
 	> F
 	> F
 
-# The once includes the played part of the run.
-unplayed_once_history_01
+# The once begins at step 0 of the update, so no played step is its witness.
+unplayed_once_from_step_0_01
+	open
 	right text no update was performed
-	right text the update reads|a past operator of the update depends|the revision cannot read
+	right text no program|is unsat|reduces to F
 	right o1 0 0 0 0
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
@@ -389,8 +390,8 @@ unplayed_once_history_01
 	> F
 	> F
 
-# The once includes the played part of the run.
-unplayed_once_taken_01
+# The once begins at step 0 of the update, so no played step is its witness.
+unplayed_once_from_step_0_02
 	right no no update was performed|the rule was not applied
 	right o1 1 1 0 0
 	> i1:tau := in console
@@ -400,10 +401,11 @@ unplayed_once_taken_01
 	> F
 	> F
 
-# The once includes the played part of the run.
-unplayed_once_history_02
+# The once begins at step 0 of the update, so no played step is its witness.
+unplayed_once_from_step_0_03
+	open
 	right text no update was performed
-	right text the update reads|a past operator of the update depends|the revision cannot read
+	right text no program|is unsat|reduces to F
 	right o1 0 0 0 0
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
@@ -412,8 +414,8 @@ unplayed_once_history_02
 	> F
 	> F
 
-# The once includes the played part of the run.
-unplayed_once_taken_02
+# The once begins at step 0 of the update, so no played step is its witness.
+unplayed_once_from_step_0_04
 	right no no update was performed|the rule was not applied
 	right o1 1 0 0
 	> i1:tau := in console
@@ -422,19 +424,19 @@ unplayed_once_taken_02
 	> F
 	> F
 
-# The history includes each step before the stream arrived.
-unplayed_historically_history_01
-	right text no update was performed
-	right text the update reads|a past operator of the update depends|the revision cannot read
-	right o1 1 1 1
+# The history begins at step 0 of the update, where its guard holds.
+unplayed_historically_from_step_0_01
+	open
+	right no no update was performed|the rule was not applied
+	right o1 1 0 0
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 1)
 	> G (o1[t]:bv[1] = 0) && H ([run < 0] || [t >= 0] || o1[t]:bv[1] = 0 || o9[t]:bv[1] = 0)
 	> F
 	> F
 
-# The history includes each step before the stream arrived.
-unplayed_historically_taken_01
+# The history begins at step 0 of the update, where its guard holds.
+unplayed_historically_from_step_0_02
 	right no no update was performed|the rule was not applied
 	right o1 1 1 1 0 0
 	> i1:tau := in console
@@ -445,8 +447,8 @@ unplayed_historically_taken_01
 	> F
 	> F
 
-# The history includes each step before the stream arrived.
-unplayed_historically_taken_02
+# The history begins at step 0 of the update, where its guard holds.
+unplayed_historically_from_step_0_03
 	right no no update was performed|the rule was not applied
 	right o1 0 0 0 1 1
 	> i1:tau := in console
@@ -457,11 +459,11 @@ unplayed_historically_taken_02
 	> F
 	> F
 
-# The history includes each step before the stream arrived.
-unplayed_historically_history_02
-	right text no update was performed
-	right text the update reads|a past operator of the update depends|the revision cannot read
-	right o1 0 0 0 0
+# The history begins at step 0 of the update, where its guard holds.
+unplayed_historically_from_step_0_04
+	open
+	right no no update was performed|the rule was not applied
+	right o1 0 0 1 1
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> F
@@ -469,10 +471,11 @@ unplayed_historically_history_02
 	> F
 	> F
 
-# A right witness needs the left side only strictly after it.
-unplayed_since_history_01
+# A witness at a played step is none for a since that begins at step 0 of the update.
+unplayed_since_from_step_0_01
+	open
 	right text no update was performed
-	right text the update reads|a past operator of the update depends|the revision cannot read
+	right text no program|is unsat|reduces to F
 	right o1 1 1 1 1
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 1)
@@ -481,8 +484,8 @@ unplayed_since_history_01
 	> F
 	> F
 
-# A right witness needs the left side only strictly after it.
-unplayed_since_taken_01
+# A witness at a played step is none for a since that begins at step 0 of the update.
+unplayed_since_from_step_0_02
 	right no no update was performed|the rule was not applied
 	right o1 1 1 1 0 0
 	> i1:tau := in console
@@ -493,8 +496,8 @@ unplayed_since_taken_01
 	> F
 	> F
 
-# A right witness needs the left side only strictly after it.
-unplayed_since_taken_02
+# A witness at a played step is none for a since that begins at step 0 of the update.
+unplayed_since_from_step_0_03
 	right no no update was performed|the rule was not applied
 	right o1 0 0 1 1
 	> i1:tau := in console
@@ -504,10 +507,11 @@ unplayed_since_taken_02
 	> F
 	> F
 
-# A right witness needs the left side only strictly after it.
-unplayed_since_history_02
+# A witness at a played step is none for a since that begins at step 0 of the update.
+unplayed_since_from_step_0_04
+	open
 	right text no update was performed
-	right text the update reads|a past operator of the update depends|the revision cannot read
+	right text no program|is unsat|reduces to F
 	right o1 1 1 1 1
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 1)
@@ -516,10 +520,11 @@ unplayed_since_history_02
 	> F
 	> F
 
-# The inner history ends at the witness of the outer once.
-unplayed_nested_history_01
+# The outer once has no witness from step 0 of the update on.
+unplayed_nested_from_step_0_01
+	open
 	right text no update was performed
-	right text the update reads|a past operator of the update depends|the revision cannot read
+	right text no program|is unsat|reduces to F
 	right o1 1 1 1
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 1)
@@ -527,10 +532,12 @@ unplayed_nested_history_01
 	> F
 	> F
 
-# The inner history ends at the witness of the outer once.
-unplayed_nested_taken_01
-	right no no update was performed|the rule was not applied
-	right o1 0 0 1 1
+# The outer once has no witness from step 0 of the update on.
+unplayed_nested_from_step_0_02
+	open
+	right text no update was performed
+	right text no program|is unsat|reduces to F
+	right o1 0 0 0 0
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> F
@@ -538,10 +545,11 @@ unplayed_nested_taken_01
 	> F
 	> F
 
-# The inner history ends at the witness of the outer once.
-unplayed_nested_history_02
+# The outer once has no witness from step 0 of the update on.
+unplayed_nested_from_step_0_03
+	open
 	right text no update was performed
-	right text the update reads|a past operator of the update depends|the revision cannot read
+	right text no program|is unsat|reduces to F
 	right o1 1 1 1 1 1
 	> i1:tau := in console
 	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 1)
@@ -551,10 +559,12 @@ unplayed_nested_history_02
 	> F
 	> F
 
-# The inner history ends at the witness of the outer once.
-unplayed_nested_taken_02
-	right no no update was performed|the rule was not applied
-	right o1 0 0 0 1 1
+# The outer once has no witness from step 0 of the update on.
+unplayed_nested_from_step_0_04
+	open
+	right text no update was performed
+	right text no program|is unsat|reduces to F
+	right o1 0 0 0 0 0
 	> i1:tau := in console
 	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> F
@@ -702,10 +712,11 @@ unplayed_fixed_history_02
 	> F
 	> F
 
-# The past witness reads one row ahead of its own date.
-unplayed_ahead_history_01
+# Both witnesses are played steps, and the once does not see them.
+unplayed_ahead_from_step_0_01
+	open
 	right text no update was performed
-	right text the update reads|a past operator of the update depends|the revision cannot read
+	right text no program|is unsat|reduces to F
 	right o1 1 1 1 1 1
 	> i1:tau := in console
 	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 1)
@@ -715,10 +726,11 @@ unplayed_ahead_history_01
 	> F
 	> F
 
-# The past witness reads one row ahead of its own date.
-unplayed_ahead_history_02
+# Both witnesses are played steps, and the once does not see them.
+unplayed_ahead_from_step_0_02
+	open
 	right text no update was performed
-	right text the update reads|a past operator of the update depends|the revision cannot read
+	right text no program|is unsat|reduces to F
 	right o1 0 0 0 0 0
 	> i1:tau := in console
 	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
@@ -728,10 +740,12 @@ unplayed_ahead_history_02
 	> F
 	> F
 
-# The past witness reads one row ahead of its own date.
-unplayed_ahead_taken_01
-	right no no update was performed|the rule was not applied
-	right o1 0 0 0 1 1
+# Both witnesses are played steps, and the once does not see them.
+unplayed_ahead_from_step_0_03
+	open
+	right text no update was performed
+	right text no program|is unsat|reduces to F
+	right o1 0 0 0 0 0
 	> i1:tau := in console
 	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> F
@@ -740,10 +754,12 @@ unplayed_ahead_taken_01
 	> F
 	> F
 
-# The past witness reads one row ahead of its own date.
-unplayed_ahead_taken_02
-	right no no update was performed|the rule was not applied
-	right o1 0 0 0 1 1
+# Both witnesses are played steps, and the once does not see them.
+unplayed_ahead_from_step_0_04
+	open
+	right text no update was performed
+	right text no program|is unsat|reduces to F
+	right o1 0 0 0 0 0
 	> i1:tau := in console
 	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> F
@@ -1070,10 +1086,11 @@ unplayed_continuation_no_program_02
 	> F
 	> F
 
-# Both chances at the goal revisit the same comparison at the same date.
-unplayed_revisit_history_01
+# The once is false at every step, so only a step after the first meets the goal.
+unplayed_revisit_from_step_0_01
+	open
 	right text no update was performed
-	right text the update reads|a past operator of the update depends|the revision cannot read
+	right text no program|is unsat|reduces to F
 	right o1 1 1 1
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 1)
@@ -1081,10 +1098,11 @@ unplayed_revisit_history_01
 	> F
 	> F
 
-# Both chances at the goal revisit the same comparison at the same date.
-unplayed_revisit_history_02
+# The once is false at every step, so only a step after the first meets the goal.
+unplayed_revisit_from_step_0_02
+	open
 	right text no update was performed
-	right text the update reads|a past operator of the update depends|the revision cannot read
+	right text no program|is unsat|reduces to F
 	right o1 0 0 0 0
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
@@ -1093,8 +1111,8 @@ unplayed_revisit_history_02
 	> F
 	> F
 
-# Both chances at the goal revisit the same comparison at the same date.
-unplayed_revisit_taken_01
+# The once is false at every step, so only a step after the first meets the goal.
+unplayed_revisit_from_step_0_03
 	right no no update was performed|the rule was not applied
 	right o1 1 1 1 0 0
 	> i1:tau := in console
@@ -1105,8 +1123,8 @@ unplayed_revisit_taken_01
 	> F
 	> F
 
-# Both chances at the goal revisit the same comparison at the same date.
-unplayed_revisit_taken_02
+# The once is false at every step, so only a step after the first meets the goal.
+unplayed_revisit_from_step_0_04
 	right no no update was performed|the rule was not applied
 	right o1 1 0 0
 	> i1:tau := in console

@@ -232,37 +232,23 @@ TEST_SUITE("program_set by the runs of the literals") {
 		CHECK( runs("{ (always o1[t]:sbf = 0)"
 			" && (always o2[t]:sbf = i1[t-1]:sbf) }:tau & { always o1[t]:sbf = 0 }:tau'") == F );
 	}
-	// `o1 = 0 until o2 = 1` is false at step 0 in the first set and true there in
-	// the second, whatever the literal beside it reads. At a step before the
-	// values it can be true for the first, with o2 = 1 there, and false for the
-	// second, with o1 = 1 and o2 = 0, so each of the four meets has a program
-	std::optional<bool> eventuality(bool once, const char* read,
-		const char* outside)
-	{
-		const std::string x = std::string("{ (always o3[t]:bv[1] = ") + read
-			+ (once ? ":bv[1]) && o2[0]:bv[1] = 0 && o1[0]:bv[1] = 1"
-					" && o2[1]:bv[1] = 1 }:tau & { T since"
-				: ":bv[1]) && o2[0]:bv[1] = 1 && o1[1]:bv[1] = 1"
-					" && o2[1]:bv[1] = 0 }:tau & { F trigger")
-			+ " ((o1[t]:bv[1] = 0) until (o2[t]:bv[1] = 1)) }:tau" + outside;
-		return runs(x.c_str());
-	}
+	// `o1 = 0 until o2 = 1` is asked at step 0, whatever the literal beside
+	// it reads
 	TEST_CASE("an eventuality under a past operator beside a look-back") {
+		const std::string once = " & { T since ((o1[t]:bv[1] = 0)"
+			" until (o2[t]:bv[1] = 1)) }:tau", always = " & { F trigger"
+			" ((o1[t]:bv[1] = 0) until (o2[t]:bv[1] = 1)) }:tau";
 		for (const char* read : { "i1[t]", "i1[t-1]" }) {
 			CAPTURE(read);
-			CHECK( eventuality(true, read, "'") == T );
-			CHECK( eventuality(false, read, "") == T );
-		}
-	}
-	// a known fault: the values are asked from step 0 only. The case passes
-	// while a check fails and fails once all are right
-	TEST_CASE("an eventuality at a step before two values"
-		* doctest::should_fail())
-	{
-		for (const char* read : { "i1[t]", "i1[t-1]" }) {
-			CAPTURE(read);
-			CHECK( eventuality(true, read, "") == T );
-			CHECK( eventuality(false, read, "'") == T );
+			const std::string later = std::string("{ (always o3[t]:bv[1] = ")
+				+ read + ":bv[1]) && o2[0]:bv[1] = 0 && o1[0]:bv[1] = 1"
+				" && o2[1]:bv[1] = 1 }:tau", first = std::string("{ (always "
+				"o3[t]:bv[1] = ") + read + ":bv[1]) && o2[0]:bv[1] = 1"
+				" && o1[1]:bv[1] = 1 && o2[1]:bv[1] = 0 }:tau";
+			CHECK( runs((later + once).c_str()) == F );
+			CHECK( runs((later + once + "'").c_str()) == T );
+			CHECK( runs((first + always).c_str()) == T );
+			CHECK( runs((first + always + "'").c_str()) == F );
 		}
 	}
 	// the programs of the first literal break the second at step 0 alone, and

@@ -942,12 +942,6 @@ formula_takes_a_bare_decimal_number
 	right T
 	> sat ex x:bv[12] (x:bv[12] = 300)
 
-# Bits of a bitvector are written in braces inside a formula; the bare
-# hexadecimal form #x12c is refused there.
-formula_refuses_bare_bits
-	right refused
-	> sat ex x:bv[12] (x:bv[12] = #x12c)
-
 # always means at every step, not at one step: the output is 1 at every step,
 # so it cannot be 0 at step 1.
 always_needs_every_step

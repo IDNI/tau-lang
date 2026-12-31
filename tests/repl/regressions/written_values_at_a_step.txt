@@ -202,8 +202,7 @@ two_values_with_one_unread_bit_are_equal_where_the_output_allows_it
 	right F
 	> sat G (o2[t]:bv[1] = 1 && u[t] = { o2[-1]:bv[1] = 1 && i9[-1]:bv[1] = 1 }:tau && u[t] = { i9[-1]:bv[1] = 1 }:tau)
 
-# After no step at all the once has nothing before it. A program that keeps o2 at 0 is no member, so
-# the value is not 1.
+# The once starts with the value. A program that keeps o2 at 0 is no member, so the value is not 1.
 written_once_that_the_move_meets_is_1
 	right T
 	> sat G (o2[t]:bv[1] = 1 && u[t] = { G (O (o2[t]:bv[1] = 1)) }:tau && u[t] != 1)

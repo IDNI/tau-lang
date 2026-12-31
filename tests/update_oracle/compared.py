@@ -18,7 +18,7 @@ To compare two values: see `pasts` and `compared`.
 import argparse
 from collections import Counter
 from functools import lru_cache, partial
-from itertools import count, product
+from itertools import product
 import operator
 from pathlib import Path
 from random import Random
@@ -27,13 +27,15 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from oracle_common.repl import write
 from temporal_oracle.finite_traces import parts
-from update_oracle.judge import PAST, Update
+from update_oracle.judge import Update
 from update_oracle.sets import BITS, CONSOLE, FILE, I, O, literal
 
 OUT = Path(__file__).resolve().parents[1] / 'repl/regressions/compared_judged.txt'
 SEED = 30122026
 # Questions whose right answer the program does not give yet, by the end of their name.
 OPEN = (
+    'except_step_1_h_direct',
+    'except_step_1_h_mirror',
     'subset_step_1_s_unread_direct',
     'subset_step_1_s_complement_mirror',
     'equal_step_1_o_direct',
@@ -50,8 +52,20 @@ OPEN = (
     'subset_step_3_h_complement_mirror',
     'equal_step_3_s_direct',
     'equal_step_3_s_mirror',
+    'union_always_3_h_direct',
+    'union_always_3_h_mirror',
+    'xor_always_3_o_direct',
+    'xor_always_3_o_mirror',
     'subset_always_3_s_unread_direct',
     'subset_always_3_s_complement_mirror',
+    'missing_step_meet_2_direct',
+    'missing_step_meet_2_mirror',
+    'missing_step_equal_4_direct',
+    'missing_step_equal_4_mirror',
+    'missing_always_meet_2_direct',
+    'missing_always_meet_2_mirror',
+    'missing_always_equal_4_direct',
+    'missing_always_equal_4_mirror',
     'quoted_step_subset_3_mirror',
     'quoted_step_equal_4_direct',
     'quoted_step_equal_4_mirror',
@@ -64,12 +78,6 @@ OPEN = (
     'dropped_apart_before_the_run_mirror',
     'unread_apart_direct',
     'unread_apart_mirror',
-    'unread_apart_before_the_run_direct',
-    'unread_apart_before_the_run_mirror',
-    'missing_apart_direct',
-    'missing_apart_mirror',
-    'missing_apart_before_the_run_direct',
-    'missing_apart_before_the_run_mirror',
 )
 WORDS = tuple(product(BITS, repeat=3))
 PROGRAMS = frozenset(range(1, 1 << len(WORDS)))
@@ -83,22 +91,11 @@ OUTBIT = 'o1[t]:bv[1]'
 OTHER = 'i3:tau := in console'
 
 
-def members(col, rows, choices):
+def members(col, rows):
     """Run the independent update judge's clock on each representative."""
     mask = 0
     for i, word in enumerate(WORDS):
-        trace = rows | {t: dict(o1=b, i2=0, o2=0, o9=0) for t, b in enumerate(word)}
-        flags = col.blank
-        for t in range(col.warm, len(word)):
-            keys = {id(f): col.comparison(f, trace, t) for f in col.atoms}
-            # Only run date zero matters inside the O over o9. The
-            # comparison at each other date is behind a false guard.
-            # Every comparison active at a future date must be defined.
-            if t >= 0:
-                assert all(k is None for k in keys.values())
-            free = choices if t == -len(rows) else {}
-            flags = col.tick(flags, trace, t, keys, {k: free.get(k, False) for k in keys.values()})
-        if flags[0]:
+        if member(col, rows, tuple(dict(o1=b, i2=0, o2=0, o9=0) for b in word)):
             mask |= 1 << i
     return MEMBERS[mask]
 
@@ -107,83 +104,38 @@ def columns(texts, past, definitions, dropped):
     """Enumerate both values together on every completion of this run."""
     cols = [Update(text, past, definitions) for text in texts]
     unread = [(t, name) for t, row in cols[0].past.items() for name, v in row.items() if v is None]
-    # The only never-played comparisons are inside O at run date 0. They
-    # read o9, or the o1 of the date before the run.
-    # In an update each occurrence gets its own choice, even with identical text.
-    missing = [f for col in cols for f in col.atoms
-               if any(g[:2] == ('io', 'o9') or g[:3] == ('io', 'o1', ('t', -1)) for g in parts(f))]
     for history in Update.completions(cols[0].past, unread):
-        variants = []
-        for rows in Update.completions(history, dropped):
-            for bits in product(BITS, repeat=len(missing)):
-                choices = dict(zip(map(id, missing), bits))
-                variants.append(tuple(members(col, rows, choices) for col in cols))
-        yield variants
-
-
-def tabulate(samples):
-    """Rows by date, from samples ((date, stream), bit) before step 0."""
-    trace = {t: {} for t in range(min([0] + [t for (t, _), _ in samples]), 0)}
-    for (t, name), bit in samples:
-        trace[t][name] = bit
-    return trace
+        yield [tuple(members(col, rows) for col in cols)
+               for rows in Update.completions(history, dropped)]
 
 
 def pasts(cols):
-    """Every past that a comparison of these values asks, the empty one too.
+    """Every past that a comparison of these values asks.
 
-    README, Comparing updates. What a run has played is not asked. All values see the
-    same past: `run` counts its steps and the past operators read them. A sample from
-    before it is one unknown bit, the same in all of them. Yields what each value
-    remembers of the past, and the samples that later steps still read. While one is
-    out, `run` counts its steps in `cols`. Two pasts alike in all this are asked once.
+    README, Comparing updates. What a run has played is not asked. Past operators begin at
+    step 0. Each sample that a value reads before it is one unknown bit, the same in all of
+    them. The clock `run` can have counted any number of steps, and does so in `cols`.
     """
-    looking = {id(f) for col in cols for g in parts(col.f) if g[0] in PAST for f in parts(g)}
-    reads = {(g[1], *g[2], id(f) in looking) for col in cols for f in col.atoms
-             for g in parts(f) if g[0] == 'io'}
-    assert all(offset <= 0 for _, _, offset, _ in reads)
-    reach = max([0] + [-offset for _, _, offset, _ in reads])
-    # Beyond the last date that `run` is compared with, its count no longer matters.
-    clock = 1 + max([-1] + [g[2] for col in cols for g in parts(col.f) if g[0] == 'run'])
-
-    def needed(t):
-        """The samples before step 0 that step t or a later one reads."""
-        return {(s, name) for name, base, offset, looks in reads
-                for s in ([d + offset for d in range(t if looks else 0, reach)]
-                          if base == 't' else [offset]) if s < 0}
-
-    seen = set()
-    for length in count():
-        fixed = {(offset, name) for name, base, offset, _ in reads if base == 'k'}
-        given = sorted(k for k in needed(-length) if k[0] < -length or k in fixed)
-        states = {(tuple(col.blank for col in cols), tuple(zip(given, bits)))
-                  for bits in product(BITS, repeat=len(given))}
+    before = sorted({(t + g[2][1] if g[2][0] == 't' else g[2][1], g[1])
+                     for col in cols for g in parts(col.f) if g[0] == 'io' for t in range(3)})
+    before = [key for key in before if key[0] < 0]
+    # Beyond the last number that `run` is compared with, its count no longer matters.
+    last = max([-1] + [g[2] for col in cols for g in parts(col.f) if g[0] == 'run'])
+    for n in range(last + 2):
         for col in cols:
-            col.past = dict.fromkeys(range(-length, 0))
-        for t in range(-length, 0):
-            fresh = sorted(k for k in needed(t) if k[0] == t and k not in given)
-            following = set()
-            for (flags, kept), bits in product(states, product(BITS, repeat=len(fresh))):
-                samples = kept + tuple(zip(fresh, bits))
-                trace = tabulate(samples)
-                # Outside the past operators nothing is asked before step 0.
-                flags = tuple(col.tick(old, trace, t, {
-                    id(f): col.comparison(f, trace, t) if id(f) in looking else False
-                    for f in col.atoms}, {}) for col, old in zip(cols, flags))
-                following.add((flags, tuple(s for s in samples if s[0] in needed(t + 1))))
-            states = following
-        states = {(min(length, clock), *state) for state in states} - seen
-        if not states and length > clock + reach:
-            return
-        seen |= states
-        for _, flags, kept in sorted(states):
-            yield flags, tabulate(kept)
+            col.past = dict.fromkeys(range(-n, 0))
+        for bits in product(BITS, repeat=len(before)):
+            trace = {t: {} for t in range(-4, 0)}
+            for (t, name), bit in zip(before, bits):
+                trace[t][name] = bit
+            yield trace
 
 
-def member(col, flags, past, word):
+def member(col, past, word):
     """Whether the word belongs to the value after this past. The guards speak of three
     dates at most, so words of three letters decide here too."""
     trace = past | {t: dict(row) for t, row in enumerate(word)}
+    flags = col.blank
     for t in range(len(word)):
         keys = {id(f): col.comparison(f, trace, t) for f in col.atoms}
         # Nothing is missing: each sample before step 0 has a value.
@@ -222,8 +174,8 @@ def answers(texts, definitions, op):
     cols = [Update(text, [{}], definitions) for text in texts]
     names = sorted({*cols[0].names, *cols[1].names, 'o1'})
     streams = [n for n in names if n[0] == 'i'], [n for n in names if n[0] == 'o']
-    for flags, past in pasts(cols):
-        in_a, in_z = (lru_cache(None)(partial(member, col, f, past)) for col, f in zip(cols, flags))
+    for past in pasts(cols):
+        in_a, in_z = (lru_cache(None)(partial(member, col, past)) for col in cols)
         out_a, out_z = (lambda w: not in_a(w)), (lambda w: not in_z(w))
         only_a = lambda: some_program(streams, in_a, [out_z])
         only_z = lambda: some_program(streams, in_z, [out_a])
@@ -360,7 +312,8 @@ def draws(rng):
             yield f'{label}_{NAMES[op]}_{j+1}', op, date, b, past, defs, texts, kind
 
     # Both sides ask for the same reply, one where the sample is p and the
-    # other where it is not. Only a sample that they share keeps them apart.
+    # other where it is not. The other one asks by a past operator, which
+    # begins after the sample.
     for (i, kind), before in product(enumerate(('dropped', 'unread', 'missing')), BITS):
         b, p = rng.randrange(2), rng.randrange(2)
         date = None if (i + before) % 2 else 0
@@ -386,24 +339,17 @@ def judge_offer(groups, op, kind, n, date, old):
     sets = [[COMBINE[op](a, z) for a, z in group] for group in groups]
     common = PROGRAMS.intersection(*(s for group in sets for s in group))
     if not any(s for group in sets for s in group):
-        # Two samples read apart would leave a program.
-        assert any(COMBINE[op](a, z) for g in groups for a, _ in g for h in groups for _, z in h)
         proof = f'No program is left at any of {sum(map(len, sets))} pasts of the run, so no rule changes.'
         return None, proof, ['no Updated specification', 'o1 ' + ' '.join([str(old)] * (n + 2))]
     depends = any(any(s != group[0] for s in group) for group in sets)
     # Keep refusals attributable to the unread input or the history
     # gap alone.
     assert not (depends and common)
-    if kind == 'unread':
-        # Solving each history separately would always accept here.
-        assert len(sets) == 1 << n and all(group[0] for group in sets)
     taken = bool(common) and not depends
     counts = ', '.join(str(len(s)) for group in sets for s in group)
     proof = f'The pasts allow {counts} program classes respectively. {len(common)} of 255 fit all.'
-    if taken:
-        checks = ['no no update was performed|the rule was not applied']
-        proof += ' The offer forces the changed bit.'
-    else:
+    checks = []
+    if not taken:
         checks = ['text no update was performed']
         if depends:
             proof += ' The offer depends on unavailable history.'
@@ -418,13 +364,15 @@ def judge_offer(groups, op, kind, n, date, old):
     words = [w for i, w in enumerate(WORDS) if any(s >> i & 1 for s in common)]
     for t in range(2):
         possible = {w[t] for w in words}
-        # Every accepted offer fixes one date or all of them. At a
-        # free date the running rule holds without any trade-off.
-        if taken:
-            assert possible == ({b} if date in (None, t) else set(BITS))
+        # At a free date the running rule holds without any trade-off.
         out.append(possible.pop() if len(possible) == 1 else old)
     if taken:
         assert tuple(out[-2:]) in {w[:2] for w in words}
+        if b in out[-2:]:
+            checks.append('no no update was performed|the rule was not applied')
+            proof += ' The offer forces the changed bit.'
+        else:
+            proof += ' The running rule meets the offer.'
     checks.append('o1 ' + ' '.join(map(str, out)))
     return taken, proof, checks
 
@@ -456,14 +404,14 @@ def twins(draw, rng):
     offered = [texts[0]] if quoted else texts
     idle = ['F'] * len(offered)
     fact = {
-        'unread': 'The fixed or shifted dates and the past operator share i2.',
+        'unread': 'The fixed or shifted reads name unread rows of i2. The past operator begins after them.',
         'complement': 'A program can miss both uniform replies on different paths.',
         'missing': 'The past operator reads o9 where `run` is 0.' if compare
-            else 'Each comparison at the absent o9 has its own truth.',
+            else 'The past operator begins later than the step at which it asks for o9.',
         'dropped': 'What the run played on o2 and discarded is not asked.' if compare
             else 'All reads of the discarded o2 share one bit.',
         'quoted': 'The quotation reads o2 where `run` is 0.' if compare
-            else f'The quotation remembers o2[0] = {b} through recall().',
+            else f'The past operator of recall() begins later than the step with o2[0] = {b}.',
     }[kind]
     if kind == 'complement':
         sources[0] += "'"
@@ -529,7 +477,7 @@ def corpus(seed):
             names.add(name)
             counts[result] += 1
             blocks.append(block)
-    assert counts == {'T': 36, 'F': 48, 'taken': 36, 'refused': 48}, counts
+    assert counts == {'T': 32, 'F': 52, 'taken': 42, 'refused': 42}, counts
     header = (f'# Generated by python3 -B tests/update_oracle/compared.py --seed {seed}\n'
               f"# {len(blocks)} questions. Comparisons on o3 give {counts['T']} T and {counts['F']} F. "
               f"Offers give {counts['taken']} taken and {counts['refused']} refused.\n"

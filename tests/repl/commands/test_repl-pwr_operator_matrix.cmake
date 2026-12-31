@@ -6,9 +6,10 @@
 # one operator on both sides come first, then the pairs of two operators that
 # revise() handles by a case of its own, then a clause the update does not
 # touch, which the revision keeps, and the updates with U, R, W, S or T that
-# only the data game plays. An update with H reads
-# the steps before it, where the spec held o1 at 0, so H (o1 = 1) holds at
-# no step it covers: that update is unsat and the run keeps the spec.
+# only the data game plays. An update with H begins at its own first step, so
+# H (o1 = 1) holds although the spec held o1 at 0 before. Beside a lookback
+# that names the step before it, where o1 was 0, the update is unsat and the
+# run keeps the spec.
 #
 
 include(add_repl_test)
@@ -29,8 +30,8 @@ endfunction()
 
 set(_o1_after "o1\\[2\\] := 1.*o1\\[3\\] := 1.*o1\\[4\\] := 1")
 
-# pwr_unsat(<name> <spec> <update>): as pwr_run, for an update that holds at
-# no step it covers once it reads the steps before it; o1 stays 0. The `;`
+# pwr_unsat(<name> <spec> <update>): as pwr_run, for an update that asks o1 = 1
+# at the step before it, where o1 was 0; o1 stays 0. The `;`
 # of the refusal is written `[;]`, so that it does not split the pattern.
 function(pwr_unsat name spec update)
 	add_multiline_repl_test(pwr_matrix-${name}
@@ -46,7 +47,8 @@ pwr_run(G_G "G(${_z})" "G(${_one})" "${_o1_after}")
 pwr_run(F_G "F(${_z})" "G(${_one})" "${_o1_after}")
 pwr_run(GF_G "G(F(${_z}))" "G(${_one})" "${_o1_after}")
 pwr_run(O_O "G(O(${_z}))" "G(O(${_one}))" "o1\\[2\\] := 1")
-pwr_unsat(H_H "G(H(${_z}))" "G(H(${_one}))")
+pwr_run(H_H "G(H(${_z}))" "G(H(${_one}))" "${_o1_after}")
+pwr_unsat(H_H_and_the_step_before "G(H(${_z}))" "(G(H(${_one}))) && o1[-1]:bv[1] = 1")
 pwr_run(U_U "(${_z}) U (${_z2})" "(${_one}) U (${_one2})" "o1\\[2\\] := 1")
 pwr_run(R_R "(${_z}) R (${_z2})" "(${_one}) R (${_one2})" "${_o12_at_2}")
 pwr_run(W_W "(${_z}) W (${_z2})" "(${_one}) W (${_one2})" "o1\\[2\\] := 1")
@@ -80,7 +82,8 @@ pwr_run(G_GS "G(${_z})" "G((${_one}) S (${_one2}))" "${_o12_at_2}")
 pwr_run(G_GU "G(${_z})" "G((${_one}) U (${_one2}))" "o1\\[2\\] := 1")
 pwr_run(G_GR "G(${_z})" "G((${_one}) R (${_one2}))" "${_o12_at_2}")
 pwr_run(G_GO "G(${_z})" "G(O(${_one}))" "o1\\[2\\] := 1")
-pwr_unsat(G_GH "G(${_z})" "G(H(${_one}))")
+pwr_run(G_GH "G(${_z})" "G(H(${_one}))" "${_o1_after}")
+pwr_unsat(G_GH_and_the_step_before "G(${_z})" "(G(H(${_one}))) && o1[-1]:bv[1] = 1")
 pwr_run(G_S "G(${_z})" "(${_one}) S (${_one2})" "${_o12_at_2}")
 pwr_run(G_T "G(${_z})" "(${_one}) T (${_one2})" "${_o12_at_2}")
 # an update on another output adds its part and keeps the spec
@@ -91,7 +94,7 @@ pwr_run(G_GT_other_output "G(o2[t]:bv[1] = 0)" "G((${_one}) T (${_one}))"
 # A `;` in its pattern would split CTest's PASS_REGULAR_EXPRESSION into
 # alternatives, each enough alone: the refusal without the play after it, or
 # the play after another refusal. Each row is checked against both.
-foreach(_row H_H G_GH)
+foreach(_row H_H_and_the_step_before G_GH_and_the_step_before)
 	if(NOT TEST test_repl-pwr_matrix-${_row})
 		continue()
 	endif()
@@ -181,3 +184,9 @@ add_multiline_repl_test(pwr_matrix-game_revises_by_the_first_clause
 	"${_next_clause_kept}"
 	STDIN "run 5 steps ${_next_clause_spec}.\\nF.\\n${_next_clause_right} || ${_next_clause_left}.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${_next_clause_wrong}" REQUIRES ltlsynt)
+
+# Known fault: a past operator of an update that is taken sees the steps that the
+# run played before the update. It begins at step 0 of the update.
+tau_repl_open(
+	pwr_matrix-H_H
+	pwr_matrix-G_GH)

@@ -6,9 +6,9 @@
 # older than the steps the run keeps, the update reads a value the run does
 # not have, and no update is performed. The run carries the past operators of
 # its running specification forward step by step, so a revision reads them
-# whatever steps the run dropped. A past operator of the update reads a step
-# the run dropped as unknown: when its value depends on that step, no update
-# is performed, and the revision says so.
+# whatever steps the run dropped. A past operator of the update begins at the
+# step the update takes effect at, so it asks for no step of the run; only a
+# lookback or a negative position inside it does.
 #
 
 include(add_repl_test)
@@ -135,32 +135,29 @@ add_multiline_repl_test(revision_history_steps-unknown_stream_named
 	FAIL_REGEX "invalid memory access|Updated specification|Error"
 	REQUIRES bv)
 
-# The data game reads the steps before an update into its past operators:
-# `O (i2 = 1)` written at step 3 reads i2 at steps 0 to 3. With 4 steps kept
-# it reads them, i2 was 1 at step 0, and o2 is 1 from step 4 on. With 2 steps
-# kept, step 0 is gone and steps 2 and 3 leave the value open: the revision
-# says so, and no update is performed.
+# A past operator of an update reads no step before it, whether the run keeps
+# those steps or not: `O (i2 = 1)`, written at step 3, begins at step 4. i2 was 1
+# at step 0 and is 0 from step 4 on, so o2 is 0, with 4 steps kept and with 2.
 set(_u "(G (u[t] = i1[t]))")
 set(_o1 "(G (o1[t]:bv[1] = i2[t]:bv[1]))")
 set(_once_i2 "G((o2[t]:bv[1] = 1) <-> O(i2[t]:bv[1] = 1))")
 set(_once_inputs "F.\\n1\\nF.\\n0\\nF.\\n0\\n${_once_i2}.\\n0\\nF.\\n0\\nF.\\n0\\n")
-add_multiline_repl_test(revision_history_steps-once_within
-	"o2\\[4\\] := 1\n.*o2\\[5\\] := 1"
+add_multiline_repl_test(revision_history_steps-once_asks_for_no_kept_step
+	"o2\\[4\\] := 0\n.*o2\\[5\\] := 0"
 	STDIN "set revision-history-steps 4\\nrun 6 steps ${_u} && ${_o1}.\\n${_once_inputs}q\\nq\\n"
-	FAIL_REGEX "o2\\[[0-9]+\\] := 0|no update was performed|Error"
+	FAIL_REGEX "o2\\[[0-9]+\\] := 1|no update was performed|Error"
 	REQUIRES ltlsynt bv)
-add_multiline_repl_test(revision_history_steps-once_beyond
-	"the revision reads step 0, before step 2, the oldest the run keeps \\(stream i2, revision-history-steps 2\\)[^\n]*\n.*no update was performed"
+add_multiline_repl_test(revision_history_steps-once_asks_for_no_dropped_step
+	"o2\\[4\\] := 0\n.*o2\\[5\\] := 0"
 	STDIN "set revision-history-steps 2\\nrun 6 steps ${_u} && ${_o1}.\\n${_once_inputs}q\\nq\\n"
-	FAIL_REGEX "Updated specification|Error"
+	FAIL_REGEX "o2\\[[0-9]+\\] := 1|no update was performed|Error"
 	REQUIRES ltlsynt bv)
 
-# With 2 steps kept, i2 = 1 at step 2, which the run keeps, settles `O (i2 =
-# 1)` whatever i2 was at steps 0 and 1: the update is performed.
-add_multiline_repl_test(revision_history_steps-once_settled
-	"o2\\[4\\] := 1\n.*o2\\[5\\] := 1"
+# With 2 steps kept and i2 = 1 at step 2, which the run keeps, it is the same.
+add_multiline_repl_test(revision_history_steps-once_does_not_see_a_kept_step
+	"o2\\[4\\] := 0\n.*o2\\[5\\] := 0"
 	STDIN "set revision-history-steps 2\\nrun 6 steps ${_u} && ${_o1}.\\nF.\\n0\\nF.\\n0\\nF.\\n1\\n${_once_i2}.\\n0\\nF.\\n0\\nF.\\n0\\nq\\nq\\n"
-	FAIL_REGEX "o2\\[[4-5]\\] := 0|no update was performed|revision reads step|Error"
+	FAIL_REGEX "o2\\[[4-5]\\] := 1|no update was performed|revision reads step|Error"
 	REQUIRES ltlsynt bv)
 
 # A past operator of the running specification is carried forward with the
@@ -241,11 +238,12 @@ add_multiline_repl_test(revision_history_steps-kept_rule_holds_after_a_forgotten
 	STDIN "set revision-history-steps 1\\nrun 6 steps G (o7[t]:tau = { always (${_o7_keeps}) }:tau) && G (i1[t]:tau <= o7[t]:tau ? u[t]:tau = i1[t]:tau : u[t]:tau = 0) && G (i2[t]:bv[1] = 1 ? o5[t]:bv[1] = 0 : o5[t]:bv[1] = 1)\\nF\\n0\\nF\\n0\\n${_first_order}\\n0\\nalways (o5[t]:bv[1] = i2[t]:bv[1] && u[t]:tau = i1[t]:tau)\\n0\\nF\\n1\\nF\\n1\\nq\\nq\\n"
 	FAIL_REGEX "o5\\[[45]\\] := 1|Error" REQUIRES bv)
 
-# A past operator reads the kept steps first. o1 is 5 at step 5, so the once below holds
-# from step 6 on, whatever o1 was at step 3, which the run no longer has at step 7. With
-# 6 in place of 5 at a step still to come it depends on it, and no update is performed.
+# A lookback under a past operator that a kept step settles. o1 is 6 at step 6, which the
+# first step of the update names, so the once below holds from step 7 on, whatever o1 was
+# at step 3, which the run no longer has. With 60 in place of 6 it depends on that step,
+# and no update is performed.
 revision_history_looks_back(settled_by_a_kept_step "${_three}"
-	"G (o2[t]:bv[8] = o1[t]:bv[8] && O (o1[t-1]:bv[8] = {5}:bv[8] || o1[t-4]:bv[8] = {1}:bv[8]))"
+	"G (o2[t]:bv[8] = o1[t]:bv[8] && O (o1[t-1]:bv[8] = {6}:bv[8] || o1[t-4]:bv[8] = {1}:bv[8]))"
 	"o2\\[7\\] := 7\n.*o2\\[8\\] := 8\n.*o2\\[9\\] := 9\n" "no update was performed")
 revision_history_looks_back(not_settled_by_a_kept_step "${_three}"
 	"G (o2[t]:bv[8] = o1[t]:bv[8] && O (o1[t-1]:bv[8] = {60}:bv[8] || o1[t-4]:bv[8] = {1}:bv[8]))"
@@ -285,3 +283,9 @@ revision_history_looks_back(beside_a_settled_past_operator "${_three}"
 	"G (o2[t]:bv[8] = o1[t-4]:bv[8] && O (o1[-1]:bv[8] = {6}:bv[8]))"
 	"no update was performed.*o1\\[9\\] := 9" "Updated specification|o2\\[[789]\\] :=")
 
+# Known fault: a past operator of an update that is taken sees the steps that the
+# run played before the update. It begins at step 0 of the update.
+tau_repl_open(
+	revision_history_steps-once_asks_for_no_kept_step
+	revision_history_steps-once_asks_for_no_dropped_step
+	revision_history_steps-once_does_not_see_a_kept_step)

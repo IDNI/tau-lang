@@ -753,8 +753,8 @@ add_multiline_repl_test(revision_goals-an_output_without_a_type_in_a_constant
 	"o1\\[1\\] *:= T\n.*o1\\[2\\] *:= T\n"
 	STDIN "run 3 steps u[0] = { G o1[t] = 1 }:tau\\nq\\nq\\n" FAIL_REGEX "${_no_type}")
 # A rule that the game plays, which asked for i1 as an input of no type and took no value:
-# from the first step where i1 is 1, o1 is 1. The guard leaves out step 0, at which no rule
-# read i1.
+# from the first step where i1 is 1, o1 is 1. The guard changes nothing: `O` begins with
+# the update.
 add_multiline_repl_test(revision_goals-streams_without_a_type_in_a_constant_with_once
 	"i1\\[1\\] : tau := .*i1\\[2\\] : tau := .*o1\\[2\\] *:= T\n.*o1\\[3\\] *:= T\n"
 	STDIN "run 4 steps u[0]:tau = { G (O ([t >= 0] && i1[t] = 1) -> o1[t] = 1) }:tau && (G ([t > 0] -> u[t]:tau = 0))\\nF\\nT\\nq\\nq\\nq\\nq\\n" FAIL_REGEX "${_no_type}")

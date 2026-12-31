@@ -163,23 +163,20 @@ condition_over_two_rules_one_ahead_distributed
 	right T
 	> valid { always (!(o1[t]:sbf = 1) || (o2[t-1]:sbf = 1 && o3[t+1]:sbf = 1)) }:tau = { always ((!(o1[t]:sbf = 1) || o2[t-1]:sbf = 1) && (!(o1[t]:sbf = 1) || o3[t+1]:sbf = 1)) }:tau
 
-# After a past that ends with o2 = 0 a program meets the since by o1 = 0 and starts with
-# o2[0] = 1. So the meet is not empty.
+# At step 0 the since needs o2[0] = 0.
 three_values_since_look_back_and_step_0
-	open
 	needs ltlsynt
-	right F
+	right T
 	> valid {always (o1[t]:bv[1] = 0 S o2[t]:bv[1] = 0)}:tau & {always o3[t]:bv[1] = o3[t-1]:bv[1]}:tau & {o2[0]:bv[1] = 1}:tau = 0
 
 constant_and_a_once_in_one_value
 	right T
 	> sat { (o1[0]:bv[1] = <:c>) && (O o2[t]:bv[1] = 1) }:tau != 0
 
-# After a past with o2 = 0 the once holds, and a program can still start with both o2 and o3
-# other than 0. So the meet is not empty.
+# At step 0 the until itself needs o3 = 0 or o2 = 0, so the first value lies in
+# the one whose complement is met.
 three_values_once_until_against_step_0
-	open
-	right F
+	right T
 	> valid {once ((o3[t]:sbf = 0) U (o2[t]:sbf = 0))}:tau & {o2[0]:sbf = 0 || o3[0]:sbf = 0}:tau' & {sometimes ([t > 0] && o2[t]:sbf != o2[t-1]:sbf)}:tau' = 0
 
 # o1[0] = 1 and o2[0] = 1 break both sides of the or.
@@ -266,11 +263,9 @@ two_spellings_of_16_rules
 	right T
 	> sat { (always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:bv[1] = i2[t]:bv[1]) && (always o3[t]:bv[1] = i3[t]:bv[1]) && (always o4[t]:bv[1] = i4[t]:bv[1]) && (always o5[t]:bv[1] = i5[t]:bv[1]) && (always o6[t]:bv[1] = i6[t]:bv[1]) && (always o7[t]:bv[1] = i7[t]:bv[1]) && (always o8[t]:bv[1] = i8[t]:bv[1]) && (always o9[t]:bv[1] = i9[t]:bv[1]) && (always o10[t]:bv[1] = i10[t]:bv[1]) && (always o11[t]:bv[1] = i11[t]:bv[1]) && (always o12[t]:bv[1] = i12[t]:bv[1]) && (always o13[t]:bv[1] = i13[t]:bv[1]) && (always o14[t]:bv[1] = i14[t]:bv[1]) && (always o15[t]:bv[1] = i15[t]:bv[1]) && (always o16[t]:bv[1] = i16[t]:bv[1]) }:tau = { (always (o16[t]:bv[1] & i16[t]:bv[1]) | (o16[t]:bv[1]' & i16[t]:bv[1]') = 1) && (always (o15[t]:bv[1] & i15[t]:bv[1]) | (o15[t]:bv[1]' & i15[t]:bv[1]') = 1) && (always (o14[t]:bv[1] & i14[t]:bv[1]) | (o14[t]:bv[1]' & i14[t]:bv[1]') = 1) && (always (o13[t]:bv[1] & i13[t]:bv[1]) | (o13[t]:bv[1]' & i13[t]:bv[1]') = 1) && (always (o12[t]:bv[1] & i12[t]:bv[1]) | (o12[t]:bv[1]' & i12[t]:bv[1]') = 1) && (always (o11[t]:bv[1] & i11[t]:bv[1]) | (o11[t]:bv[1]' & i11[t]:bv[1]') = 1) && (always (o10[t]:bv[1] & i10[t]:bv[1]) | (o10[t]:bv[1]' & i10[t]:bv[1]') = 1) && (always (o9[t]:bv[1] & i9[t]:bv[1]) | (o9[t]:bv[1]' & i9[t]:bv[1]') = 1) && (always (o8[t]:bv[1] & i8[t]:bv[1]) | (o8[t]:bv[1]' & i8[t]:bv[1]') = 1) && (always (o7[t]:bv[1] & i7[t]:bv[1]) | (o7[t]:bv[1]' & i7[t]:bv[1]') = 1) && (always (o6[t]:bv[1] & i6[t]:bv[1]) | (o6[t]:bv[1]' & i6[t]:bv[1]') = 1) && (always (o5[t]:bv[1] & i5[t]:bv[1]) | (o5[t]:bv[1]' & i5[t]:bv[1]') = 1) && (always (o4[t]:bv[1] & i4[t]:bv[1]) | (o4[t]:bv[1]' & i4[t]:bv[1]') = 1) && (always (o3[t]:bv[1] & i3[t]:bv[1]) | (o3[t]:bv[1]' & i3[t]:bv[1]') = 1) && (always (o2[t]:bv[1] & i2[t]:bv[1]) | (o2[t]:bv[1]' & i2[t]:bv[1]') = 1) && (always (o1[t]:bv[1] & i1[t]:bv[1]) | (o1[t]:bv[1]' & i1[t]:bv[1]') = 1) }:tau
 
-# The since can be set two steps before the start, where it reads o4[-1] = 1, with
-# o3 = 0 at both steps after it.
+# At step 0 the since needs o4[1] = 1.
 once_and_since_against_two_fixed_steps
-	open
-	right T
+	right F
 	> sat { (((((((o3[t]:bv[1] = 0) -> (o4[t]:bv[1] = 0)) W (o4[t]:bv[1] = 0)) && (((o3[t]:bv[1] = 0) || ([t >= 1] && (o2[t-1]:bv[1] = 1))) S (o4[t+1]:bv[1] = 1))) && (o4[1]:bv[1] = 0)) && (o1[1]:bv[1] = 1)) && (o4[2]:bv[1] = 0)) }:tau != 0
 
 # o2 = 0 at every step is in the first value and not in the second.
@@ -1221,8 +1216,7 @@ rule_that_comes_in_without_a_past_implies_the_written_rule
 	> always o5[t]:bv[1] = 0
 	> always o5[t]:bv[1] = 1
 
-# Whoever saw both bits set saw the first one set, so the rule on the first bit says more. At
-# any past.
+# Whoever saw both bits set saw the first one set, so the rule on the first bit says more.
 rule_on_one_bit_seen_implies_the_rule_on_both
 	right T
 	> valid { always ((O (o2[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau <= { always ((O (o2[t]:bv[1] = 1 && o4[t]:bv[1] = 1)) -> o5[t]:bv[1] = 0) }:tau
@@ -1387,8 +1381,7 @@ value_that_looks_back_empty_meet_beside_14_unions
 	> { G (o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G (o3[t]:bv[1] = o3[t-1]:bv[1]) }:tau' | { G (o3[t]:bv[1] = 1) }:tau) & ({ G (o4[t]:bv[1] = o4[t-1]:bv[1]) }:tau' | { G (o4[t]:bv[1] = 1) }:tau) & ({ G (o5[t]:bv[1] = o5[t-1]:bv[1]) }:tau' | { G (o5[t]:bv[1] = 1) }:tau) & ({ G (o6[t]:bv[1] = o6[t-1]:bv[1]) }:tau' | { G (o6[t]:bv[1] = 1) }:tau) & ({ G (o7[t]:bv[1] = o7[t-1]:bv[1]) }:tau' | { G (o7[t]:bv[1] = 1) }:tau) & ({ G (o8[t]:bv[1] = o8[t-1]:bv[1]) }:tau' | { G (o8[t]:bv[1] = 1) }:tau) & ({ G (o9[t]:bv[1] = o9[t-1]:bv[1]) }:tau' | { G (o9[t]:bv[1] = 1) }:tau) & ({ G (o10[t]:bv[1] = o10[t-1]:bv[1]) }:tau' | { G (o10[t]:bv[1] = 1) }:tau) & ({ G (o11[t]:bv[1] = o11[t-1]:bv[1]) }:tau' | { G (o11[t]:bv[1] = 1) }:tau) & ({ G (o12[t]:bv[1] = o12[t-1]:bv[1]) }:tau' | { G (o12[t]:bv[1] = 1) }:tau) & ({ G (o13[t]:bv[1] = o13[t-1]:bv[1]) }:tau' | { G (o13[t]:bv[1] = 1) }:tau) & ({ G (o14[t]:bv[1] = o14[t-1]:bv[1]) }:tau' | { G (o14[t]:bv[1] = 1) }:tau) & ({ G (o15[t]:bv[1] = o15[t-1]:bv[1]) }:tau' | { G (o15[t]:bv[1] = 1) }:tau) & ({ G (o16[t]:bv[1] = o16[t-1]:bv[1]) }:tau' | { G (o16[t]:bv[1] = 1) }:tau) & { G (o2[t]:bv[1] = 0) }:tau
 	> F
 
-# After no run does this rule have a program: o6 and o7 were 0 at each step, so the once needs a step with
-# G F o5 = 1, and o5 is 0 from now on. So i1 is 0 and o1 is 1.
+# o5, o6 and o7 are 0 at every step of the value, so the once never holds. So i1 is 0 and o1 is 1.
 a_goal_inside_another_goal_of_a_value_is_never_met
 	open
 	right o1 1
@@ -1404,16 +1397,18 @@ a_goal_inside_another_goal_of_a_value_is_never_met_swapped
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O ((G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1) && (F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1))
 
-# After a past with o5 = 1 at some step the inner goal is met in both places, so i1 is not 0.
-one_goal_twice_in_a_value_is_met_after_some_run
-	right o1 0
+# The once starts with the value, where o5, o6 and o7 are 0. So i1 is 0.
+one_goal_twice_in_a_value_that_its_first_step_does_not_meet
+	open
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
 
 # Control: no goal inside the once.
-once_in_a_value_is_met_after_some_run
-	right o1 0
+once_in_a_value_that_its_first_step_does_not_meet
+	open
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O (o5[t]:bv[1] = 1)
@@ -1549,41 +1544,26 @@ not_below_a_value_that_no_program_always_avoids
 	right F
 	> valid { T }:tau <= { G (i1[t]:bv[1] = 0 -> o1[t]:bv[1] = 0) }:tau
 
-
-# After a past with 1 on o1 the once holds, and a program of the first value can write 0. The second
-# asks for 1 at the first step of the value.
-once_in_a_value_is_no_first_step
-	open
-	right F
+# The example of README, Comparing updates. The once starts with the value, so it asks for 1 at the
+# first step and then for nothing more.
+once_in_a_value_starts_at_its_first_step
+	right T
 	> valid { always O (o1[t]:bv[1] = 1) }:tau = { always ([t = 0] -> o1[t]:bv[1] = 1) }:tau
 
-# After one step the clock of the run is 1, and every program is in the value.
-run_clock_in_a_value_is_met_after_a_step
-	open
+# The once starts with the value, so it needs a 1 at its first step.
+once_beside_the_opposite_has_no_program
 	right F
-	> valid { G ([run >= 1]) }:tau = 0
-
-# The same past.
-run_clock_in_a_value_can_be_nonempty
-	open
-	right T
-	> sat { G ([run >= 1]) }:tau != 0
-
-# After a past with 1 on o1 a program that writes 0 meets both.
-once_beside_the_opposite_is_met_after_a_past
-	open
-	right T
 	> sat { O (o1[t]:bv[1] = 1) && G (o1[t]:bv[1] = 0) }:tau != 0
 
 # The same on an output of a run.
 once_beside_the_opposite_in_an_output
-	open
-	right o3 0
+	right o3 1
 	> run 1 steps G (o4[t]:tau = { O (o1[t]:bv[1] = 1) && G (o1[t]:bv[1] = 0) }:tau && (o3[t]:bv[1] = 1 <-> o4[t] = 0))
 
 # The same on u.
 once_beside_the_opposite_in_u
-	right o3 0
+	open
+	right o3 1
 	> run 1 steps G (u[t]:tau = { O (o2[t]:bv[1] = 1) && G (o2[t]:bv[1] = 0) }:tau && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 
 # A specification that is itself asked has no past.
@@ -1591,31 +1571,19 @@ once_in_a_specification_starts_at_step_0
 	right F
 	> sat O (o1[t]:bv[1] = 1) && G (o1[t]:bv[1] = 0)
 
-# Only where no step came before is the clock of the run 0 at a step of the value.
-u_that_only_the_empty_past_gives_a_program_is_not_0
-	open
-	right T
-	> sat G (u[t]:tau = { F ([run < 1] && o2[t]:bv[1] = 1) }:tau && u[t] != 0)
-
 # The same on another output.
 value_that_only_the_empty_past_gives_a_program_is_not_0
 	right T
 	> sat G (o4[t]:tau = { F ([run < 1] && o2[t]:bv[1] = 1) }:tau && o4[t] != 0)
 
-# After one step every program is in the value.
-u_that_only_a_later_start_gives_a_program_is_not_0
-	open
-	right T
-	> sat G (u[t]:tau = { G [run >= 1] }:tau && u[t] != 0)
-
-# The since is set at the second step and has to be cleared after it, by a 0, while the
-# last step before the value is 1. The past 0, 0, 0, 1 and then 1 at every step meet it.
+# Where the clock of the run has passed 1 at the first step of the value, the since never starts. Then
+# o2[-1] = 1 and a 1 at every step meet both rules.
 a_since_needs_a_reset_between_its_clock_and_the_fixed_bit
 	open
 	right T
 	> sat { G (o2[t]:bv[1] = o2[-1]:bv[1]) && G (((o2[t]:bv[1] = 1) S [run = 1]) <-> (o2[t]:bv[1] = 0)) }:tau != 0
 
-# The same as an offer: the comparison sees every past, not only the steps played.
+# The same as an offer in a run.
 a_live_offer_needs_a_reset_between_its_clock_and_the_fixed_bit
 	open
 	right o1 1
@@ -1623,62 +1591,61 @@ a_live_offer_needs_a_reset_between_its_clock_and_the_fixed_bit
 	> run 1 steps G (u[t] = i1[t] && ((u[t] != 0) <-> o1[t]:bv[1] = 1))
 	> G (o2[t]:bv[1] = o2[-1]:bv[1]) && G (((o2[t]:bv[1] = 1) S [run = 1]) <-> (o2[t]:bv[1] = 0))
 
-# With fewer than four steps before the value there is no room to clear the since.
-a_since_cannot_reset_on_the_bit_it_must_keep
-	right F
+# The clock of the run can stand at 2 or 3 at step 0 of the value. Then the since never starts, and a 1 at
+# every step meets both rules.
+a_since_need_not_reset_where_the_clock_has_passed_its_step
+	open
+	right T
 	> sat { G ([t = 0] -> [run < 4]) && G (o2[t]:bv[1] = o2[-1]:bv[1]) && G (((o2[t]:bv[1] = 1) S [run = 1]) <-> (o2[t]:bv[1] = 0)) }:tau != 0
 
-# The past 1, 0, 0, 0 and then 0.
-once_can_need_a_date_before_three_fixed_zeroes
-	open
-	right T
+# The once starts with the value, where o2 is 0. It does not see the steps before.
+once_has_no_date_before_three_fixed_zeroes
+	right F
 	> sat { G ([t = 0] -> (O (o2[t]:bv[1] = 1) && o2[t] = 0)) && o2[-1]:bv[1] = 0 && o2[-2]:bv[1] = 0 && o2[-3]:bv[1] = 0 }:tau != 0
 
-# Three steps before the value the read ahead is o2[-2], which is free.
-once_reading_ahead_can_need_the_third_past_date
-	open
-	right T
+# The once starts with the value and reads o2[1] there, which is 0.
+once_reading_ahead_does_not_reach_a_past_date
+	right F
 	> sat { G ([t = 0] -> O (o2[t+1]:bv[1] = 1)) && o2[-1]:bv[1] = 0 && o2[0]:bv[1] = 0 && o2[1]:bv[1] = 0 }:tau != 0
 
-# At step 0 of the value the once holds by itself, whatever o2[0] is.
+# At step 0 of the value the once holds by itself, whatever o2[0] is, and the clock of the run can have
+# passed 0 there.
 a_fixed_first_reply_below_once_is_shared_with_the_new_word
 	open
 	right T
 	> sat { G ([run >= 1]) && G ([t = 0] -> O (o2[t]:bv[1] = o2[0]:bv[1])) }:tau != 0
 
-# The four steps before the value are 1, 0, 1, 0.
-nested_onces_can_count_four_rows_before_local_zero
-	open
-	right T
+# A once in a value sees no step before its step 0. So [t < 0] never holds under it.
+nested_onces_count_no_step_before_local_zero
+	right F
 	> sat { G ([t = 0] -> O ([t < 0] && o2[t]:bv[1] = 0 && O (o2[t] = 1 && O (o2[t] = 0 && O (o2[t] = 1 && [run = 0]))))) }:tau != 0
 
-# The steps before the value have a smaller clock of the run than its first step.
+# The once sees no step before the value, so [t < 0] never holds under it.
 local_negative_time_cannot_reach_run_one_after_one_row
 	right F
 	> sat { G ([t = 0] -> ([run = 1] && O ([t < 0] && [run = 1]))) }:tau != 0
 
-# One step before the value i2[t-1] is i2[-2], a read before the first step. The two
-# values ask opposite bits of it.
-two_values_share_the_input_before_the_first_run_row
+# The clock of the run is 1 at the first step of the first value, and its once sees no step before. So
+# [run = 0] never holds there and the value is 0.
+once_in_a_value_after_step_0_of_the_run_sees_no_step_0
 	right T
 	> valid { G ([t = 0] -> ([run = 1] && O ([run = 0] && i2[t-1]:bv[1] = 1))) }:tau & { i2[-2]:bv[1] = 0 }:tau = 0
 
-# i2[-3] is another step than i2[-2].
-two_dates_before_the_first_run_row_can_disagree
-	open
-	right T
+# The clock of the run is 1 at the first step of the value, and the once sees no step before it. So
+# [run = 0] never holds there.
+once_has_no_date_before_the_first_step_of_a_value
+	right F
 	> sat { G ([t = 0] -> ([run = 1] && O ([run = 0] && i2[t-1]:bv[1] = 1))) }:tau & { i2[-3]:bv[1] = 0 }:tau != 0
 
-# With o2 = 0 at the step before the value the trigger fails, although o2[0] is 1.
-trigger_in_a_value_can_see_a_failure_before_local_zero
-	open
-	right F
+# The trigger starts with the value, so at step 0 it asks for o2[0] = 1 alone.
+trigger_in_a_value_sees_no_failure_before_local_zero
+	right T
 	> valid { F trigger (o2[t]:bv[1] = 1) }:tau = { o2[0]:bv[1] = 1 }:tau
 
-# The goal is met at the step before the value.
-a_goal_under_once_can_finish_before_local_zero
-	open
-	right T
+# The once starts with the value, and the goal needs an o2 = 1 there or later. The other rule forbids
+# it.
+a_goal_under_once_cannot_finish_before_local_zero
+	right F
 	> sat { O (F (o2[t]:bv[1] = 1)) && G (o2[t]:bv[1] = 0) }:tau != 0
 
 # A specification that is itself asked has no past.
