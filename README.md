@@ -6029,8 +6029,8 @@ A program that uses Tau as a library gives the inputs by name already (`take_ste
 
 A row that is no value of the stream's type, a blank one before the last value included, ends the
 run with an error at its step, and `tau` run on a specification file exits with code 1. No row is
-skipped or read as another value, since each belongs to its step. From the console, the value is
-asked for again.
+skipped or read as another value, since each belongs to its step. At a terminal the value is asked
+for again; from a pipe or a file a bad row stops the run with an error.
 
 For example,
 ```
