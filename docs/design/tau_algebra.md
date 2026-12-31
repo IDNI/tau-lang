@@ -129,7 +129,8 @@ step at which `u` takes the value. A copy made earlier keeps the text.
 For a marked value (`run_update`),
 `tau_ba::decide` reads each literal against the same past and candidate
 move before deciding the set or its complement. For a comparison this is
-a [known fault](../../CHANGELOG.md#known-faults): it should ask every past.
+a [known fault](../../CHANGELOG.md#known-faults): it should ask every value of
+the samples that the value reads by name.
 At the next step the update reads that move as step -1. While the outputs are open,
 `move_tests` keeps a condition on them for each answer. A witness
 against zero is a realizing program. Against one it is a program in
@@ -314,7 +315,9 @@ can sometimes decide `{ A } & { B }` separately.
 **The past is part of the value.** A constant can read steps before its first one:
 `{ always o1[t] = o1[t-1] }` as an update after `o1 = 1` asks for 1, after `o1 = 0` for 0.
 So a value is one set of programs *for each past*, a past being the values of the
-streams, inputs too, before step 0. The operations work past by past, and all the
+samples, inputs too, that the text reads by name before step 0. These are finitely
+many, fixed by the text. The past operators `O`, `H`, `S`, `T` begin at step 0 of the
+value and see none of them. The operations work past by past, and all the
 constants in a comparison share the past. For values on their own `=` and `<=`
 compare the sets for every past. `!=` asks for a difference at some
 past. On finite traces a fixed negative index still names a past
@@ -328,9 +331,8 @@ what the run has played.
 
 For a value carried to `u`, `read_with_run` lets a comparison at the
 move use the same history as revision. It should ask every past. In other
-comparisons a past operator and the clock `run` begin with the value, where
-they should see the past before it. Both are
-[known faults](../../CHANGELOG.md#known-faults). See
+comparisons the clock `run` begins with the value. That clock goes out of the language. See the
+[known faults](../../CHANGELOG.md#known-faults) and
 [Comparing updates](../../README.md#comparing-updates).
 
 A formula command refuses a bare value of type `tau`. For examples
@@ -466,9 +468,9 @@ the depth of the running specification.
 ## What is missing
 
 - A run compares a value on the way to `u` with the steps it has played
-  (`run_update`). It should ask every past. In other comparisons a past
-  operator and the clock `run` see no step before the value, and should. See
-  the [examples in the release notes](../../CHANGELOG.md#known-faults).
+  (`run_update`). It should ask every past. An update that is taken lets its past
+  operators see the steps played, and should not. See the
+  [examples in the release notes](../../CHANGELOG.md#known-faults).
 - Splitting an intersection for a verdict gives no program of the whole.
   `run` plays the compiled specification with all its predictions.
 - The [direct route](fixpoint_route.md) has no game for a compiled set that reads a step

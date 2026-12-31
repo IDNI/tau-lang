@@ -392,6 +392,12 @@ An update written at step s holds from step s+1, which is its own step 0.
 - `[t = 0]` in it is step s+1, `[t > 3]` counts from there. Constraints of the
   running specification keep their steps.
 - `o1[-1]` is the value at step s, `o1[-2]` the one before.
+- `O`, `H`, `S` and `T` in the update begin at its step 0. Of the steps before it the
+  update sees only those that it reads by name, as `o1[-2]` or `o1[t-1]`. The code
+  below still folds the steps played into such an operator (`past_as_outputs`,
+  `fold_run_history`). That is a [known fault](../../CHANGELOG.md#known-faults) of
+  this version. The past operators of the running specification go on with what they
+  remember.
 - `o1[t-1]` at step s+1 is the value played at step s. An update continues a run, so
   it can speak of what the run did: `always o1[t] != o1[t-1]` starts at once, and
   nothing waits until the update has a past of its own. The constant
