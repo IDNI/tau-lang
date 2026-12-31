@@ -182,17 +182,19 @@ a_local_floor_misses_one_argument_with_two_binders
 	> sat floor(z:f16):f16 := z. p()
 
 # README: "A result ... prints so that it reads back". The answer is written over
-# unsigned words here. Both texts say the same of every x, y and z.
+# unsigned words. It has to say the same as the question for every x, y and z.
 normalizing_a_maximum_keeps_the_conversion_inside_it
-	right T
+	right F
 	> overflow off
-	> valid all x, y, z ((max((int[5]) x:bv[4], y:int[5]) = z:int[5]) <-> (z = (int[5]) (bv[5]) (max(((bv[5]) (x:bv[4]+{ 16 }:bv[5])), ((bv[5]) ((bv[5]) y:int[5]+{ 16 }:bv[5])))+{ 16 }:bv[5])))
+	> n max((int[5]) <:x>:bv[4], <:y>:int[5]) = <:z>:int[5]
+	> sat !(%1 <-> max((int[5]) <:x>:bv[4], <:y>:int[5]) = <:z>:int[5])
 
 # The same of a minimum, after b is replaced by x.
 eliminating_a_word_keeps_the_conversion_inside_a_minimum
-	right T
+	right F
 	> overflow off
-	> valid all x, y, z ((ex b:bv[4] (b = x:bv[4] && min(y:int[5], (int[5]) b) = z:int[5])) <-> (z = (int[5]) (bv[5]) (min(((bv[5]) ((bv[5]) y:int[5]+{ 16 }:bv[5])), ((bv[5]) (x:bv[4]+{ 16 }:bv[5])))+{ 16 }:bv[5])))
+	> qelim ex b:bv[4] (b = <:x>:bv[4] && min(<:y>:int[5], (int[5]) b) = <:z>:int[5])
+	> sat !(%1 <-> min(<:y>:int[5], (int[5]) <:x>:bv[4]) = <:z>:int[5])
 
 # README: "`... ? ... : ...`" means "if ... then ... else ...". The only colon after the
 # middle T starts the else formula; it is no type annotation.

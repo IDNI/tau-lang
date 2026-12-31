@@ -5,7 +5,8 @@
 # - A comparison of `u` is that of any output of type `tau`: every past counts, and the
 #   steps a run has played do not.
 # - At the first step of an update `t` is 0 and `run` counts on; a read of `o1[-1]` in it
-#   sees the `o1` of the step that wrote it. A value that is compared starts at step 0.
+#   sees the `o1` of the step that wrote it. A value that is compared can begin after any
+#   past, the empty one included.
 # See ../check_regressions.cmake.
 
 # A program outside the set breaks it on some input. Writing 1 does: on the input 0 the
@@ -59,10 +60,11 @@ an_existential_set_can_copy_every_write_under_the_run_clock
 	right F
 	> valid ex x:tau u[0] = x & { G ([run >= 1]) }:tau
 
-# The factor is 0 here, so u[0] = 0 fits every later offer.
+# The factor is not 0: after a past of one step every program is in it. So u[0] would have to
+# know the offer of step 1.
 one_write_of_a_meet_can_require_predicting_the_next_offer
 	unplayed
-	right T
+	right F
 	> realizable u[0] = i1[1] & { G ([run >= 1]) }:tau
 
 # The factor is not 0, whatever o1[0] is. So u[0] would have to know the offer of step 1.
@@ -88,10 +90,10 @@ the_lower_end_of_an_interval_reads_the_write
 	right F
 	> sat o1[0]:bv[1] = 0 && { o1[-1]:bv[1] = 1 }:tau <= u[0] <= 0
 
-# Only o4[0] is passed to `u`. The value at step 1 is outside an update, starts with `run`
-# = 0 and is empty, so o4[1] = 0 holds.
+# Only o4[0] is passed to `u`. The value at step 1 is compared for every past. After a past of
+# one step it is not empty, so o4[1] = 0 fails.
 passing_the_first_value_does_not_make_the_second_an_update
-	right T
+	right F
 	> sat u[0] = o4[0]:tau && o4[1] = { G ([run >= 1]) }:tau && o4[1] = 0
 
 # Only stock[1].s goes to `u`. The set at step 0 is an ordinary value and not empty: some
@@ -103,10 +105,10 @@ the_other_value_of_a_tuple_member_keeps_its_free_past
 	> stock : Stock := out console
 	> sat u[1] = stock[1].s && stock[0].m(1) = 0 && stock[0].s = { stock[-1].m.b1 = 1 }:tau && stock[0].s != 0
 
-# The result that `n` stores says the same as what was typed. At step 0 `run` is 0, so
-# the value is 0.
+# The result that `n` stores says the same as what was typed. After a past of one step every
+# program is in it, so it is not 0.
 the_normal_form_of_a_clocked_write_still_requires_one
-	right T
+	right F
 	> n u[0] = { G ([run >= 1]) }:tau
 	> sat %1 && u[0] = 0
 
@@ -164,10 +166,10 @@ this_is_supplied_even_when_only_the_write_reads_it
 	right o1 0
 	> run 1 steps u[0] = { this[-1] = 0 }:tau && (o1[0]:bv[1] = 1 <-> u[0] = 0)
 
-# Only the second offer goes to `u`. The first starts at step 0, fails there, and so is
-# the empty set.
+# Only the second offer goes to `u`. The first is compared for every past. After a past of one
+# step every program is in it, so it is not the empty set.
 only_the_second_offer_is_an_update
-	right o1 1
+	right o1 0
 	> i1:tau := in console
 	> run 2 steps u[1] = i1[1] && (o1[0]:bv[1] = 1 <-> i1[0] = 0)
 	> G ([run >= 1])
@@ -175,7 +177,7 @@ only_the_second_offer_is_an_update
 
 # The same where a time constraint says which offer goes to u.
 only_the_offer_under_its_clock_is_an_update
-	right o1 1
+	right o1 0
 	> i1:tau := in console
 	> run 2 steps G ([t = 1] -> u[t] = i1[t]) && (o1[0]:bv[1] = 1 <-> i1[0] = 0)
 	> G ([run >= 1])

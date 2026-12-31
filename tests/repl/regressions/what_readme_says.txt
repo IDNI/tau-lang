@@ -97,23 +97,23 @@ u_differs_in_a_run_from_a_value_that_is_one_after_some_pasts_only
 	right o3 0 0 0
 	> run 3 steps G (o2[t]:bv[1] = 1 && u[t] = { o2[-1]:bv[1] = 1 }:tau && (o3[t]:bv[1] = 1 <-> u[t] = 1))
 
-# "A value that is compared starts at step 0." A program that begins with 0 on o2 is no
+# After no step at all the once has nothing before it. A program that begins with 0 on o2 is no
 # member, so the value is not 1.
 once_in_a_value_for_u_starts_at_step_zero
 	open
 	right o3 0
 	> run 1 steps G (o2[t]:bv[1] = 1 && u[t] = { G (O (o2[t]:bv[1] = 1)) }:tau && (o3[t]:bv[1] = 1 <-> u[t] = 1))
 
-# A program that keeps o2 at 0 meets the guard, whatever the run has played.
+# After a past with o2 at 1 the guard asks for o1 at 0, which this offer does not. So it is not
+# below the guard, whatever the run has played.
 an_offer_is_compared_for_every_past_also_by_inclusion
 	open
-	right o3 1
+	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (o2[t]:bv[1] = 1 && ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? (u[t] = i1[t] && o3[t]:bv[1] = 1) : (u[t] = 0 && o3[t]:bv[1] = 0)))
 	> G (o2[t]:bv[1] = 0)
 
-# From step 0 on `run` is 0 at step 0 alone, where o9 has one value. So no program meets
-# both tests.
+# `run` is 0 at one step alone, where o9 has one value. So no program meets both tests.
 two_tests_at_the_first_step_of_the_run_contradict_in_an_offer
 	open
 	right o3 1

@@ -1614,11 +1614,11 @@ part_of_a_constant_that_ends_after_one_step
 	> k() := 0:bv[1]
 	> sat { G (!(o2[t+1]:bv[1] = k()) && !(o2[t+1]:bv[1] = 1)) }:tau != 0
 
-# Together they have no program, though they share no stream. A constant that
-# calls a definition is the one that is decided in parts.
+# The second part allows one step only. A past with both values on o1 meets the onces of the first
+# part there, so the value is not 0. A constant that calls a definition is the one that is decided in parts.
 parts_of_a_constant_that_share_the_end_of_the_trace
 	flags --ltl-semantics finite
-	right F
+	right T
 	> k() := 0:bv[1]
 	> sat { G ((F (o1[t]:bv[1] = 1) || once (o1[t]:bv[1] = 1)) && (F (o1[t]:bv[1] = 0) || once (o1[t]:bv[1] = 0))) && G (!(o2[t+1]:bv[1] = k()) && !(o2[t+1]:bv[1] = 1)) }:tau != 0
 
@@ -3510,54 +3510,48 @@ two_goals_with_the_steady_one_beside_the_once
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && ((G F (o5[t]:bv[1] = 1) && O (F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1)) || O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && o7[t]:bv[1] = 1))
 
-# Control: the once starts with the value, where o5 and o6 are 0. So i1 is 0, whatever o7 is.
+# Control: after a past with o7 = 1, and o5 = 1 at that step or after it, i1 is not 0.
 two_goals_that_some_run_meets
 	flags --time-limit 20 --memory-limit 1024
-	right o1 1
+	right o1 0
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
 
 # The run asks o1 = 1 exactly where the input of type tau is 0, and a value of type tau is 0 where it has
-# no program. A value that is compared starts at step 0, where the clock of the run is 0, so [run >= 2]
-# leaves none: o1 = 1. The chain must not be played to see it. G F G F a says what G F a says.
+# no program after any past. Here one has: after two steps with o6 at 0 and one of them with o5 and o7
+# at 1 a program keeps o5 and o6 at 0. The chain must not be played to see it. G F G F a says what G F a says.
 goals_in_turn_below_a_once_over_a_long_chain_of_always_eventually
 	flags --time-limit 8 --memory-limit 512
-	right o1 1
+	right o1 0
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G ([run >= 2] && o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F G F G F G F G F G F G F G F G F G F G F G F G F G F G F G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
 
-# A value that is compared starts at step 0, where the clock of the run is 0. So [run >= 1] fails
-# there and i1 is 0. As an update after step 0 it has a program.
+# After a past of one step the clock run is 1, so [run >= 1] holds in each of these
+# and the rest of the text decides whether the value has a program. It has one: o1 = 0.
 four_rules_turns_beside_an_invariant_inside_since_with_the_first_step
-	right o1 1
+	right o1 0
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> (G [run >= 1]) && ((G (o2[t]:bv[1] = 1)) S ([t = 0] && (G F (o3[t]:bv[3] = 0)) && (all x:bv[3] F (o3[t]:bv[3] = x))))
 
-# A value that is compared starts at step 0, where the clock of the run is 0. The rule on the
-# clock fails there, so the value is 0.
 goals_of_width_1_beside_a_clock_of_two_with_the_first_step
-	right o1 1 1
+	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (G [run >= 1]) && (O (o2[t]:bv[1] = 1)) && (all x:bv[1] F (O (o3[t]:bv[1] != x && (O (o2[t]:bv[1] = 1)))))
 	> F
 
-# A value that is compared starts at step 0, where the clock of the run is 0. The rule on the
-# clock fails there, so the value is 0.
 apart_once_with_a_future_for_each_word_after_two_steps_with_the_first_step
-	right o1 1 1
+	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> (G [run >= 1]) && (O (o2[t]:bv[1] = 1)) && (all x:bv[4] ((F (o3[t]:bv[4] != x)) || (O (o3[t]:bv[4] != x && (O (o2[t]:bv[1] = 1))))))
 	> F
 
-# A value that is compared starts at step 0, where the clock of the run is 0. The rule on the
-# clock fails there, so the value is 0.
 goal_in_the_past_only_the_clock_with_the_first_step
-	right o1 1 1
+	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> always (o2[t]:bv[1] = 0 && ([run >= 1]))

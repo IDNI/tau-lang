@@ -27,23 +27,20 @@ a_definition_inside_a_console_value_is_not_a_named_input_line
 	> i1[0]:tau = i1[0] && { p() := F. p() }:tau = 0
 	> F
 
-# Can the change in o2 make o4[1] and o4[2] differ? Only o4[0] goes
-# to u. "Comparing updates" says "A value that is compared starts at
-# step 0." In "Program-level combination of specifications", "Both
-# operands of a comparison use the same past." For each past the two
-# values test the same o2[-1]. They both contain every program
-# if it is 1 and none if it is 0. The implication is valid.
+# Can the change in o2 make o4[1] and o4[2] differ? Only o4[0] goes to u. "Comparing updates"
+# says that neither the steps a run has played nor its step change a comparison. In "Program-level
+# combination of specifications", "Both operands of a comparison use the same past." For each past
+# the two values test the same o2[-1]. They both contain every program if it is 1 and none if it
+# is 0. The implication is valid.
 only_the_first_sample_is_an_update_the_next_two_hold_the_same_value
 	right T
 	> valid (u[0] = o4[0]:tau && o2[1]:bv[1] = 0 && o2[2] = 1 && o4[1] = { o2[-1]:bv[1] = 1 }:tau && o4[2] = { o2[-1]:bv[1] = 1 }:tau) -> o4[1] = o4[2]
 
-# Can o5[0] be nonempty when o2[0] is 0? The equalities linking o5 to
-# u concern step 1 alone. Set o5[1], o4[1] and u[1] all to 0.
-# "Comparing updates" says "A value that is compared starts at step 0."
-# For o5[0], "Program-level combination of specifications" says
-# "`x != 0` asks for one past and one program in the set there."
-# Choose a past with o2[-1] = 1. Every program meets that test, even
-# one that writes 0 at step 0. This satisfies all the requirements.
+# Can o5[0] be nonempty when o2[0] is 0? The equalities linking o5 to u concern step 1 alone. Set
+# o5[1], o4[1] and u[1] all to 0. For o5[0], "Program-level combination of specifications" says
+# "`x != 0` asks for one past and one program in the set there." Choose a past with o2[-1] = 1.
+# Every program meets that test, even one that writes 0 at step 0. This satisfies all the
+# requirements.
 two_copies_at_step_one_do_not_freeze_a_value_at_step_zero
 	unplayed
 	right T
@@ -61,14 +58,11 @@ an_ordinary_value_keeps_its_past_beside_the_last_finite_update
 	right F
 	> realizable G [t < 2] && F [t = 1] && o2[0]:bv[1] = 0 && o4[0]:tau = { o2[-1]:bv[1] = 1 }:tau && o4[0] = 0 && u[1] = o4[1]
 
-# At step 2, O asks whether "φ held at some step up to now" ("Full LTL
-# operators", "Grammar"). The test t = 1 leaves just step 1 to try.
-# Only o4[0] goes to u. By "Comparing updates", "A value that is
-# compared starts at step 0." Thus o4[1] tests o2[-1] in its own past.
-# When that bit is 1 every program passes, even though the run has
-# o2[1] = 0. By "Program-level combination of specifications",
-# "`x = y` and `x <= y` must hold for every past." Thus o4[1] cannot
-# equal 0 and the goal is impossible.
+# At step 2, O asks whether "φ held at some step up to now" ("Full LTL operators", "Grammar").
+# The test t = 1 leaves just step 1 to try. Only o4[0] goes to u, so o4[1] tests o2[-1] in a past
+# of its own. When that bit is 1 every program passes, even though the run has o2[1] = 0. By
+# "Program-level combination of specifications", "`x = y` and `x <= y` must hold for every past."
+# Thus o4[1] cannot equal 0 and the goal is impossible.
 once_cannot_find_an_empty_sample_after_the_only_write
 	unplayed
 	right F
@@ -84,13 +78,11 @@ two_writes_of_one_stored_rule_freeze_different_samples
 	right o1 0 0 1 0
 	> run 4 steps G (o1[t]:bv[1] = 0) && o2[0]:bv[1] = 0 && o2[1] = 1 && o2[2] = 0 && o4[0]:tau = { o1[0]:bv[1] = o2[-1]:bv[1] }:tau && u[1] = o4[0] && u[2] = o4[0]
 
-# Does the 1 already played on o2 make the rule on i1[1] true for
-# every program? Only i1[2] goes to u. "Comparing updates" says
-# "A value that is compared starts at step 0." At that first step,
-# O can only use the step itself. G O therefore requires o2[0] = 1
-# of each program in the set. A program that always writes 0 is
-# excluded, so i1[1] != 1 and the equivalence forces o1[1] = 1.
-# The rule leaves o1[0] free.
+# Does the 1 already played on o2 make the rule on i1[1] true for every program? Only i1[2] goes to
+# u. "Comparing updates" says that a value that is compared can begin after any past, the empty one
+# included. There O can only use the step itself, so G O requires o2[0] = 1 of each program in the
+# set. A program that always writes 0 is excluded, so i1[1] != 1 and the equivalence forces
+# o1[1] = 1. The rule leaves o1[0] free.
 the_middle_console_value_does_not_inherit_once_from_the_run
 	right o1 x 1
 	> i1:tau := in console

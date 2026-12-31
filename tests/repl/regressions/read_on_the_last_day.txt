@@ -153,10 +153,9 @@ last_day_a_call_in_a_rule_takes_the_domain_too
 	right T
 	> sat J(x:bv[1]) := <:r>(x) = 1:sbf. J(1) && <:r>:hemi<bv[1],sbf>(1:bv[1]) = 1:sbf
 
-# A value that is compared starts at step 0, where `run` is 0. So this one is 0 at
-# every step.
+# After a past of two steps `run` is at least 2 for good, so this value is not 0.
 last_day_the_run_clock_cannot_stay_at_zero
-	right T
+	right F
 	> sat G (u[t] = { G ([run >= 2]) }:tau && u[t] = 0)
 
 # The same value never equals 1, also at a later step.
@@ -164,9 +163,8 @@ last_day_the_run_clock_crosses_two
 	right F
 	> sat G (u[t] = { G ([run >= 2]) }:tau && (u[t] = 1 <-> [t > 0]))
 
-# README: "A value that is compared starts at step 0." The clock is 0 there, so the written
-# value is 0 and never 1, and the rule can be kept. As an update it has no program after step 0
-# and is not taken.
+# After no step at all the clock is 0 and the written value has no program. So it is never 1, and
+# the rule can be kept. As an update after step 0 it has none either and is not taken.
 last_day_no_first_move_when_the_clock_forbids_the_second
 	open
 	right o1 0 0

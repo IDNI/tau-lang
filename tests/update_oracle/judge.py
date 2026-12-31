@@ -286,16 +286,39 @@ class Update(Judge):
     def nonempty(self):
         """Whether the value has a program after some past, as a comparison asks.
 
-        README, Comparing updates: "A value that is compared starts at step 0."
-        What a run has played is not asked. The clock `run` and the past operators
-        begin at step 0, and each sample before it is one unknown bit.
+        README, Comparing updates: a value that is compared can begin after any past,
+        the empty one included. The clock `run` and the past operators see that past,
+        and each sample before it is one unknown bit. A past longer than the clocks
+        and the lookbacks of the value tells it nothing new.
         """
-        dates = {(t + f[2][1] if f[2][0] == 't' else f[2][1], f[1])
-                 for f in parts(self.f) if f[0] == 'io' for t in range(self.window + 1)}
-        before = sorted(key for key in dates if key[0] < 0)
-        self.past, self.warm = {}, 0
-        rows = {t: {} for t in range(min((t for t, _ in before), default=0), 0)}
-        return any(self.game([past], 0, ())[0] == TAKEN for past in self.completions(rows, before))
+        reads = [(name, base, offset) for _, name, (base, offset), _ in
+                 (f for f in parts(self.f) if f[0] == 'io')]
+        looks_back = any(f[0] in PAST for f in parts(self.f))
+        clocks = [f[2] for f in parts(self.f) if f[0] == 'run']
+        longest = max([0, *(c + 1 for c in clocks), *([2] * looks_back)]) + max(
+            [0, *(-offset for _, _, offset in reads)]) * (looks_back and bool(clocks))
+        for n in range(longest + 1):
+            self.past, self.warm = dict.fromkeys(range(-n, 0), {}), -n if looks_back else 0
+            before = sorted({(date, name) for name, base, offset in reads
+                             for t in (range(self.warm, self.window + 1) if base == 't' else (0,))
+                             for date in (t + offset,) if date < 0})
+            rows = {t: {} for t in range(min((t for t, _ in before), default=0), 0)}
+            seen = set()
+            for past in self.completions(rows, before):
+                if not self.delay:
+                    # Nothing but the operators' memory and the samples in reach is left of a past.
+                    flags = self.blank
+                    for t in range(self.warm, 0):
+                        keys = {id(f): self.comparison(f, past, t) for f in self.atoms}
+                        flags = self.tick(flags, past, t, keys, {})
+                    key = flags, tuple(past[t][name] for t, name in before
+                                       if any(t >= offset for s, _, offset in reads if s == name))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                if self.game([past], 0, ())[0] == TAKEN:
+                    return True
+        return False
 
     def depends(self, past, alternate):
         # README: refused where a choice of these values changes its truth

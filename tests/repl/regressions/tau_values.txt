@@ -163,20 +163,21 @@ condition_over_two_rules_one_ahead_distributed
 	right T
 	> valid { always (!(o1[t]:sbf = 1) || (o2[t-1]:sbf = 1 && o3[t+1]:sbf = 1)) }:tau = { always ((!(o1[t]:sbf = 1) || o2[t-1]:sbf = 1) && (!(o1[t]:sbf = 1) || o3[t+1]:sbf = 1)) }:tau
 
-# At step 0 the since needs o2[0] = 0.
+# After a past that ends with o2 = 0 a program meets the since by o1 = 0 and starts with
+# o2[0] = 1. So the meet is not empty.
 three_values_since_look_back_and_step_0
 	needs ltlsynt
-	right T
+	right F
 	> valid {always (o1[t]:bv[1] = 0 S o2[t]:bv[1] = 0)}:tau & {always o3[t]:bv[1] = o3[t-1]:bv[1]}:tau & {o2[0]:bv[1] = 1}:tau = 0
 
 constant_and_a_once_in_one_value
 	right T
 	> sat { (o1[0]:bv[1] = <:c>) && (O o2[t]:bv[1] = 1) }:tau != 0
 
-# At step 0 the until itself needs o3 = 0 or o2 = 0, so the first value lies in
-# the one whose complement is met.
+# After a past with o2 = 0 the once holds, and a program can still start with both o2 and o3
+# other than 0. So the meet is not empty.
 three_values_once_until_against_step_0
-	right T
+	right F
 	> valid {once ((o3[t]:sbf = 0) U (o2[t]:sbf = 0))}:tau & {o2[0]:sbf = 0 || o3[0]:sbf = 0}:tau' & {sometimes ([t > 0] && o2[t]:sbf != o2[t-1]:sbf)}:tau' = 0
 
 # o1[0] = 1 and o2[0] = 1 break both sides of the or.
@@ -263,9 +264,9 @@ two_spellings_of_16_rules
 	right T
 	> sat { (always o1[t]:bv[1] = i1[t]:bv[1]) && (always o2[t]:bv[1] = i2[t]:bv[1]) && (always o3[t]:bv[1] = i3[t]:bv[1]) && (always o4[t]:bv[1] = i4[t]:bv[1]) && (always o5[t]:bv[1] = i5[t]:bv[1]) && (always o6[t]:bv[1] = i6[t]:bv[1]) && (always o7[t]:bv[1] = i7[t]:bv[1]) && (always o8[t]:bv[1] = i8[t]:bv[1]) && (always o9[t]:bv[1] = i9[t]:bv[1]) && (always o10[t]:bv[1] = i10[t]:bv[1]) && (always o11[t]:bv[1] = i11[t]:bv[1]) && (always o12[t]:bv[1] = i12[t]:bv[1]) && (always o13[t]:bv[1] = i13[t]:bv[1]) && (always o14[t]:bv[1] = i14[t]:bv[1]) && (always o15[t]:bv[1] = i15[t]:bv[1]) && (always o16[t]:bv[1] = i16[t]:bv[1]) }:tau = { (always (o16[t]:bv[1] & i16[t]:bv[1]) | (o16[t]:bv[1]' & i16[t]:bv[1]') = 1) && (always (o15[t]:bv[1] & i15[t]:bv[1]) | (o15[t]:bv[1]' & i15[t]:bv[1]') = 1) && (always (o14[t]:bv[1] & i14[t]:bv[1]) | (o14[t]:bv[1]' & i14[t]:bv[1]') = 1) && (always (o13[t]:bv[1] & i13[t]:bv[1]) | (o13[t]:bv[1]' & i13[t]:bv[1]') = 1) && (always (o12[t]:bv[1] & i12[t]:bv[1]) | (o12[t]:bv[1]' & i12[t]:bv[1]') = 1) && (always (o11[t]:bv[1] & i11[t]:bv[1]) | (o11[t]:bv[1]' & i11[t]:bv[1]') = 1) && (always (o10[t]:bv[1] & i10[t]:bv[1]) | (o10[t]:bv[1]' & i10[t]:bv[1]') = 1) && (always (o9[t]:bv[1] & i9[t]:bv[1]) | (o9[t]:bv[1]' & i9[t]:bv[1]') = 1) && (always (o8[t]:bv[1] & i8[t]:bv[1]) | (o8[t]:bv[1]' & i8[t]:bv[1]') = 1) && (always (o7[t]:bv[1] & i7[t]:bv[1]) | (o7[t]:bv[1]' & i7[t]:bv[1]') = 1) && (always (o6[t]:bv[1] & i6[t]:bv[1]) | (o6[t]:bv[1]' & i6[t]:bv[1]') = 1) && (always (o5[t]:bv[1] & i5[t]:bv[1]) | (o5[t]:bv[1]' & i5[t]:bv[1]') = 1) && (always (o4[t]:bv[1] & i4[t]:bv[1]) | (o4[t]:bv[1]' & i4[t]:bv[1]') = 1) && (always (o3[t]:bv[1] & i3[t]:bv[1]) | (o3[t]:bv[1]' & i3[t]:bv[1]') = 1) && (always (o2[t]:bv[1] & i2[t]:bv[1]) | (o2[t]:bv[1]' & i2[t]:bv[1]') = 1) && (always (o1[t]:bv[1] & i1[t]:bv[1]) | (o1[t]:bv[1]' & i1[t]:bv[1]') = 1) }:tau
 
-# At step 0 the since needs o4[1] = 1.
+# The step before the start can be the witness of the since, with o4[0] = 1 after it.
 once_and_since_against_two_fixed_steps
-	right F
+	right T
 	> sat { (((((((o3[t]:bv[1] = 0) -> (o4[t]:bv[1] = 0)) W (o4[t]:bv[1] = 0)) && (((o3[t]:bv[1] = 0) || ([t >= 1] && (o2[t-1]:bv[1] = 1))) S (o4[t+1]:bv[1] = 1))) && (o4[1]:bv[1] = 0)) && (o1[1]:bv[1] = 1)) && (o4[2]:bv[1] = 0)) }:tau != 0
 
 # o2 = 0 at every step is in the first value and not in the second.
@@ -1397,17 +1398,16 @@ a_goal_inside_another_goal_of_a_value_is_never_met_swapped
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O ((G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1) && (F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1))
 
-# The once starts with the value, where o5, o6 and o7 are 0. So i1 is 0. As an update after a
-# step with o5 = 1 it has a program.
+# After a past with o5 = 1 at some step the inner goal is met in both places, so i1 is not 0.
 one_goal_twice_in_a_value_is_met_after_some_run
-	right o1 1
+	right o1 0
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
 
 # Control: no goal inside the once.
 once_in_a_value_is_met_after_some_run
-	right o1 1
+	right o1 0
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O (o5[t]:bv[1] = 1)

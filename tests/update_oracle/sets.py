@@ -62,8 +62,42 @@ class Prefix(Judge):
                 self.term(right, rows, t, ('bv', 1))) == (op == '=')
 
 
-def bounded_cells(texts, past=None):
-    """Sets of possible membership masks at each node of the input tree."""
+# While a question is chosen, no step comes before a value. Its answer is then worked out with
+# every past, so what a comparison asks decides the answers of the file and never its questions.
+choosing = False
+
+
+def drawn(make, rng):
+    """The answer from step 0 alone and the row of the question that @p make draws, or None."""
+    global choosing
+    state, choosing = rng.getstate(), True
+    first = make(rng)
+    choosing = False
+    if first is None:
+        return None
+    rng.setstate(state)
+    return first[1], make(rng)
+
+
+def dated(f, n):
+    """The formula @p f of date n written for date 0: its clock and its fixed reads move."""
+    if not isinstance(f, tuple):
+        return f
+    if f[0] == 'con':
+        return ('con', f[1], f[2] + n)
+    if f[0] == 'io' and f[2][0] != 't':
+        return ('io', f[1], (f[2][0], f[2][1] + n), *f[3:])
+    return tuple(dated(g, n) for g in f)
+
+
+def bounded_cells(texts, past=None, asked=False):
+    """Sets of possible membership masks at each node of the input tree.
+
+    Without @p past the values are compared: they begin after any past, the empty one
+    included, and a past operator sees it. No past of more than three steps leaves an
+    operator here in a state that a shorter one does not, and two are enough where the
+    operator reads ahead. A specification that is itself @p asked starts at step 0.
+    """
     formulas, types = [], {}
     for text in texts:
         p = Parser(text.replace('[]', 'G').replace('<>', 'F'), types)
@@ -71,24 +105,44 @@ def bounded_cells(texts, past=None):
         if p.peek()[0]:
             raise ValueError(text)
         formulas.append(formula)
+    operators = [f for f in parts(fold('&&', formulas)) if f[0] in ('O', 'H', 'S')]
+    ahead = any(g[0] in 'GFURW' or g[0] == 'io' and g[2][0] == 't' and g[2][1] > 0
+                for f in operators for g in parts(f))
+    longest = 0 if past is not None or asked or choosing or not operators else 2 if ahead else 3
+    cells = set()
+    for n in range(longest + 1):
+        cells |= cells_after(n, formulas, types, past, ahead)
+    return frozenset(cells)
+
+
+def cells_after(n, formulas, types, past, ahead):
+    """The cells of @p formulas asked at date n, after n steps that the outputs and the
+    inputs filled in any way. Of two pasts with which every operator stands the same and
+    that end alike one is enough, unless an operator reads @p ahead."""
+    if n:
+        formulas = [('F', ('&&', ('con', '=', n), dated(f, n))) for f in formulas]
     columns = [Prefix(f, types) for f in formulas]
     nodes = list(parts(fold('&&', formulas)))
     constants = sorted({f[1] for f in nodes if f[0] == 'uc'})
     reads = [(f[1], *f[2]) for f in nodes if f[0] == 'io']
-    old = sorted({(name, j) for name, kind, i in reads
-                  for j in (range(i, 0) if kind == 't' else [i]) if j < 0})
     # Live calls here use only direct reads of already played samples.
     # Update handles gaps and past operators over the played prefix.
+    names = sorted({name for name, _, _ in reads})
+    old = sorted({(name, j) for name, kind, i in reads
+                  for j in (range(i, 0) if kind == 't' else [i]) if j < 0}
+                 | {(name, j) for name in names for j in range(n)})
     history = {} if past is None else dict(enumerate(past, -len(past)))
     if past is not None:
         old = []
     end = max(f[2] + (f[1] != '<') for f in nodes if f[0] == 'con')
     horizon = max([end] + [i + (end if k == 't' else 1) for _, k, i in reads])
-    names = sorted({n for n, _, _ in reads})
     inputs, outputs = (columns[0].steps([n for n in names if n.startswith(d)])
                        for d in ('i', 'o'))
     full = (1 << len(columns)) - 1
-    rows = {}
+    rows, met = {}, set()
+    memory = [Prefix(('F', ('&&', ('con', '=', n - 1), f)), types)
+              for f in nodes if n and not ahead and f[0] in ('O', 'H', 'S')]
+    reach = n + min([0, *(i for _, kind, i in reads if kind == 't')])
 
     def tables(t):
         if t == horizon:
@@ -104,17 +158,26 @@ def bounded_cells(texts, past=None):
 
     cells = set()
     for bits in product(BITS, repeat=len(constants) + len(old)):
-        for col in columns:
+        for col in columns + memory:
             col.consts = dict(zip(constants, bits))
             col.past = history
-        for (n, j), bit in zip(old, bits[len(constants):]):
-            history.setdefault(j, {})[n] = bit
+        rows.clear()
+        for (name, j), bit in zip(old, bits[len(constants):]):
+            (rows if j >= 0 else history).setdefault(j, {})[name] = bit
+        if memory:
+            fixed = {(name, i) for name, kind, i in reads if kind != 't'}
+            state = (bits[:len(constants)], *(f.holds(rows) for f in memory),
+                     *(bit for key, bit in zip(old, bits[len(constants):])
+                       if key[1] >= reach or key in fixed))
+            if state in met:
+                continue
+            met.add(state)
         # Intersections of any nonempty subfamily, never the empty meet.
         available = set()
-        for mask in tables(0):
+        for mask in tables(n):
             available.update({mask} | {mask & other for other in available})
         cells.update(tuple(mask >> i & 1 for i in range(len(columns))) for mask in available)
-    return frozenset(cells)
+    return cells
 
 
 def can_break(pg, positive, negative):
@@ -315,6 +378,8 @@ def draw_sets(rng, family):
         pattern = term + (' = 1' if verb == 'valid' else ' != 0')
         if rng.randrange(2):
             body = literal(body) + (' = 1' if verb == 'valid' else ' != 0')
+        else:
+            cells = bounded_cells(texts, asked=True)
     elif family == 'nested':
         # One writer can repeat a at every date. Its test against b is
         # closed at depth two, regardless of the bit chosen at depth one.
@@ -426,11 +491,11 @@ def draw_after(rng, live):
     # no-update prompt reply. No question about retention is needed.
     source = rng.choice(('u[t]', 'i1[t]'))
     test = rng.choice(('=', '!='))
-    # A comparison asks every past from step 0, whatever the run has played.
+    # A comparison asks every past, whatever the run has played.
     empty = not Update(text, past).nonempty()
     if not re.search(r'\brun\b|\b[OHS]\b', text):
         assert empty == (not any(row[0] for row in bounded_cells([text])))
-    why = 'From step 0 the offer has ' + ('no program after any past.' if empty else 'a program after some past.')
+    why = 'The offer has ' + ('no program after any past.' if empty else 'a program after some past.')
     signal = int(empty == (test == '='))
     spec = f'G ({O} = {I} && u[t] = i1[t] && (({source} {test} 0) <-> o1[t]:bv[1] = 1))'
     return (f'i2 is read and o2 copies it. {why}',
@@ -460,7 +525,7 @@ def draw_stream(rng):
         cells = bounded_cells([value, guard])
         partitions.append(cells)
         results.append(str(int(holds(pattern, cells))))
-    if len(set(results[delayed:])) == 1:
+    if choosing and len(set(results[delayed:])) == 1:
         return None
     why = describe(pattern, *partitions) + ' Read each result ' + (
         'one row later.' if delayed else 'at the same step.')
@@ -653,9 +718,9 @@ def later():
     """Seventeen questions of updates.txt and lasting_rule.txt, offered with a sufficient
     prefix. The reason of each is written by hand. Give every stream visited in the past a value.
 
-    Each body has no program from step 0, where a comparison starts: the clock forbids
-    the first steps, or an input decides. So o1 reports it equal to F at each step. All
-    witnesses at the later start can also write o6 = 1. The second question of each pair
+    Each body has a program after the past that the proof names, so it is not 0 and o1
+    reports that. All witnesses can also write o6 = 1, so the guard never forwards the
+    proposal and o1 observes the comparison alone. The second question of each pair
     offers the body with this demand, and o6 shows that the run has taken it.
     """
     gate = '((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0)'
@@ -671,8 +736,9 @@ def later():
             extras = ('input i2 ' + ' '.join(['0'] * n),)
         if compare:
             replies.append('F')
-        why = 'From step 0 no program meets it, so it is equal to F.'
-        answer = 'o1 ' + ' '.join(['1'] * len(replies))
+        # F equals 0 and no other value here. The body equals itself and is not 0.
+        answer = 'o1 ' + ' '.join(['0'] * (n - 1) + ['1', '0'] if compare else ['1'] * (n - 1) + ['0'])
+        why = f'It is compared after every past. One of {n} steps leaves it a program: ' + proof
         return name, (why, answer, (*setup, f'run {len(replies)} steps always ({spec})', *replies), extras)
 
     def take(name, body, proof, pins=(), n=2, compare=False, copy=False):
@@ -793,10 +859,11 @@ def corpus(seed):
                    'nested', 'quantify', 'calls', 'semantic', 'forever', 'after'):
         quota = Quota(16)
         for _ in quota.attempts(1000):
-            row = draw_after(rng, False) if family == 'after' else draw_sets(rng, family)
+            first, row = drawn(lambda r: draw_after(r, False) if family == 'after'
+                               else draw_sets(r, family), rng)
             if row[2:] in seen:
                 continue
-            if quota.take(row[1] == 'T'):
+            if quota.take(first == 'T'):
                 add(f'{family}_{sum(quota.count.values()):02}', row)
 
     for family, count, make in (
@@ -811,8 +878,8 @@ def corpus(seed):
     ):
         taken = 0
         for _ in range(1000):
-            row = make(rng)
-            if row and add(f'{family}_{taken+1:02}', row):
+            row = drawn(make, rng)
+            if row and add(f'{family}_{taken+1:02}', row[1]):
                 taken += 1
                 if taken == count:
                     break

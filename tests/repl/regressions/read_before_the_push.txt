@@ -490,11 +490,12 @@ conditional_without_a_solution_in_one_branch_is_a_predicate
 	right F
 	> sat all a:sbf ex y:sbf (a = 0 ? y = 0 : (y != 0 && y = 0))
 
-# Comparing updates (README): a value that is compared starts at step 0, and each
-# stream has one unknown value before it. Taking an update is a separate question.
+# Comparing updates (README): a value that is compared can begin after any past, the
+# empty one included, and each stream has one unknown value at each step before that past.
+# Taking an update is a separate question.
 
-# The once starts with the value: at step 0 a program writes o8 = 1 and the same bit on o9 and
-# o7. The other test reads o8 before that step, so a past that ends with 0 on o8 meets both.
+# After no step at all a program writes o8 = 1 and the same bit on o9 and o7. The other test reads
+# o8 before that step, where the unknown value can be 0. So the offer is not 0.
 once_with_a_first_output_still_implies_its_other_conjunct
 	right o3 0
 	> i1:tau := in console
@@ -539,10 +540,10 @@ once_and_a_direct_read_agree_on_a_bound_name
 	> ex x:bv[1] (O ([run = 0] && o9[t]:bv[1] = x) && o7[0]:bv[1] = x)
 	> ex x:bv[1] (o9[-1]:bv[1] = x && o7[0]:bv[1] = x)
 
-# A future test can depend on the continuation. It cannot change
-# [run >= 2] at the start of this update, which is run step 1.
+# After a past of two steps whose first had o9 equal to o7[0], a program that writes o6 = 1 is in
+# the offer. So the offer is not empty.
 a_future_in_once_cannot_postpone_the_start_of_the_update
-	right o3 1
+	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
 	> G ([run >= 2]) && O ([run = 0] && o9[t]:bv[1] = o7[0]:bv[1] && F ([run > 0] && o6[t]:bv[1] = 1))
@@ -697,8 +698,8 @@ a_dated_equality_and_its_negation_cover_every_program
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 1) <-> o3[t]:bv[1] = 1))
 	> O ([run = 0] && o8[t]:bv[1] = o9[t]:bv[1]) || !(o8[-1]:bv[1] = o9[-1]:bv[1])
 
-# A value that is compared starts at step 0, where the clock `run` is 0. So the
-# written clock empties the set, and it equals 0.
+# After no step at all the clock `run` is 0 and the set is empty. After a step it holds the
+# programs for which <:c> is 1. So it is neither 0 nor 1.
 a_call_can_leave_a_constant_beside_the_written_clock
-	right F
+	right T
 	> sat G (u[t] = { J(x:bv[1]) := x = <:c>:bv[1]. J(1:bv[1]) && G ([run >= 1]) }:tau && u[t] != 0 && u[t] != 1)
