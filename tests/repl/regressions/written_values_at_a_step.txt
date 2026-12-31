@@ -126,17 +126,12 @@ two_equalities_can_both_require_the_empty_update
 	right no o2\[0\] +:=|no outputs in its move|no value of an output
 	> run 2 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0)
 
-# README, The time of an update. The two [-1] reads are of the very
-# first move at s = 0. Every choice of its outputs is open. Equal bits
-# give the same set, whether empty or full, again at s = 1.
+# The two values are not equal: after a past that ends with 1 on o2 and 0 on o4 the first has
+# every program and the second none. So u cannot be both, whatever the run writes, and no step
+# starts.
 two_written_values_can_choose_equal_outputs_on_every_move
-	right ends
-	right text o2\[0\] +:= [01]
-	right text o4\[0\] +:= [01]
-	right text o2\[1\] +:= [01]
-	right text o4\[1\] +:= [01]
-	right no o[24]\[0\] +:= 0.*o[24]\[0\] +:= 1|o[24]\[0\] +:= 1.*o[24]\[0\] +:= 0
-	right no o[24]\[1\] +:= 0.*o[24]\[1\] +:= 1|o[24]\[1\] +:= 1.*o[24]\[1\] +:= 0
+	right refused
+	right no o2\[0\] +:=
 	> run 2 steps G (u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = { o4[-1]:bv[1] = 1 }:tau)
 
 # The written value has every program after a past that ends with 1 on o2, so it is not 0,
@@ -322,11 +317,10 @@ wide_input_only_the_set_names_beside_a_step_of_the_new_program
 	> i2:bv[8] := in file("i2")
 	> run 3 steps G (u[t] = { o3[0]:bv[8] = i2[-1]:bv[8] }:tau && ((u[t] = { o3[0]:bv[8] = 0 }:tau) <-> o1[t]:bv[1] = 1))
 
-# i2 can be 0, and then the set is empty. No step starts.
+# The set has every program after a past that ends with 1 on i2, so it is not 0 and the run
+# starts.
 input_only_the_set_names_can_empty_it_run
-	right refused
-	right text Tau specification is unsat
-	right no o1\[0\] :=
+	right o1 1 1
 	input i2 1 1
 	> i2:bv[1] := in file("i2")
 	> run 2 steps G (u[t] = { i2[-1]:bv[1] = 1 }:tau && u[t] != 0 && o1[t]:bv[1] = 1)

@@ -1533,8 +1533,8 @@ a_past_operator_agrees_with_a_lookback_beside_a_stream_of_the_run
 	> (always !(O (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))) && o2[-1]:bv[1] = 1
 	> (always !(O (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1))) && o2[-1]:bv[1] = 0
 
-# The same rule, but i1 never reaches u. "A value passed to `u` is compared at the step that
-# writes it" (README, Comparing updates): this one is not, so its past operator starts with it.
+# The same rule, but i1 never reaches u. After a past that ends with the o2 it asks for each
+# value has a program, so none is 0.
 a_value_that_never_reaches_u_is_compared_from_its_step_zero
 	right o3 0 0
 	> i1:tau := in console
