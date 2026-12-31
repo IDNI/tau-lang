@@ -2945,7 +2945,9 @@ is settled at once. 0 never splits by this option. Tau can still test the
 sides of a union separately and split independent operands.
 
 Each member of the set fixes one value for each
-uninterpreted constant at that depth. A program in the union belongs to
+uninterpreted constant at that depth. A constant has one value for the whole run; constants
+that change with time, and one constant shared across depths of braces, are not supported.
+A program in the union belongs to
 one of the intersections with the same choices of constants. An expression
 none of whose operands reads an input,
 with no two complements in one intersection, is then decided as the plain
@@ -3035,8 +3037,8 @@ Elsewhere any other number needs none, as in `-5` and `-0.5`, but for the least 
 an `int[n]`, as `{-128}:int[8]`. A quantified term, a call
 with a `fallback` and a variable with the name of a temporal operator stand in parentheses
 behind a `-`, as in `-(fex x f(x))` and `-(G)`. Two `-` before a term do not touch: write
-`- -x` or `-(-x)`, and `y - -x`. `<-` is always the arrow of two formulas, so `x < -y`
-takes the space.
+`- -x` or `-(-x)`, and `y - -x`. For a specification too, `- - S` is `S`. `<-` is always the
+arrow of two formulas, so `x < -y` takes the space.
 
 ### Atomlessness and split streams
 
@@ -5349,7 +5351,8 @@ definition of the same head given in the REPL session (see
 [Functions, predicates and input/output stream variables](#functions-predicates-and-inputoutput-stream-variables))
 or registered through the API (`get_definition`), so its calls reach its own
 definition: after `rd_z(x) := x = 0` in the REPL,
-`sat rd_z(x) := x = 1. rd_z(1).` gives `T`.
+`sat rd_z(x) := x = 1. rd_z(1).` gives `T`. It holds for that command alone and is
+forgotten afterwards.
 
 A head takes only variables as its arguments, each with or without a type,
 as the grammar above says. A definition whose head holds anything else, a
@@ -7499,7 +7502,7 @@ can still be `applied`. The reasons of a refusal are:
 | `history` | depends on a missing or discarded sample, or needs a skipped input that no single move can handle | `o1[-9] = 1` at step 3, or `always o5[t]:sbf = i7[t-1]:sbf` with a new `i7` |
 | `not-taken` | could be kept, but the specification gave `u` the value 0 | a rule on `i0` at a step with `i1[t] = 0`, in a run of `always (i1[t]:sbf = 0 ? u[t] = 0 : u[t] = i0[t])` |
 | `parse` | is no formula | `always o1[t] = (` |
-| `failed` | was not decided; the report has the error | |
+| `failed` | was not decided; the report has the error (see below) | |
 
 What an update would break can be asked before it is given. In a program that uses Tau as a library,
 `preview` gives the answer `update` would give, and the statements given so far that would lose
@@ -7543,7 +7546,9 @@ not taken, and the run goes on with the next value. A row of a file cannot be gi
 is no formula, or conflicts, ends the run with the error (see [Streams](#streams)).
 
 No other update ends a run, whoever wrote it: one that is not decided, that takes too long or that
-Tau cannot compile is `failed`, its errors are printed as warnings, and the run goes on under its rules. Set
+Tau cannot compile is `failed`, its errors are printed as warnings, and the run goes on under its rules.
+That an update is `failed` because Tau could not decide it is a fault of Tau and not of the
+update: please report it. Set
 `update-time-limit` where others can send updates, to the seconds one may take: without a limit, an update that
 is hard to decide holds the run up. Under a `time-limit` or a `memory-limit` an update gets at most half
 of what is left of it, so that the run can go on after it.
