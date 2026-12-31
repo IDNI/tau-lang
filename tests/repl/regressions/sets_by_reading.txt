@@ -2,10 +2,10 @@
 # The sentences of README that decide most of them:
 # - The program chooses each output from the inputs up to its step.
 # - The complement of `{ S }:tau` contains the programs that break `S` on some input.
-# - A value passed to `u` is compared at the step that writes it, and all parts of a
-#   union or intersection use that same step.
+# - A comparison of `u` is that of any output of type `tau`: every past counts, and the
+#   steps a run has played do not.
 # - At the first step of an update `t` is 0 and `run` counts on; a read of `o1[-1]` in it
-#   sees the `o1` of the step that wrote it. A value outside an update starts at step 0.
+#   sees the `o1` of the step that wrote it. A value that is compared starts at step 0.
 # See ../check_regressions.cmake.
 
 # A program outside the set breaks it on some input. Writing 1 does: on the input 0 the
@@ -132,22 +132,24 @@ the_stored_proposal_freezes_the_bit_when_u_receives_it
 	right o1 0 0 1
 	> run 3 steps G (o1[t]:bv[1] = 0) && o2[0]:bv[1] = 0 && o2[1] = 1 && o4[0]:tau = { o2[-1]:bv[1] = 1 && o1[0]:bv[1] = 1 }:tau && u[1] = o4[0]
 
-# The stored value is asked something too: u[2] is not empty only where
-# o1[2] is 1, and o1 never changes, so the first move already plays 1.
+# The stored value has a program after a past that ends with 1 on o1, so it is not 0, and the
+# rule leaves o1 free.
 a_stored_update_that_must_not_be_empty_binds_the_bit_it_reads
-	right o1 1 1 1 1
+	right o1 0 0 0 0
 	> run 4 steps G (o4[t]:tau = { o1[-1]:bv[1] = 1 }:tau && ([t > 0] -> u[t] = o4[t-1] && o1[t]:bv[1] = o1[t-1]:bv[1]) && ([t > 1] -> u[t] != 0))
 
-# Here the bit is an input: the value 0 at step 1 leaves u[1] empty.
+# Here the bit is an input, and o1 copies it: the comparison asks nothing of either.
 a_stored_update_that_must_not_be_empty_asks_too_much_of_an_input
-	right text unsat
+	right o1 0 0 0
+	input i5 0 0 0
+	> i5:bv[1] := in file("i5")
 	> run 3 steps G (o1[t]:bv[1] = i5[t]:bv[1] && o4[t]:tau = { o1[-1]:bv[1] = 1 }:tau && ([t > 0] -> u[t] = o4[t-1] && u[t] != 0))
 
-# The offer brings the test of the definition in through o4 from step 1 on. The second
-# line of the file is 0, so u[1] is empty and o1[1] is 1.
+# The offer brings the test of the definition in through o4 from step 1 on. The set has a
+# program after a past that ends with 1 on i2, so u[1] is not 0, whatever the file says.
 the_new_rule_reads_the_input_in_the_session_definition_it_copies
 	open
-	right o1 x 1
+	right o1 x 0
 	input i2 1 0
 	> i2:bv[1] := in file("i2")
 	> i0:tau := in console
@@ -155,12 +157,11 @@ the_new_rule_reads_the_input_in_the_session_definition_it_copies
 	> run 2 steps u[0] = i0[0]
 	> G (u[t] = o4[t]:tau && o4[t] = c() && (o1[t]:bv[1] = 1 <-> u[t] = 0))
 
-# Tau supplies this[0]. The specification has a program for any set: write 1 if that set
-# is empty and 0 otherwise, and set the bit as asked. So this[0] is not empty, its
-# comparison with 0 fails, the write is empty and o1[0] is 1.
+# Tau supplies this[0], and the written set reads it at the step before the update. The
+# comparison asks every past, and there it can be 0. So the written set is not 0.
 this_is_supplied_even_when_only_the_write_reads_it
 	open
-	right o1 1
+	right o1 0
 	> run 1 steps u[0] = { this[-1] = 0 }:tau && (o1[0]:bv[1] = 1 <-> u[0] = 0)
 
 # Only the second offer goes to `u`. The first starts at step 0, fails there, and so is

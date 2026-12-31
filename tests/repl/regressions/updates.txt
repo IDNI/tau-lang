@@ -7253,7 +7253,7 @@ only_the_last_passing_proposal_sets_the_amount
 
 # After two steps o2 is 1 once, and o3 plays 0 and then 1: one of these words differs
 # from every given x.
-# At this offer only one step has been played, so G [run >= 2] already fails at the start.
+# The value is 0: it starts at step 0, where the clock of the run is 0, so G [run >= 2] fails.
 once_with_a_future_for_each_word_after_two_steps
 	right o1 1 1
 	slow
@@ -7264,14 +7264,14 @@ once_with_a_future_for_each_word_after_two_steps
 
 # After two steps o3 plays every word again and again, so the right side of the since holds
 # at the first step of the update.
-# At this offer only one step has been played, so G [run >= 2] already fails at the start.
+# The value is 0: it starts at step 0, where the clock of the run is 0, so G [run >= 2] fails.
 since_with_an_always_on_the_left
 	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> (G [run >= 2]) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[1] F (o3[t]:bv[1] = x)))
 
-# At this offer only one step has been played, so G [run >= 2] already fails at the start.
+# The value is 0: it starts at step 0, where the clock of the run is 0, so G [run >= 2] fails.
 since_with_an_always_on_the_left_sixteen_goals
 	right o1 1
 	slow
@@ -7280,7 +7280,7 @@ since_with_an_always_on_the_left_sixteen_goals
 	> (G [run >= 2]) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[4] F (o3[t]:bv[4] = x)))
 
 # From the update on o3 is 0. A run that played o3 = 1, with o4 = 1 since, still meets it.
-# At this offer only one step has been played, so G [run >= 2] already fails at the start.
+# The value is 0: it starts at step 0, where the clock of the run is 0, so G [run >= 2] fails.
 since_with_an_always_on_the_left_that_only_the_run_can_start
 	right o1 1 1
 	> i1:tau := in console
@@ -7297,14 +7297,14 @@ since_with_an_always_on_the_left_that_the_update_breaks
 	> F
 
 # After two steps o2 stays 1 and o3 plays every word again and again.
-# At this offer only one step has been played, so G [run >= 2] already fails at the start.
+# The value is 0: it starts at step 0, where the clock of the run is 0, so G [run >= 2] fails.
 once_beside_a_recurring_goal_for_each_word
 	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> (G [run >= 2]) && O (o2[t]:bv[1] = 1 && G (all x:bv[1] F (o3[t]:bv[1] = x)))
 
-# At this offer only one step has been played, so G [run >= 2] already fails at the start.
+# The value is 0: it starts at step 0, where the clock of the run is 0, so G [run >= 2] fails.
 once_beside_sixteen_recurring_goals
 	right o1 1
 	slow
@@ -7635,16 +7635,16 @@ testing_the_input_for_zero_does_not_supply_its_past
 	> G ([t = 0] -> (o8[t-1]:bv[2] = o8[t-1]:bv[2] && o1[t]:bv[1] = 1))
 	> F
 
-# Four steps with the four values of o2, then o31 at 1 for ever: that meets the innermost until
-# and so every one around it, at each step.
+# The onces start with the value, and at its first step o2 has one word and not all four. So i1
+# is 0. As an update after steps with the four words it has a program.
 history_of_a_single_goal_below_28_nested_untils
-	right o1 0
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> (all y:bv[2] O (o2[t]:bv[2] = y)) && H ((o3[t]:bv[1] = 1) U ((o4[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U ((o6[t]:bv[1] = 1) U ((o7[t]:bv[1] = 1) U ((o8[t]:bv[1] = 1) U ((o9[t]:bv[1] = 1) U ((o10[t]:bv[1] = 1) U ((o11[t]:bv[1] = 1) U ((o12[t]:bv[1] = 1) U ((o13[t]:bv[1] = 1) U ((o14[t]:bv[1] = 1) U ((o15[t]:bv[1] = 1) U ((o16[t]:bv[1] = 1) U ((o17[t]:bv[1] = 1) U ((o18[t]:bv[1] = 1) U ((o19[t]:bv[1] = 1) U ((o20[t]:bv[1] = 1) U ((o21[t]:bv[1] = 1) U ((o22[t]:bv[1] = 1) U ((o23[t]:bv[1] = 1) U ((o24[t]:bv[1] = 1) U ((o25[t]:bv[1] = 1) U ((o26[t]:bv[1] = 1) U ((o27[t]:bv[1] = 1) U ((o28[t]:bv[1] = 1) U ((o29[t]:bv[1] = 1) U ((o30[t]:bv[1] = 1) U (o31[t]:bv[1] = 1)))))))))))))))))))))))))))))
 
 # After two steps with o2 and o11 at 1 the update holds. One step is not enough for it.
-# At this offer only one step has been played, so G [run >= 2] already fails at the start.
+# The value is 0: it starts at step 0, where the clock of the run is 0, so G [run >= 2] fails.
 once_over_8_nested_untils_after_two_steps
 	right o1 1
 	> i1:tau := in console
@@ -7653,7 +7653,7 @@ once_over_8_nested_untils_after_two_steps
 
 # o4 is 0 from the update on, so none of the untils holds there. They held in the run at a step
 # with o2 and o4 at 1, which is all that the once asks.
-# At this offer only one step has been played, so G [run >= 2] already fails at the start.
+# The value is 0: it starts at step 0, where the clock of the run is 0, so G [run >= 2] fails.
 once_over_nested_untils_that_only_the_run_met
 	right o1 1
 	> i1:tau := in console
@@ -7668,7 +7668,7 @@ history_of_nested_untils_that_the_update_can_never_meet
 	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && H ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1)))
 
 # o2 can be 1 at every step, and then the untils are never asked.
-# At this offer only one step has been played, so G [run >= 2] already fails at the start.
+# The value is 0: it starts at step 0, where the clock of the run is 0, so G [run >= 2] fails.
 history_of_nested_untils_beside_a_condition_that_holds
 	right o1 1
 	> i1:tau := in console
@@ -7683,7 +7683,7 @@ history_of_nested_untils_beside_a_condition_that_the_update_ends
 	> (G [run >= 2]) && G (o4[t]:bv[1] = 0 && o2[t]:bv[1] = 0) && H (o2[t]:bv[1] = 1 || ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1))))
 
 # A step of the run with o3, o4 and o5 at 1 meets both releases at once.
-# At this offer only one step has been played, so G [run >= 2] already fails at the start.
+# The value is 0: it starts at step 0, where the clock of the run is 0, so G [run >= 2] fails.
 once_over_nested_releases_that_only_the_run_met
 	right o1 1
 	> i1:tau := in console
@@ -9347,12 +9347,13 @@ u_is_zero_on_the_played_bits_once_301901
 	> O ([run = 1] && o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
 	> O ([run = 2] && o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
 
-# The rule writes o1 = 1 0 1 0.
-# The historically test reads o1 at run step t and needs 0. Only a match changes o2 from the next move.
+# The comparison asks the value from step 0 on, where a program can write o1 = 0, so it is
+# never 0. The rule writes o1 = 1 0 1 0. The run takes an offer only after a step whose number
+# the offer names and whose o1 was 0, and o2 changes from the next step.
 u_is_zero_on_the_played_bits_historically_302000
 	right o1 1 0 1 0
 	right o2 1 1 0 0
-	right o3 1 0 1 0
+	right o3 0 0 0 0
 	input i1 0 1 0 1
 	> i0 : tau := in console
 	> i1 : bv[1] := in file("i1")
@@ -9364,12 +9365,13 @@ u_is_zero_on_the_played_bits_historically_302000
 	> H ([run = 2] -> o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
 	> H ([run = 3] -> o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = 0)
 
-# The rule writes o1 = 1 0 0 0.
-# The historically test reads o1 at run step t and needs 0. Only a match changes o2 from the next move.
+# The comparison asks the value from step 0 on, where a program can write o1 = 0, so it is
+# never 0. The rule writes o1 = 1 0 0 0. The run takes an offer only after a step whose number
+# the offer names and whose o1 was 0, and o2 changes from the next step.
 u_is_zero_on_the_played_bits_historically_302103
 	right o1 1 0 0 0
 	right o2 1 1 0 0
-	right o3 1 0 0 0
+	right o3 0 0 0 0
 	input i1 0 0 0 0
 	input i2 0 1 1 1
 	> i0 : tau := in console
@@ -9913,9 +9915,10 @@ proposal_is_below_a_guard_on_the_past_before_the_guard_is_met
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? (u[t] = i1[t] && o3[t]:bv[1] = 1) : (u[t] = 0 && o3[t]:bv[1] = 0)))
 	> G (o2[t]:bv[1] = 0)
 
-# This step has o2 = 1. So the guard asks for o1 = 0 from now on, which the proposal does not.
+# The once starts with the guard, and the proposal keeps o2 at 0 from step 0 on. So the guard
+# asks nothing of it, whatever the run has played.
 proposal_is_not_below_a_guard_on_the_past_after_the_guard_is_met
-	right o3 0
+	right o3 1
 	input i2 1
 	> i1:tau := in console
 	> i2:bv[1] := in file("i2")
@@ -10663,10 +10666,11 @@ update_that_binds_a_constant_of_its_own_context_is_taken
 	> F
 	> F
 
-# Where the input was 1 a program is in the set, and where it was 0 one is outside. A value and its
-# complement are never both 0: values of type tau are a Boolean algebra.
+# The once starts with the value, and the input can be 0 at every step. So no program is in the
+# set and every one is in the complement. A value and its complement are never both 0: values
+# of type tau are a Boolean algebra.
 neither_once_of_an_unread_input_nor_its_complement_is_empty
-	right o3 0
+	right o3 1
 	right o4 0
 	> i1:tau := in console
 	> run 1 steps always ((o3[t]:bv[1] = 1 <-> i1[t] = 0) && (o4[t]:bv[1] = 1 <-> i1[t]' = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
@@ -10693,8 +10697,9 @@ neither_a_goal_that_an_unread_bit_meets_nor_its_complement_is_empty
 	> run 1 steps always ((o3[t]:bv[1] = 1 <-> i1[t] = 0) && (o4[t]:bv[1] = 1 <-> i1[t]' = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> sometimes (i2[t-1]:bv[1] = 1)
 
+# The same where the once holds a goal.
 neither_once_of_an_unread_input_with_a_goal_nor_its_complement_is_empty
-	right o3 0
+	right o3 1
 	right o4 0
 	> i1:tau := in console
 	> run 1 steps always ((o3[t]:bv[1] = 1 <-> i1[t] = 0) && (o4[t]:bv[1] = 1 <-> i1[t]' = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))

@@ -24,17 +24,16 @@ reading_negation_of_an_image_with_a_missing_argument
 	> d(x):bv[2] := (bv[2]) (bv[1]) (f16) x
 	> sat !(hemi(1:bv[2] -> 1:bv[2])(d({2})) = 0)
 
-# README, Comparing updates. "A comparison needs the entries that its
-# arguments select". Two written calls select both 0 and 1 for every x.
-# Only 0 was played. One false comparison for all x makes the offer
-# non-universal, so o3 must be 0.
+# README, Comparing updates. The two written calls read the entries at 0
+# and at 1 before step 0. After a past where both are 0 no x meets the
+# test, so the offer is not 1.
 reading_two_written_calls_are_not_one_call_at_x
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && o9[t]:bf<bv[1]>[1->1](0) = 1 && (u[t] = 1 <-> o3[t]:bv[1] = 1))
 	> ex x:bv[1] (x' & o9[-1]:bf<bv[1]>[1->1](0) | x & o9[-1]:bf<bv[1]>[1->1](1)) = 1
 
-# README, Comparing updates. "Tau refuses the update if the choice
+# README, Steps without a value. "Tau refuses the update if the choice
 # matters." With the missing comparison true the new rule can play 1,
 # with it false the rule has no program. Keep the old 0.
 reading_wrapping_two_calls_in_a_choice_can_admit_an_update
@@ -205,8 +204,8 @@ the_name_of_an_entry_stands_inside_the_guard_of_its_comparison
 	right no %1: [^\n]*\)\([01]\)
 	> n G ([t = 0] || (ex f:sbf f(0) = g:bf<sbf>[1->1](i1[t-1]:sbf)))
 
-# README, Comparing updates. "A comparison needs the entries that its
-# arguments select." The entry at (0,0) was played and is 1, so y = 0
+# README, Steps without a value. "A call needs the entries that its
+# arguments select together." The entry at (0,0) was played and is 1, so y = 0
 # is a witness, whatever the entry at (0,1) or (1,0) is.
 one_played_entry_of_two_arguments_is_a_witness
 	right o1 0 1

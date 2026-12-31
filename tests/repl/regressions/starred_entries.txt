@@ -153,8 +153,8 @@ star_does_not_settle_a_missing_plain_read
 	> G (o1[t]:bv[1] = 1) && (all a:bv[1] o9[-1*]:bf<bv[1]>[1->1](a) = o8[-1]:bf<bv[1]>[1->1](a))
 	> F
 
-# README, Comparing updates: the offer is compared at the step that writes it. It is false for
-# every program, as o9(0) = 0 at this step, so it is not universal.
+# README, Comparing updates: the offer is false after a past that ends with o9(0) = 0, so it is
+# not 1.
 star_on_one_entry_does_not_make_an_offer_universal
 	right o3 0
 	> i1:tau := in console

@@ -49,31 +49,30 @@ first_preference_orders_two_consistent_triples
 	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = o2[t]:bv[1] && o2[t] = o3[t]:bv[1] && (u[t] = 0 -> o3[t] = 0) && (u[t] != 0 -> o3[t] = 1))
 	> o2[-1]:bv[1] = 1 && o3[-1]:bv[1] = 1
 
-# At zero the offer is empty and excludes zero. At one it is nonempty
-# and excludes one. The proper part p is legal either way. Alternating
-# the two preferred choices never finds this unique consistent move.
+# The offer has a program after a past that ends with another value than 0 on o1, so it is not
+# 0, whatever the step writes. The rule then excludes 1 alone, and the first preference holds.
 found_consistent_move_outside_the_preference_cycle
-	right o1 p
+	right o1 0
 	> set output-prefer "o1=0,o1=1"
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (o1[t]:sbf = 0 || o1[t]:sbf = 1 || o1[t]:sbf = {p}:sbf) && (u[t] = 0 -> o1[t]:sbf != 0) && (u[t] != 0 -> o1[t]:sbf != 1))
 	> o1[-1]:sbf != 0
 
-# Neither preferred point is consistent. At 0 the rule excludes 0,
-# at 1 it excludes 1. The only other point in the rule is 7.
+# The offer has a program after a past that ends with another value than 0 on o1, so it is not
+# 0, whatever the step writes. The rule then excludes 1 alone, and the first preference holds.
 neither_preferred_rational_fits_the_update
-	right o1 7
+	right o1 0
 	> set output-prefer "o1=0,o1=1"
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (o1[t]:qlt = {0}:qlt || o1[t] = {1}:qlt || o1[t] = {7}:qlt) && (u[t] = 0 -> o1[t] != {0}:qlt) && (u[t] != 0 -> o1[t] != {1}:qlt))
 	> o1[-1]:qlt != {0}:qlt
 
-# The only consistent word is 2^31. Zero makes the offer empty and
-# excludes itself. Two makes it nonempty and excludes itself.
+# The offer has a program after a past that ends with another value than 0 on o1, so it is not
+# 0, whatever the step writes. The rule then excludes 2 alone, and the first preference holds.
 found_move_search_counts_through_excluded_words
+	right o1 0
 	slow
 	flags --time-limit 8 --memory-limit 512
-	right o1 2147483648
 	> set output-prefer "o1=0,o1=2"
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (o1[t]:bv[32] = 0 || o1[t]:bv[32] = {2}:bv[32] || o1[t]:bv[32] = {2147483648}:bv[32]) && (u[t] = 0 -> o1[t]:bv[32] != 0) && (u[t] != 0 -> o1[t]:bv[32] != {2}:bv[32]))
@@ -194,32 +193,32 @@ an_agreeing_move_beats_a_preference_for_an_open_answer
 	> o1[-1]:bv[1] = 1
 	> o1[-1]:bv[1] = 1
 
-# Zero contradicts the implication at its own offer. One and three
-# would exclude the future two forever. The nonzero part still has
-# a winning move, two, and the offer holds there.
+# The offer has a program after a past that ends with another value than 0 on o1, so it is not
+# 0, whatever the step writes. So the rule asks nothing of o1 here. The step writes 0, and
+# after it the run cannot take the offer.
 the_second_nonzero_word_keeps_the_goal_and_accepts_the_offer
-	right o1 2
-	right no no update was performed
+	right o1 0
+	right text no update was performed
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[2] != 0)) && G ((o1[t]:bv[2] = {1}:bv[2] || o1[t] = {3}:bv[2]) -> G (o1[t] != {2}:bv[2])) && F ([t > 5] && o1[t] = {2}:bv[2])
 	> o1[-1]:bv[2] != 0
 
-# This time one and two would both bar the required three. The
-# preference for one cannot make the player leave the nonzero part.
+# The offer has a program after a past that ends with another value than 0 on o1, so it is not
+# 0, whatever the step writes. So the rule asks nothing of o1 here. The preference for 1 would
+# bar the required 3 for ever. The step writes 0, and after it the run cannot take the offer.
 the_third_nonzero_word_is_the_only_move_that_keeps_the_goal
-	right o1 3
-	right no no update was performed
+	right o1 0
+	right text no update was performed
 	> set output-prefer "o1=1"
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[2] != 0)) && G ((o1[t] = {1}:bv[2] || o1[t] = {2}:bv[2]) -> G (o1[t] != {3}:bv[2])) && F ([t > 5] && o1[t] = {3}:bv[2])
 	> o1[-1]:bv[2] != 0
 
-# Every value of either output occurs in a winning equal pair.
-# Equality makes the offer empty and the rule then requires different
-# values. Of the unequal pairs only (2,3) leaves the goal possible.
+# The offer has a program after a past that ends with two different words, so it is not 0, and
+# the rule asks nothing of the two outputs here.
 the_goal_keeps_one_unequal_pair_among_the_winning_moves
-	right o1 2
-	right o2 3
+	right o1 0
+	right o2 0
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[2] != o2[t]:bv[2])) && G ((o1[t] != o2[t] && !(o1[t] = {2}:bv[2] && o2[t] = {3}:bv[2])) -> G (o1[t] != {2}:bv[2])) && F ([t > 5] && o1[t] = {2}:bv[2])
 	> o1[-1]:bv[2] != o2[-1]:bv[2]
@@ -234,10 +233,11 @@ a_wish_only_the_middle_winning_move_can_keep
 	> run 1 steps G (u[t] = i0[t] && (u[t] != 0 <-> o2[t]:bv[1] = 1)) && G ((o1[t]:bv[2] = {1}:bv[2] || o1[t] = {3}:bv[2]) -> G (o1[t] != {2}:bv[2])) && F ([t > 5] && o1[t] = {2}:bv[2])
 	> o1[-1]:bv[2] != 0
 
-# Every nonzero rational except seven would bar seven forever.
-# Zero is possible for the goal alone but contradicts its own offer.
+# The offer has a program after a past that ends with another value than 0 on o1, so it is not
+# 0, whatever the step writes. So the rule asks nothing of o1 here. The preference for 0 holds
+# and leaves the goal possible.
 an_infinite_part_has_just_one_winning_rational
-	right o1 7
+	right o1 0
 	> set output-prefer "o1=0,o1=1"
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:qlt != {0}:qlt)) && G ((o1[t] != {0}:qlt && o1[t] != {7}:qlt) -> G (o1[t] != {7}:qlt)) && F ([t > 5] && o1[t] = {7}:qlt)
@@ -318,18 +318,17 @@ a_winning_move_can_fix_an_output_simplified_out_of_the_game
 	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = o1[t] && (u[t] != 0 <-> o2[t]:bv[1] = 1))
 	> o1[-1]:bv[1] = 1
 
-# i4 can avoid one x forever and i5 can keep every bit set. Only
-# the additive inverse of three makes the second comparison certain.
-# An empty offer asks for that same inverse, so only five agrees.
+# After a past that ends with 5 on o1 the second comparison is certain and the offer has a
+# program. So it is not 0, and the rule asks nothing of o1 here.
 a_closed_answer_at_one_does_not_discard_five
-	right o1 5
+	right o1 0
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[3] = {5}:bv[3]))
 	> G (all x:sbf F (i4[t]:sbf = x || (o1[-1]:bv[3] + {3}:bv[3]) & i5[t]:bv[3] = 0))
 
-# As the test above, at 32 bits. The preference cannot move the answer to one; the only move that works is a single value near the end of the word.
+# As the test above, at 32 bits: the offer is not 0, and the preference for 1 holds.
 the_offer_finds_an_unnamed_inverse_in_a_wide_word
-	right o1 4294967293
+	right o1 1
 	> set output-prefer "o1=1"
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[32] = {4294967293}:bv[32]))
@@ -389,9 +388,10 @@ offer_that_holds_is_not_empty_with_the_route_off
 	> 0
 	> 0
 
-# With the implication reversed there is a counterexample; o1 = 1 is excluded.
+# With the implication reversed the offer has a counterexample after a past that ends with 1 on
+# o1. After one that ends with 0 every program is in it, so it is not 0.
 a_loss_with_hidden_testers_really_excludes_the_move
-	right o3 1
+	right o3 0
 	needs ltlsynt
 	> set ltl-fixpoint-route off
 	> i0:tau := in console
@@ -422,11 +422,10 @@ a_fixed_reply_can_prove_the_preferred_word
 	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[3] = 0))
 	> (all x:sbf F (i4[t]:sbf = x || o1[-1]:bv[3] & o5[2]:bv[3] != 0)) <-> (all x:sbf F (i4[t]:sbf = x))
 
-# A multiplier modulo 2^32 reaches every input exactly when odd.
-# Odd breaks the nonempty branch. Zero breaks the empty branch.
-# A nonzero even word agrees, including the first such word, two.
+# A multiplier modulo 2^32 reaches every input exactly when it is odd. After a past that ends
+# with an odd word the offer has a program, so it is not 0 and o1 has to be even.
 the_delayed_input_can_exclude_odd_words_but_keep_two
-	right o1 2
+	right o1 0
 	right o9 0
 	> i0:tau := in console
 	> i5:bv[32] := in console
@@ -434,7 +433,8 @@ the_delayed_input_can_exclude_odd_words_but_keep_two
 	> G (o4[t]:bv[32] * o1[-1]:bv[32] = i5[t-1]:bv[32])
 	> 0
 
-# As the test above, with another earlier value of i5. Subsequent inputs are still arbitrary. Of the preferences only the sixth agrees.
+# As the test above, with another earlier value of i5. The first preference is odd, the second
+# holds.
 a_wish_for_an_odd_word_leaves_the_even_moves
 	right o1 6
 	right o9 1
@@ -454,12 +454,11 @@ an_open_history_in_a_complement_does_not_make_it_universal
 	> run 1 steps G (u[t] = i0[t] && o2[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 1))
 	> { O ([run = 0] && (all x:sbf F (i4[t]:sbf = x || o2[t]:bv[1] = 0))) }:tau'
 
-# At zero the guard makes the offer true. At the preferred one
-# i5 can stay one. That forces visiting every sbf value with o4 at
-# zero, which is impossible. The next step reads the saved zero.
+# After a past that ends with 0 on o1 the guard makes the offer true. So it is not 0, and the
+# preference for 1 holds. The next step reads that 1, and its offer is 0.
 a_better_undecided_trial_keeps_the_saved_position
-	right o1 0 0
-	right o2 1 0
+	right o1 1 0
+	right o2 1 1
 	> set output-prefer "o1=1"
 	> i0:tau := in console
 	> run 2 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[1] = 0) && ([t = 0] -> o2[t]:bv[1] = 1) && ([t > 0] -> o2[t] = o1[t-1]))
@@ -524,12 +523,12 @@ an_unrelated_wish_cannot_hide_a_zero_factor_of_the_offer
 	> run 1 steps G (u[t] = i0[t] && o5[t]:bv[4] = 0 && (u[t] = 0 -> o1[t]:bv[4] = 0))
 	> G ((all x:sbf F (i4[t]:sbf = x || (o1[-1]:bv[4] + {3}:bv[4]) & (o5[t]:bv[4] + o5[t-1]:bv[4] + {15}:bv[4]) != 0)) <-> (all x:sbf F (i4[t]:sbf = x)))
 
-# A zero guard guarantees an offer at zero. At one both factors
-# would be below 2^64 and their product the prime 2^127 - 1.
-# Even a timeout on that preference must preserve the first move.
+# After a past that ends with 0 on o1 every program is in the offer. So it is not 0, and the
+# preference for 1 holds. Nobody has to find out that the prime 2^127 - 1 has no two factors
+# below 2^64.
 a_solver_timeout_on_a_wish_keeps_the_confirmed_move
+	right o1 1
 	flags --bv-solve-timeout 1
-	right o1 0
 	> set output-prefer "o1=1"
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (u[t] = 0 -> o1[t]:bv[1] = 0))
@@ -560,12 +559,10 @@ an_undecided_comparison_without_a_move_parameter_keeps_its_diagnostic
 	> run 1 steps G (u[t] = i0[t] && (o1[t]:bv[1] = 1 <-> u[t] = 0))
 	> G (all x:tau F (o4[t]:tau = x)) && O (o9[t]:bv[1] = 1)
 
-# The omitted stream leaves the prefix open. With the chosen zero,
-# both alternatives still require an impossible input invariant.
-# The set question is closed directly with the parameter put in.
+# After a past that ends with 1 on o1 every program is in the first set, so the offer is not 0.
 an_open_prefix_keeps_its_output_names_without_compiling_a_game
 	right o1 0
-	right o3 1
+	right o3 0
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> { o1[-1]:bv[1] = 1 || G (i2[t]:bv[1] = 0) }:tau | { O (o9[t]:bv[1] = 1) && G (i2[t]:bv[1] = 1) }:tau
@@ -843,12 +840,11 @@ a_first_step_spelled_with_a_clock_leaves_the_other_output_alone
 	> F
 	> q
 
-# README, The time of an update. The o2 of the move is zero, so the
-# written set is empty on every move. Both equalities ask for u = 0.
-# A program can write these zeros and both ones forever.
+# The written set has every program after a past that ends with 1 on o2, so it is not 0. The
+# two equalities exclude each other, and no step starts.
 two_forced_equalities_can_name_the_same_update_after_a_move
-	right o1 1
-	right o2 0
+	right refused
+	right no o1\[0\] +:=|no outputs in its move|no value of an output
 	> run 1 steps G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = 0) && F (o3[t]:bv[1] = 1)
 
 # The value that o2 gets at step 2 is the running specification of step 1. It quotes three
@@ -1118,9 +1114,8 @@ a_lookback_at_all_entries_needs_those_never_played
 	> F
 	> F
 
-# Comparing updates. The output o3 tests emptiness, before any decision
-# on installing the offer. Run step 0 witnesses both clock tests. Take
-# zero for the old o9, the first o7 and x. The offer is nonempty.
+# README, Comparing updates: the offer starts at step 0, which meets both
+# clock tests. Take zero for o9, o7 and x there. So the offer is not 0.
 a_clock_inside_a_step_quantifier_is_read_at_the_witness
 	right o3 0
 	> i1:tau := in console
@@ -1156,8 +1151,7 @@ a_bound_comparison_keeps_its_date_when_the_binder_moves_over_once
 	> O ([run = 0] && (ex x:bv[1] (o9[t]:bv[1] = x <-> x = 0)))
 	> ex x:bv[1] (O ([run = 0] && o9[t]:bv[1] = x) <-> x = 0)
 
-# Two reads of one step nobody played. Run step 2 is update step 1, so
-# t-3 and -2 name exactly the same step.
+# At step 1 of the offer t-3 and -2 name the same step before step 0.
 a_moving_read_and_a_fixed_read_agree_inside_the_same_stretch
 	right o3 1
 	> i1:tau := in console
@@ -1172,11 +1166,11 @@ a_stretch_shares_a_fixed_comparison_across_quotations
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
 	> { G ([t < 2] -> o9[t-3]:bv[1] = 1) }:tau & { G ([run = 1] -> o9[-2]:bv[1] != 1) }:tau
 
-# At run step 2 only, the two distinct comparisons can both be true
-# under README, Comparing updates. No stream value could do that.
+# At step 2 both reads name o9 at the step before step 0. It has one value there, which cannot
+# be 0 and 1. So the value is 0.
 two_different_open_comparisons_in_a_stretch_have_their_own_truths
 	open
-	right o3 0
+	right o3 1
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
 	> { G ([run = 2] -> o9[t-3]:bv[1] = 0) }:tau & { G ([run = 2] -> o9[t-3]:bv[1] = 1) }:tau

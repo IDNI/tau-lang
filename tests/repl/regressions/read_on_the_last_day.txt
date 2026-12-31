@@ -128,12 +128,12 @@ last_day_an_old_factor_does_not_move_the_other_factor
 	right T
 	> sat o2[1]:bv[1] = 0 && u[1] = o4[0]:tau & { o2[-1]:bv[1] = 1 }:tau && u[1] != 0
 
-# README: "A value passed to `u` is compared at the step that writes it." Both equalities
-# are at that step. The set passed through o4 contains no program at input 0 and every
-# program at input 1.
+# README: "A comparison of `u` is the comparison of an output of type `tau`". The set passed
+# through o4 holds every program after a past that ends with 1 on i2. So it is not 0 at either
+# step.
 last_day_a_copy_through_a_second_output_still_reads_the_input
 	open
-	right o1 1 0
+	right o1 0 0
 	input i2 0 1
 	> i2:bv[1] := in file("i2")
 	> run 2 steps G (u[t] = o4[t]:tau && o4[t] = { i2[-1]:bv[1] = 1 }:tau && (u[t] = 0 <-> o1[t]:bv[1] = 1))
@@ -165,10 +165,10 @@ last_day_the_run_clock_crosses_two
 	right F
 	> sat G (u[t] = { G ([run >= 2]) }:tau && (u[t] = 1 <-> [t > 0]))
 
-# README: "When no strategy exists, `run` refuses the specification". Step 0 would write
-# the empty update, so no revision can remove the contradiction at step 1.
+# README: "A value that is compared starts at step 0." The clock is 0 there, so the written
+# value is 0 and never 1, and the rule can be kept. As an update it has no program after step 0
+# and is not taken.
 last_day_no_first_move_when_the_clock_forbids_the_second
 	open
-	right refused
-	right no o1\[0\] +:=|no outputs in its move|Step provider found no solution
+	right o1 0 0
 	> run 2 steps G (o1[t]:bv[1] = 0 && u[t] = { G ([run >= 2]) }:tau && u[t] != 1)

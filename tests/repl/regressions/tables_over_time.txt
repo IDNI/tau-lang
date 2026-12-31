@@ -198,10 +198,10 @@ eight_rows_delete_from_the_played_word_after_three_insertions
 	> key2 : bv[1] := in file("key2")
 	> run 8 steps o1[0]:bf<bv[1]>[3->1] = 0 && (G ([t > 0] -> (all a:bv[1] all b:bv[1] all c:bv[1] o1[t]:bf<bv[1]>[3->1](a,b,c) = (o1[t-1]:bf<bv[1]>[3->1](a,b,c) | ((a ^ key0[t])' & (b ^ key1[t])' & (c ^ key2[t])'))))) && (G ([t < 3] -> u[t] = 0)) && u[3] = { G (all a:bv[1] all b:bv[1] all c:bv[1] o1[t]:bf<bv[1]>[3->1](a,b,c) = (o1[t-1]:bf<bv[1]>[3->1](a,b,c) & ((a ^ key0[t])' & (b ^ key1[t])' & (c ^ key2[t])')')) }:tau && (G ([t > 3] -> u[t] = 0))
 
-# Here both equations do constrain u at step 0. The quoted test is
-# the empty set only if the played bit at 101 is one.
+# Both equations constrain u at step 0. The quoted test holds for every program after a past
+# that ends with 0 at 101, so the set is not 0 and the two exclude each other.
 overlapping_writes_to_u_can_force_a_table_entry
-	right o1.b101 1
+	right refused
 	> run 1 steps u[0] = { o1[-1]:bf<bv[1]>[3->1](1,0,1) = 0 }:tau && (G (u[t] = 0 && o1[t]:bf<bv[1]>[3->1](1,0,1) = o2[t]:bv[1]))
 
 # In the four-state projection of Tables.invariants both marks are sticky.

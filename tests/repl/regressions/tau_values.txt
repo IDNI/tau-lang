@@ -1397,16 +1397,17 @@ a_goal_inside_another_goal_of_a_value_is_never_met_swapped
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O ((G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1) && (F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1))
 
-# With the inner goal in both places a run with o5 = 1 at some step has met it, so i1 is not 0.
+# The once starts with the value, where o5, o6 and o7 are 0. So i1 is 0. As an update after a
+# step with o5 = 1 it has a program.
 one_goal_twice_in_a_value_is_met_after_some_run
-	right o1 0
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
 
 # Control: no goal inside the once.
 once_in_a_value_is_met_after_some_run
-	right o1 0
+	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
 	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O (o5[t]:bv[1] = 1)
