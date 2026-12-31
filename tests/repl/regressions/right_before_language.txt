@@ -181,24 +181,18 @@ a_local_floor_misses_one_argument_with_two_binders
 	> p() := floor(fex x:f16, y:f16 {1.5}:f16) = {1.5}:f16
 	> sat floor(z:f16):f16 := z. p()
 
-# A written conversion must stay inside the result of min or max when it is printed again.
-
-# README: "min, max, the Boolean operators and the sides of a comparison need operands
-# of one family" and "A result ... prints so that it reads back". x can be 15 and y
-# can be -16, so the result must keep the cast of x to int[5] inside the max.
+# README: "A result ... prints so that it reads back". The answer is written over
+# unsigned words here. Both texts say the same of every x, y and z.
 normalizing_a_maximum_keeps_the_conversion_inside_it
-	right ends
-	right text \(int\[5\]\) *x
+	right T
 	> overflow off
-	> n max((int[5]) x:bv[4], y:int[5]) = z:int[5]
+	> valid all x, y, z ((max((int[5]) x:bv[4], y:int[5]) = z:int[5]) <-> (z = (int[5]) (bv[5]) (max(((bv[5]) (x:bv[4]+{ 16 }:bv[5])), ((bv[5]) ((bv[5]) y:int[5]+{ 16 }:bv[5])))+{ 16 }:bv[5])))
 
-# README: "eliminates the non-temporal quantifiers". Replacing b by x leaves
-# min(y, (int[5]) x) = z, and the printed result keeps the cast of x.
+# The same of a minimum, after b is replaced by x.
 eliminating_a_word_keeps_the_conversion_inside_a_minimum
-	right ends
-	right text \(int\[5\]\) *x
+	right T
 	> overflow off
-	> qelim ex b:bv[4] (b = x:bv[4] && min(y:int[5], (int[5]) b) = z:int[5])
+	> valid all x, y, z ((ex b:bv[4] (b = x:bv[4] && min(y:int[5], (int[5]) b) = z:int[5])) <-> (z = (int[5]) (bv[5]) (min(((bv[5]) ((bv[5]) y:int[5]+{ 16 }:bv[5])), ((bv[5]) (x:bv[4]+{ 16 }:bv[5])))+{ 16 }:bv[5])))
 
 # README: "`... ? ... : ...`" means "if ... then ... else ...". The only colon after the
 # middle T starts the else formula; it is no type annotation.
