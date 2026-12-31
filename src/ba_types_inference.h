@@ -53,8 +53,7 @@ struct type_inference_options {
 	bool use_defaults = true; ///< Assign unresolved nodes to the default type if `true`.
 	/// The default type id; the pack's default type (`default_type_id`) when empty.
 	std::optional<size_t> default_type = std::nullopt;
-	/// Receives the error of an arithmetic operator over a type without
-	/// arithmetic operations; the error is logged when null.
+	/// Receives the inference errors; they are logged when null.
 	report* diagnostics = nullptr;
 	/// The comparisons of a tree over finite traces, with a starred read, or with
 	/// one that reads a step back and is several over the bits, and
@@ -139,8 +138,8 @@ text_to_read unread_constant_text(tref c);
  *
  * Traverses @p n, assigns type ids compatible with each node's constraints,
  * and propagates across scopes. Unassigned nodes receive the default type
- * when `options.use_defaults` holds. Errors are logged, not reported, but
- * for the one `options.diagnostics` receives.
+ * when `options.use_defaults` holds. Errors go to `options.diagnostics`,
+ * or to the log when it is null.
  * Rewrite hooks (`tree::use_hooks`) are off during the call and restored
  * afterwards.
  *

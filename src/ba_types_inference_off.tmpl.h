@@ -356,6 +356,9 @@ struct term_typing_state {
 	/// Conditions waiting for the formula of an atom or a predicate
 	/// call, keyed by its source occurrence without the sibling link.
 	std::map<tref, trefs> guards;
+	/// The operators of this round that have the default type, each with its
+	/// term as written: a refusal of that type names the missing one.
+	subtree_map<node, tref> by_default;
 	/// The names of this round that a definition can still give a type, as they stand
 	/// in or beside a call of a function whose type there is open.
 	std::vector<typename type_scoped_resolver<node>::element> beside_calls;
@@ -818,6 +821,8 @@ struct term_typer {
 		/// take the default type.
 		bool cast_source = false;
 		bool arithmetic = false;
+		/// Nothing gives it a type, so it takes the default one.
+		bool by_default = false;
 		/// A cast without a width follows the width of its operand.
 		bool bare_cast = false;
 		/// The written number behind a minus, as 5 in `-5`: the minus gives the
@@ -932,6 +937,10 @@ struct term_typer {
 	/// The type given to a segment nothing types and no arithmetic
 	/// touches, in the last round with defaults on; 0 for none.
 	size_t default_type = 0;
+	/// default_type is the written type of a parameter.
+	bool default_of_parameter = false;
+	/// An opposite took the default type, which no operand had before.
+	bool opposite_by_default = false;
 	/// The arguments of the calls to functions that no text in reach defines, each with
 	/// its call.
 	std::vector<std::pair<size_t, size_t>> apart;
@@ -2002,9 +2011,12 @@ struct term_typer {
 			const size_t t = segs[x].type;
 			if (!t) continue;
 			if (!off_arith_type<node>(t)) {
-				fail(no_arithmetic_message<node>(
-					ba_types<node>::name_or_invalid(t)) + " (value="
-					+ off_str<node>(itm(c.item).bf) + ")");
+				const std::string type = ba_types<node>::name_or_invalid(t);
+				const std::string term = off_str<node>(itm(c.item).bf);
+				fail(opposite_by_default
+					? default_type_message<node>(term, type)
+					: no_arithmetic_message<node>(type)
+						+ " (value=" + term + ")");
 				return false;
 			}
 			if (!like) like = t;
@@ -2223,6 +2235,13 @@ struct term_typer {
 		const node& v = tau::get(inner).value;
 		return tau::get(node(v.nt, v.data, 1, t, 0), ch);
 	}
+	/// The term of the operator @p it over the operands @p ch at the type @p t.
+	tref retyped_term(const item& it, const trefs& ch, size_t t) {
+		const tref op = retyped(it.inner, ch, t);
+		if (segs[find(it.seg)].by_default)
+			st.by_default.insert_or_assign(op, it.bf);
+		return wrap(op, t);
+	}
 	/// A cast the width rule inserts (marked exact).
 	static tref cast_to(tref bfn, size_t t) {
 		return wrap(exact(tau::bf_cast, { bfn }, t), t);
@@ -2364,8 +2383,7 @@ struct term_typer {
 		item& it = itm(f.i);
 		const size_t t = it.emitted_type();
 		switch (it.kind) {
-		case i_bool:
-			return wrap(retyped(it.inner, f.got, t), t);
+		case i_bool: return retyped_term(it, f.got, t);
 		case i_quant: {
 			close_guards(it, t, f.guards_before);
 			return wrap(tau::get_typed(static_cast<typename node::type>(
@@ -2430,7 +2448,7 @@ struct term_typer {
 				}
 				f.got[1] = wrap(tau::get_typed(tau::bf_cast, k, t), t);
 			}
-			return wrap(retyped(it.inner, f.got, t), t);
+			return retyped_term(it, f.got, t);
 		}
 		const bool shift = separate_operand<tau>(it.nt, 1);
 		if (pack_keeps_type<node>(t)) {
@@ -2617,7 +2635,10 @@ struct term_typer {
 			guess_apart();
 			if (guessed) solve_with_numbers();
 		}
-		if (!err && default_opposites()) solve();
+		if (!err && default_opposites()) {
+			opposite_by_default = !default_of_parameter;
+			solve();
+		}
 		if (err) {
 			if (waits()) err.reset();
 			return false;
@@ -2628,7 +2649,10 @@ struct term_typer {
 			if (find(s) != s) continue;
 			auto& group = segs[s];
 			const bool required = group.cast_source || group.arithmetic;
-			if (!group.type && !group.zero && !required) group.type = default_type;
+			if (!group.type && !group.zero && !required && default_type) {
+				group.type = default_type;
+				group.by_default = !default_of_parameter;
+			}
 			if (resolved(s)) continue;
 			missing_width |= required;
 			// A conversion on its own can lack a destination format.

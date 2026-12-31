@@ -1544,6 +1544,14 @@ std::string no_arithmetic_message(const std::string& type) {
 		+ number_type_note(node::ba::type_names());
 }
 
+// The same where nothing gives @p term a type and @p type is the default one.
+template <NodeType node>
+std::string default_type_message(const std::string& term,
+		const std::string& type) {
+	return "No type found for " + term + ", so it takes the default type. "
+		+ no_arithmetic_message<node>(type);
+}
+
 // The numeric readings of int and float, including a family without a width.
 template <NodeType node>
 bool has_signed_reading(size_t type) {
@@ -2327,6 +2335,7 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types_region(tref n,
 	auto run = [&](tref tree_to_type) {
 		type_scoped_resolver<node> resolver;
 		st.beside_calls.clear();
+		st.by_default.clear();
 		st.before = std::exchange(st.now, {});
 		if (whole) st.before.add(whole->before);
 		for (const auto& [var, type] : global)
@@ -3948,7 +3957,10 @@ struct inference_walk {
 				&& !resolver.type_id_of(canonize<node>(arg[0].first())))
 					continue;
 			auto ty = make_typer();
-			if (declared_tau) ty.default_type = expected;
+			if (declared_tau) {
+				ty.default_type = expected;
+				ty.default_of_parameter = true;
+			}
 			if (tref value = solve(ty, ch[i], expected, args, infer))
 				ch[i] = build_ref_arg<node>(ch[i], value);
 			if (error) return args;
@@ -4705,7 +4717,12 @@ std::pair<tref, subtree_map<node, size_t>> infer_ba_types(tref n,
 		auto name = ba_types<node>::name(e->found);
 		if (!name.has_value() && options.diagnostics)
 			options.diagnostics->append(name.report());
-		return refuse(no_arithmetic_message<node>(std::move(name).value_or("INVALID")), element);
+		const std::string type = std::move(name).value_or("INVALID");
+		if (const auto it = state.by_default.find(e->element);
+			it != state.by_default.end())
+			return refuse(default_type_message<node>(
+				off_str<node>(restored(it->second)), type));
+		return refuse(no_arithmetic_message<node>(type), element);
 	}
 	if (take_error(walk.error, updated)) {
 		report(walk.error.value());

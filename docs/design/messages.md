@@ -94,6 +94,9 @@ the corrected formula would be another one than the user believes to have asked.
   explain which operations the point type admits even when unification
   stops before the check of the typed tree. A plain equality of points
   imposes no such requirement.
+- If arithmetic is refused because its term took the default type, the
+  message says that no type was found for the term. The default type alone
+  names a type that the user did not write.
 
 ## What the parser can tell a hint
 
