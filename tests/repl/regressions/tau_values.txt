@@ -1542,3 +1542,55 @@ different_values_told_apart_by_the_first_input
 not_below_a_value_that_no_program_always_avoids
 	right F
 	> valid { T }:tau <= { G (i1[t]:bv[1] = 0 -> o1[t]:bv[1] = 0) }:tau
+
+
+# After a past with 1 on o1 the once holds, and a program of the first value can write 0. The second
+# asks for 1 at the first step of the value.
+once_in_a_value_is_no_first_step
+	right F
+	> valid { always O (o1[t]:bv[1] = 1) }:tau = { always ([t = 0] -> o1[t]:bv[1] = 1) }:tau
+
+# After one step the clock of the run is 1, and every program is in the value.
+run_clock_in_a_value_is_met_after_a_step
+	right F
+	> valid { G ([run >= 1]) }:tau = 0
+
+# The same past.
+run_clock_in_a_value_can_be_nonempty
+	right T
+	> sat { G ([run >= 1]) }:tau != 0
+
+# After a past with 1 on o1 a program that writes 0 meets both.
+once_beside_the_opposite_is_met_after_a_past
+	right T
+	> sat { O (o1[t]:bv[1] = 1) && G (o1[t]:bv[1] = 0) }:tau != 0
+
+# The same on an output of a run.
+once_beside_the_opposite_in_an_output
+	right o3 0
+	> run 1 steps G (o4[t]:tau = { O (o1[t]:bv[1] = 1) && G (o1[t]:bv[1] = 0) }:tau && (o3[t]:bv[1] = 1 <-> o4[t] = 0))
+
+# The same on u.
+once_beside_the_opposite_in_u
+	right o3 0
+	> run 1 steps G (u[t]:tau = { O (o2[t]:bv[1] = 1) && G (o2[t]:bv[1] = 0) }:tau && (o3[t]:bv[1] = 1 <-> u[t] = 0))
+
+# A specification that is itself asked has no past.
+once_in_a_specification_starts_at_step_0
+	right F
+	> sat O (o1[t]:bv[1] = 1) && G (o1[t]:bv[1] = 0)
+
+# Only where no step came before is the clock of the run 0 at a step of the value.
+u_that_only_the_empty_past_gives_a_program_is_not_0
+	right T
+	> sat G (u[t]:tau = { F ([run < 1] && o2[t]:bv[1] = 1) }:tau && u[t] != 0)
+
+# The same on another output.
+value_that_only_the_empty_past_gives_a_program_is_not_0
+	right T
+	> sat G (o4[t]:tau = { F ([run < 1] && o2[t]:bv[1] = 1) }:tau && o4[t] != 0)
+
+# After one step every program is in the value.
+u_that_only_a_later_start_gives_a_program_is_not_0
+	right T
+	> sat G (u[t]:tau = { G [run >= 1] }:tau && u[t] != 0)
