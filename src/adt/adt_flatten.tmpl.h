@@ -1332,7 +1332,7 @@ tref adt_flatten_rebuild(tref n, const trefs& new_kids, bool changed,
 	const auto& t = tau::get(n);
 	size_t ba_type = t.get_ba_type();
 	// A cast holds its type in the id. Leave a parameter on a declared
-	// name for the parser to refuse, just like a cast to a tuple.
+	// name for the parser to refuse. adt_flatten refuses a tuple type.
 	if (t.is(tau::bf_cast)) {
 		tref dest = get_ba_type_tree<node>(ba_type);
 		if (tref base = reg.alias_target(adt_type_name<node>(dest));
@@ -1746,7 +1746,7 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 	// printed text even when the text declares no types.
 	bool types = session_type_defs && !session_type_defs->empty();
 	bool paths = false, tuples = false, nested_types = false, parameters = false;
-	trefs streams;
+	trefs streams, casts;
 	bool definitions = false, calls = false, command = false;
 	trefs inputs, outputs, stated;
 	auto collect = [&](tref n) {
@@ -1763,6 +1763,7 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 		} else if (t.is(tau::variable) && t.child_is(tau::io_var))
 			streams.push_back(n);
 		else if (t.is(tau::subtype)) parameters = true;
+		else if (t.is(tau::bf_cast)) casts.push_back(n);
 		else if (t.is(tau::ref)) calls = true;
 		else if (t.is(tau::cli_command)) {
 			// A definition in the argument of a command ends with it.
@@ -1798,6 +1799,17 @@ result<tref> adt_flatten(tref spec, io_context<node>* ctx,
 				&& !adt_check_parameter(r, name.get_string_id(), syntax_child(name, tau::subtype)))
 				return r;
 		}
+	}
+
+	// TODO (MEDIUM) cast a tuple to a tuple with the same number of members in
+	// the same order, each member to the same type or a bv to a wider bv. The
+	// member names do not matter.
+	if (!reg.empty()) for (tref c : casts) {
+		const size_t name = adt_type_name<node>(
+			get_ba_type_tree<node>(tau::get(c).get_ba_type()));
+		if (reg.is_tuple(name)) return r.with_error(code::type_error,
+			"a cast of a tuple type is not implemented",
+			{{label::name, dict(name)}});
 	}
 
 	bool resolved_aliases = false;
