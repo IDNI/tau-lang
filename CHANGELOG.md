@@ -10,7 +10,8 @@ give it a different meaning.
 
 ### Known faults
 
-- A run compares a value for `u` with the steps it has played. It should compare it for every past, as `sat` and `valid` do and as a run compares any other output. `run 1 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && (o3[t]:bv[1] = 1 <-> u[t] = 0))` writes 1 on `o3` and should write 0. Whether the run takes an update is judged on the steps played, and that is right.
+- A run compares a value for `u` with the steps it has played. It should compare it for every past, as it compares any other output. `run 1 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && (o3[t]:bv[1] = 1 <-> u[t] = 0))` writes 1 on `o3` and should write 0. Whether the run takes an update is judged on the steps played, and that is right.
+- In a value of type `tau` that is compared, the past operators `O`, `H`, `S`, `T` and the clock `run` see no step before the value. They should see any past, as a lookback does. `valid { always O (o1[t]:bv[1] = 1) }:tau = { always ([t = 0] -> o1[t]:bv[1] = 1) }:tau` and `valid { G ([run >= 1]) }:tau = 0` give T and should give F.
 - `run` has no program for some satisfiable specifications, although README says that each can be run. `run 2 steps all x:sbf F (o1[t]:sbf = x)` ends with `not executable: it is realizable`.
 - An update can use a step that the run no longer keeps while a running rule still holds that sample, although README says that such an update is refused (`push_union_reads_a_sample_still_needed_by_the_run` in [updates.txt](tests/repl/regressions/updates.txt)).
 - `solve --<type>` does not give its type to a constant: `solve --bv[8] (x > {3})` is refused. Write `{3}:bv[8]`.

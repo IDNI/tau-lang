@@ -327,9 +327,10 @@ first input. The compilation gives it as hidden uninterpreted constants
 what the run has played.
 
 For a value carried to `u`, `read_with_run` lets a comparison at the
-move use the same history as revision. A past operator, the clock `run` or a starred lookback
-can distinguish updates whose constants agree from step 0 for every
-past. See [revision.md](revision.md) and the example in
+move use the same history as revision. It should ask every past. In other
+comparisons a past operator and the clock `run` begin with the value, where
+they should see the past before it. Both are
+[known faults](../../CHANGELOG.md#known-faults). See
 [Comparing updates](../../README.md#comparing-updates).
 
 A formula command refuses a bare value of type `tau`. For examples
@@ -465,8 +466,9 @@ the depth of the running specification.
 ## What is missing
 
 - A run compares a value on the way to `u` with the steps it has played
-  (`run_update`). It should ask every past, as `sat` and `valid` do. See
-  the [example in the release notes](../../CHANGELOG.md#known-faults).
+  (`run_update`). It should ask every past. In other comparisons a past
+  operator and the clock `run` see no step before the value, and should. See
+  the [examples in the release notes](../../CHANGELOG.md#known-faults).
 - Splitting an intersection for a verdict gives no program of the whole.
   `run` plays the compiled specification with all its predictions.
 - The [direct route](fixpoint_route.md) has no game for a compiled set that reads a step
