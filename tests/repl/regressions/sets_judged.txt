@@ -2331,7 +2331,7 @@ sets_judged_this_12
 	right o1 1 1 0
 	> run 3 steps o2[1]:bv[1] = 1 && G ((this[t]:tau & { G ([t = 1] -> o2[t]:bv[1] = 1) }:tau' = 0) <-> o1[t]:bv[1] = 1)
 
-# i2 is read and o2 copies it. The offer has a program after some past.
+# i2 is read and o2 copies it. From step 0 the offer has a program after some past.
 sets_judged_played_01
 	right o1 1
 	input i2 1
@@ -2340,7 +2340,7 @@ sets_judged_played_01
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = i1[t] && ((u[t] != 0) <-> o1[t]:bv[1] = 1))
 	> G (o2[t]:bv[1] = i2[t]:bv[1]) && G ([t = 0] -> o2[t-1]:bv[1] = 1)
 
-# i2 is read and o2 copies it. The offer has a program after some past.
+# i2 is read and o2 copies it. From step 0 the offer has a program after some past.
 sets_judged_played_02
 	right o1 1
 	input i2 1
@@ -2349,7 +2349,7 @@ sets_judged_played_02
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = i1[t] && ((i1[t] != 0) <-> o1[t]:bv[1] = 1))
 	> G (o2[t]:bv[1] != i2[t]:bv[1]) && G ([t = 0] -> o2[t-1]:bv[1] = 1)
 
-# i2 is read and o2 copies it. The offer has a program after some past.
+# i2 is read and o2 copies it. From step 0 the offer has a program after some past.
 sets_judged_played_03
 	right o1 0 0 1
 	input i2 0 0 0
@@ -2360,7 +2360,7 @@ sets_judged_played_03
 	> F
 	> G (o2[t]:bv[1] != i2[t-2]:bv[1]) && F ([t < 1] && o2[t]:bv[1] = 1)
 
-# i2 is read and o2 copies it. Local zero is run step 3. With those rows fixed the continuation has no winning strategy.
+# i2 is read and o2 copies it. From step 0 the offer has no program after any past.
 sets_judged_played_04
 	right o1 0 0 0
 	input i2 0 0 0
@@ -2371,7 +2371,7 @@ sets_judged_played_04
 	> F
 	> G ([run < 4] -> i2[t]:bv[1] = 0) && G (o2[t]:bv[1] != i2[t-3]:bv[1])
 
-# i2 is read and o2 copies it. The offer has a program after some past.
+# i2 is read and o2 copies it. From step 0 the offer has a program after some past.
 sets_judged_played_05
 	right o1 0
 	input i2 1
@@ -2380,9 +2380,9 @@ sets_judged_played_05
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = i1[t] && ((i1[t] = 0) <-> o1[t]:bv[1] = 1))
 	> G ([t = 0] -> (i2[t]:bv[1] = o2[-1]:bv[1] || o2[t-1]:bv[1] = 1))
 
-# i2 is read and o2 copies it. Local zero is run step 3. With those rows fixed the continuation has a winning strategy.
+# i2 is read and o2 copies it. From step 0 the offer has no program after any past.
 sets_judged_played_06
-	right o1 1 1 0
+	right o1 1 1 1
 	input i2 1 0 0
 	> i1:tau := in console
 	> i2:bv[1] := in file("i2")
@@ -2391,7 +2391,7 @@ sets_judged_played_06
 	> F
 	> G (o2[t]:bv[1] = o2[-3]:bv[1]) && G (((o2[t]:bv[1] = 1) S [run = 0]) <-> (o2[t]:bv[1] = 0))
 
-# i2 is read and o2 copies it. Local zero is run step 2. With those rows fixed the continuation has a winning strategy.
+# i2 is read and o2 copies it. From step 0 the offer has a program after some past.
 sets_judged_played_07
 	right o1 0 1
 	input i2 0 1
@@ -2401,7 +2401,7 @@ sets_judged_played_07
 	> F
 	> G (([t = 0] && [run >= 3]) -> o2[t]:bv[1] = i2[t+1]:bv[1])
 
-# i2 is read and o2 copies it. The offer has a program after some past.
+# i2 is read and o2 copies it. From step 0 the offer has a program after some past.
 sets_judged_played_08
 	right o1 0 0 1
 	input i2 1 0 1
@@ -2412,7 +2412,7 @@ sets_judged_played_08
 	> F
 	> G (o2[t]:bv[1] != o2[t-2]:bv[1]) && G ([t = 0] -> o2[t-2]:bv[1] = 0)
 
-# i2 is read and o2 copies it. Local zero is run step 3. With those rows fixed the continuation has no winning strategy.
+# i2 is read and o2 copies it. From step 0 the offer has no program after any past.
 sets_judged_played_09
 	right o1 1 1 1
 	input i2 0 0 0
@@ -2423,9 +2423,9 @@ sets_judged_played_09
 	> F
 	> G (o2[t]:bv[1] = i2[t]:bv[1]) && G ((O ([run = 2] && o2[t]:bv[1] = 1)) <-> (o2[t]:bv[1] = 0))
 
-# i2 is read and o2 copies it. Local zero is run step 2. With those rows fixed the continuation has a winning strategy.
+# i2 is read and o2 copies it. From step 0 the offer has no program after any past.
 sets_judged_played_10
-	right o1 0 1
+	right o1 0 0
 	input i2 1 1
 	> i1:tau := in console
 	> i2:bv[1] := in file("i2")
@@ -2433,7 +2433,7 @@ sets_judged_played_10
 	> F
 	> G (o2[t]:bv[1] != i2[-2]:bv[1]) && F ([t = 0] && (H (![run = 0] || i2[t]:bv[1] = 1)))
 
-# i2 is read and o2 copies it. Local zero is run step 3. With those rows fixed the continuation has no winning strategy.
+# i2 is read and o2 copies it. From step 0 the offer has no program after any past.
 sets_judged_played_11
 	right o1 1 1 1
 	input i2 0 1 1
@@ -2444,7 +2444,7 @@ sets_judged_played_11
 	> F
 	> G (o2[t]:bv[1] != i2[-3]:bv[1]) && F ([t = 0] && (O ([run = 0] && i2[t]:bv[1] = 1)))
 
-# i2 is read and o2 copies it. Local zero is run step 2. With those rows fixed the continuation has a winning strategy.
+# i2 is read and o2 copies it. From step 0 the offer has a program after some past.
 sets_judged_played_12
 	right o1 1 0
 	input i2 0 0
@@ -2454,18 +2454,18 @@ sets_judged_played_12
 	> F
 	> G (([t = 0] && [run >= 3]) -> o2[t]:bv[1] = i2[t+1]:bv[1])
 
-# i2 is read and o2 copies it. Local zero is run step 1. With those rows fixed the continuation has a winning strategy.
+# i2 is read and o2 copies it. From step 0 the offer has no program after any past.
 sets_judged_played_13
-	right o1 0
+	right o1 1
 	input i2 1
 	> i1:tau := in console
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = i1[t] && ((i1[t] = 0) <-> o1[t]:bv[1] = 1))
 	> G (((o2[t]:bv[1] = 1) S [run = 0]) -> o2[t]:bv[1] = 1) && G (o2[t]:bv[1] != 1)
 
-# i2 is read and o2 copies it. Local zero is run step 2. With those rows fixed the continuation has no winning strategy.
+# i2 is read and o2 copies it. From step 0 the offer has a program after some past.
 sets_judged_played_14
-	right o1 1 1
+	right o1 1 0
 	input i2 1 0
 	> i1:tau := in console
 	> i2:bv[1] := in file("i2")
@@ -2473,7 +2473,7 @@ sets_judged_played_14
 	> F
 	> G (o2[t]:bv[1] = o2[t-2]:bv[1]) && G ((O ([run = 0] && o2[t]:bv[1] = 0)) <-> (o2[t]:bv[1] = 0))
 
-# i2 is read and o2 copies it. The offer has a program after some past.
+# i2 is read and o2 copies it. From step 0 the offer has a program after some past.
 sets_judged_played_15
 	right o1 0 1
 	input i2 0 1
@@ -2483,7 +2483,7 @@ sets_judged_played_15
 	> F
 	> G (o2[t]:bv[1] != o2[-2]:bv[1]) && F ([t < 1] && o2[t]:bv[1] = 0)
 
-# i2 is read and o2 copies it. Local zero is run step 3. With those rows fixed the continuation has no winning strategy.
+# i2 is read and o2 copies it. From step 0 the offer has no program after any past.
 sets_judged_played_16
 	right o1 1 1 1
 	input i2 1 0 1
@@ -2494,7 +2494,7 @@ sets_judged_played_16
 	> F
 	> G (o2[t]:bv[1] = i2[t]:bv[1]) && G ((H (![run = 0] || o2[t]:bv[1] = 1)) <-> (o2[t]:bv[1] = 1))
 
-# i2 is read and o2 copies it. The offer has a program after some past.
+# i2 is read and o2 copies it. From step 0 the offer has a program after some past.
 sets_judged_played_17
 	right o1 1 0
 	input i2 1 1
@@ -2504,7 +2504,7 @@ sets_judged_played_17
 	> F
 	> G ([t = 0] -> (i2[t]:bv[1] = o2[-1]:bv[1] || o2[t-1]:bv[1] = 1))
 
-# i2 is read and o2 copies it. The offer has a program after some past.
+# i2 is read and o2 copies it. From step 0 the offer has a program after some past.
 sets_judged_played_18
 	right o1 1 0
 	input i2 1 0
@@ -2514,9 +2514,9 @@ sets_judged_played_18
 	> F
 	> F ([t < 2] && o2[t]:bv[1] != i2[t-2]:bv[1]) && G (o2[t]:bv[1] = 1)
 
-# i2 is read and o2 copies it. Local zero is run step 2. With those rows fixed the continuation has no winning strategy.
+# i2 is read and o2 copies it. From step 0 the offer has a program after some past.
 sets_judged_played_19
-	right o1 0 0
+	right o1 0 1
 	input i2 0 0
 	> i1:tau := in console
 	> i2:bv[1] := in file("i2")
@@ -2524,7 +2524,7 @@ sets_judged_played_19
 	> F
 	> G (([t = 0] && [run >= 2]) -> o2[t]:bv[1] = i2[t+1]:bv[1])
 
-# i2 is read and o2 copies it. The offer has a program after some past.
+# i2 is read and o2 copies it. From step 0 the offer has a program after some past.
 sets_judged_played_20
 	right o1 1 1 0
 	input i2 1 0 1
@@ -2535,7 +2535,7 @@ sets_judged_played_20
 	> F
 	> G ([t = 0] -> (i2[t]:bv[1] = o2[-2]:bv[1] || o2[t-2]:bv[1] = 1))
 
-# i2 is read and o2 copies it. The offer has no program after any past.
+# i2 is read and o2 copies it. From step 0 the offer has no program after any past.
 sets_judged_played_21
 	right o1 0 0
 	input i2 1 0
@@ -2545,9 +2545,9 @@ sets_judged_played_21
 	> F
 	> G (o2[t]:bv[1] != i2[t]:bv[1]) && F ([t < 2] && o2[t]:bv[1] = 0)
 
-# i2 is read and o2 copies it. Local zero is run step 2. With those rows fixed the continuation has a winning strategy.
+# i2 is read and o2 copies it. From step 0 the offer has no program after any past.
 sets_judged_played_22
-	right o1 0 1
+	right o1 0 0
 	input i2 0 0
 	> i1:tau := in console
 	> i2:bv[1] := in file("i2")
@@ -2555,7 +2555,7 @@ sets_judged_played_22
 	> F
 	> G ([run < 2] -> i2[t]:bv[1] = 1) && G (o2[t]:bv[1] = o2[t-2]:bv[1])
 
-# i2 is read and o2 copies it. Local zero is run step 3. With those rows fixed the continuation has no winning strategy.
+# i2 is read and o2 copies it. From step 0 the offer has no program after any past.
 sets_judged_played_23
 	right o1 0 0 0
 	input i2 0 0 1
@@ -2566,7 +2566,7 @@ sets_judged_played_23
 	> F
 	> G (o2[t]:bv[1] = i2[-1]:bv[1]) && F ([t = 0] && (O ([run = 2] && i2[t]:bv[1] = 0)))
 
-# i2 is read and o2 copies it. The offer has no program after any past.
+# i2 is read and o2 copies it. From step 0 the offer has no program after any past.
 sets_judged_played_24
 	right o1 0 0 0
 	input i2 0 0 0
@@ -3364,18 +3364,18 @@ sets_judged_move_16
 	> i2:bv[1] := in file("i2")
 	> run 1 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { G ([t = 0] -> o2[t]:bv[1] = o2[-1]:bv[1]) }:tau' | { F ([t < 2] && o2[t]:bv[1] = 0) }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1))
 
-# First eligible start at run step 3. The antecedent is false at every date from here on.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_update_that_asks_for_an_input_early_in_the_run_is_not_empty
-	right o1 1 1 0
+	right o1 1 1 1
 	> i1:tau := in console
 	> run 3 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> F
 	> F
 	> always ([run < 3] -> i2[t]:bv[1] = 1)
 
-# First eligible start at run step 3. F equals this empty set at starts 1 and 2. At 3 and 4 every program meets it. The proposal equals itself and the following F differs.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_update_equals_a_rule_that_only_a_later_step_of_the_run_meets
-	right o1 1 1 1 0
+	right o1 1 1 1 1
 	> i1:tau := in console
 	> run 4 steps always (((i1[t] = { always ([run >= 3]) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> F
@@ -3383,9 +3383,9 @@ sets_judged_late_update_equals_a_rule_that_only_a_later_step_of_the_run_meets
 	> always ([run >= 3])
 	> F
 
-# First eligible start at run step 3. Starts 1 and 2 reach the forbidden date. Starts 3 and 4 never do. The proposal equals itself and the following F differs.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_update_equals_a_rule_that_the_second_step_of_the_run_breaks
-	right o1 1 1 1 0
+	right o1 1 1 1 1
 	> i1:tau := in console
 	> run 4 steps always (((i1[t] = { always (![run = 2]) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
 	> F
@@ -3393,9 +3393,9 @@ sets_judged_late_update_equals_a_rule_that_the_second_step_of_the_run_breaks
 	> always (![run = 2])
 	> F
 
-# First eligible start at run step 3. Write o2 = 0. Each played o2 was 1 and i2 was 0, so both sides ask for the same future input event.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_update_with_an_eventuality_that_only_the_input_decides_after_the_run
-	right o1 1 1 0
+	right o1 1 1 1
 	input i2 0 0 0
 	> i1:tau := in console
 	> i2:bv[1] := in file("i2")
@@ -3404,106 +3404,265 @@ sets_judged_late_update_with_an_eventuality_that_only_the_input_decides_after_th
 	> F
 	> (always (o2[t]:bv[1] = 0 && ([run >= 3]))) && ((O (o2[t]:bv[1] = 1 && (sometimes (i2[t]:bv[1] = 1)))) <-> (sometimes (i2[t]:bv[1] = 1)))
 
-# First eligible start at run step 2. The played bottom and top cannot both equal x. Set o3 to 1 now. The right operand already holds.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_update_with_one_goal_on_both_sides_of_a_since
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && ([t = 0] ? o2[t]:bv[1] = 0 : o2[t]:bv[1] = 1) && o3[t]:bv[1] = 0)
 	> F
 	> (G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S (all x:bv[1] O (o2[t]:bv[1] != x && (F (o3[t]:bv[1] = 1)))))
 
-# First eligible start at run step 2. The played bottom and top cannot both equal x. Set o3 to 1 now. The right operand already holds.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_update_with_one_goal_on_both_sides_of_a_since_and_sixteen_onces
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && ([t = 0] ? o2[t]:bv[4] = 0 : o2[t]:bv[4] = 1) && o3[t]:bv[1] = 0)
 	> F
 	> (G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S (all x:bv[4] O (o2[t]:bv[4] != x && (F (o3[t]:bv[1] = 1)))))
 
-# First eligible start at run step 2. The played bottom and top cannot both equal x. Set o3 to 1 now and o4 to 1 now. The right operand already holds.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_update_with_one_goal_on_both_sides_of_a_since_that_starts_once
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && ([t = 0] ? o2[t]:bv[1] = 0 : o2[t]:bv[1] = 1) && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0)
 	> F
 	> (G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S ((o4[t]:bv[1] = 1) && (all x:bv[1] O (o2[t]:bv[1] != x && (F (o3[t]:bv[1] = 1))))))
 
-# First eligible start at run step 2. At the last played 1 on o2, o3 was zero. Write a nonzero word now. Every x differs from at least one.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_once_with_a_future_for_each_word_after_two_steps
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o2[t]:bv[1] = 1 && o3[t]:bv[4] = 0)
 	> F
 	> (G [run >= 2]) && O (o2[t]:bv[1] = 1 && (all x:bv[4] F (o3[t]:bv[4] != x)))
 
-# First eligible start at run step 2. Cycle through all 2 words on o3. The right operand holds at local zero.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_since_with_an_always_on_the_left
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0)
 	> F
 	> (G [run >= 2]) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[1] F (o3[t]:bv[1] = x)))
 
-# First eligible start at run step 2. At the last played 1 on o3 both bits are still in its future including that date. Write o3 = 0 and o4 = 1 thereafter.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_since_with_an_always_on_the_left_that_only_the_run_can_start
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1)
 	> F
 	> (G [run >= 2]) && (G (o3[t]:bv[1] = 0)) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[1] F (o3[t]:bv[1] = x)))
 
-# First eligible start at run step 2. Set o2 to 1 now and cycle forever through all 2 words on o3.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_once_beside_a_recurring_goal_for_each_word
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o2[t]:bv[1] = 0 && o3[t]:bv[1] = 0)
 	> F
 	> (G [run >= 2]) && O (o2[t]:bv[1] = 1 && G (all x:bv[1] F (o3[t]:bv[1] = x)))
 
-# First eligible start at run step 2. Cycle through all 16 words on o3. The right operand holds at local zero.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_since_with_an_always_on_the_left_sixteen_goals
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o3[t]:bv[4] = 0 && o4[t]:bv[1] = 0)
 	> F
 	> (G [run >= 2]) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[4] F (o3[t]:bv[4] = x)))
 
-# First eligible start at run step 2. Set o2 to 1 now and cycle forever through all 16 words on o3.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_once_beside_sixteen_recurring_goals
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o2[t]:bv[1] = 0 && o3[t]:bv[4] = 0)
 	> F
 	> (G [run >= 2]) && O (o2[t]:bv[1] = 1 && G (all x:bv[4] F (o3[t]:bv[4] = x)))
 
-# First eligible start at run step 2. Write o2 = o11 = 1 at local zero. All eight right operands hold immediately.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_once_over_8_nested_untils_after_two_steps
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o2[t]:bv[1] = 0 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0 && o5[t]:bv[1] = 0 && o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0 && o8[t]:bv[1] = 0 && o9[t]:bv[1] = 0 && o10[t]:bv[1] = 0 && o11[t]:bv[1] = 0)
 	> F
 	> (G [run >= 2]) && O (o2[t]:bv[1] = 1 && ((o3[t]:bv[1] = 1) U ((o4[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U ((o6[t]:bv[1] = 1) U ((o7[t]:bv[1] = 1) U ((o8[t]:bv[1] = 1) U ((o9[t]:bv[1] = 1) U ((o10[t]:bv[1] = 1) U (o11[t]:bv[1] = 1))))))))))
 
-# First eligible start at run step 2. The last played o4 settles both untils immediately with o2 also 1. Now write o4 = 0.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_once_over_nested_untils_that_only_the_run_met
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 1 && o5[t]:bv[1] = 0)
 	> F
 	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && O (o2[t]:bv[1] = 1 && ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1))))
 
-# First eligible start at run step 2. Keep o2 at 1 and set o4 to 0. Every date of the history satisfies the left disjunct.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_history_of_nested_untils_beside_a_condition_that_holds
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 1 && o5[t]:bv[1] = 0)
 	> F
 	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && H (o2[t]:bv[1] = 1 || ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1))))
 
-# First eligible start at run step 2. Both releases finish on the last played date since all three bits were 1. Now write o4 = 0.
+# From step 0 no program meets it, so it is equal to F.
 sets_judged_late_once_over_nested_releases_that_only_the_run_met
-	right o1 1 0
+	right o1 1 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1 && o5[t]:bv[1] = 1)
 	> F
 	> (G [run >= 2]) && G (o4[t]:bv[1] = 0) && O ((o3[t]:bv[1] = 1) R ((o5[t]:bv[1] = 1) R (o4[t]:bv[1] = 1)))
+
+# First eligible start at run step 3. The antecedent is false at every date from here on. The run takes it.
+sets_judged_late_update_that_asks_for_an_input_early_in_the_run_is_not_empty_taken
+	right o6 0 0 0 1
+	> i1:tau := in console
+	> run 4 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0)
+	> F
+	> F
+	> (always ([run < 3] -> i2[t]:bv[1] = 1)) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 3. F equals this empty set at starts 1 and 2. At 3 and 4 every program meets it. The run takes it.
+sets_judged_late_update_equals_a_rule_that_only_a_later_step_of_the_run_meets_taken
+	right o6 0 0 0 1
+	> i1:tau := in console
+	> run 4 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0)
+	> F
+	> F
+	> (always ([run >= 3])) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 3. Starts 1 and 2 reach the forbidden date. Starts 3 and 4 never do. The run takes it.
+sets_judged_late_update_equals_a_rule_that_the_second_step_of_the_run_breaks_taken
+	right o6 0 0 0 1
+	> i1:tau := in console
+	> run 4 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0)
+	> F
+	> F
+	> (always (![run = 2])) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 3. Write o2 = 0. Each played o2 was 1 and i2 was 0, so both sides ask for the same future input event. The run takes it.
+sets_judged_late_update_with_an_eventuality_that_only_the_input_decides_after_the_run_taken
+	right o6 0 0 0 1
+	input i2 0 0 0 0
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> run 4 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0 && o2[t]:bv[1] = 1 && o5[t]:bv[1] = i2[t]:bv[1])
+	> F
+	> F
+	> ((always (o2[t]:bv[1] = 0 && ([run >= 3]))) && ((O (o2[t]:bv[1] = 1 && (sometimes (i2[t]:bv[1] = 1)))) <-> (sometimes (i2[t]:bv[1] = 1)))) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 2. The played bottom and top cannot both equal x. Set o3 to 1 now. The right operand already holds. The run takes it.
+sets_judged_late_update_with_one_goal_on_both_sides_of_a_since_taken
+	right o6 0 0 1
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0 && ([t = 0] ? o2[t]:bv[1] = 0 : o2[t]:bv[1] = 1) && o3[t]:bv[1] = 0)
+	> F
+	> ((G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S (all x:bv[1] O (o2[t]:bv[1] != x && (F (o3[t]:bv[1] = 1)))))) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 2. The played bottom and top cannot both equal x. Set o3 to 1 now. The right operand already holds. The run takes it.
+sets_judged_late_update_with_one_goal_on_both_sides_of_a_since_and_sixteen_onces_taken
+	right o6 0 0 1
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0 && ([t = 0] ? o2[t]:bv[4] = 0 : o2[t]:bv[4] = 1) && o3[t]:bv[1] = 0)
+	> F
+	> ((G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S (all x:bv[4] O (o2[t]:bv[4] != x && (F (o3[t]:bv[1] = 1)))))) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 2. The played bottom and top cannot both equal x. Set o3 to 1 now and o4 to 1 now. The right operand already holds. The run takes it.
+sets_judged_late_update_with_one_goal_on_both_sides_of_a_since_that_starts_once_taken
+	right o6 0 0 1
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0 && ([t = 0] ? o2[t]:bv[1] = 0 : o2[t]:bv[1] = 1) && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0)
+	> F
+	> ((G [run >= 2]) && ((F (o3[t]:bv[1] = 1)) S ((o4[t]:bv[1] = 1) && (all x:bv[1] O (o2[t]:bv[1] != x && (F (o3[t]:bv[1] = 1))))))) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 2. At the last played 1 on o2, o3 was zero. Write a nonzero word now. Every x differs from at least one. The run takes it.
+sets_judged_late_once_with_a_future_for_each_word_after_two_steps_taken
+	right o6 0 0 1
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0 && o2[t]:bv[1] = 1 && o3[t]:bv[4] = 0)
+	> F
+	> ((G [run >= 2]) && O (o2[t]:bv[1] = 1 && (all x:bv[4] F (o3[t]:bv[4] != x)))) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 2. Cycle through all 2 words on o3. The right operand holds at local zero. The run takes it.
+sets_judged_late_since_with_an_always_on_the_left_taken
+	right o6 0 0 1
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0)
+	> F
+	> ((G [run >= 2]) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[1] F (o3[t]:bv[1] = x)))) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 2. At the last played 1 on o3 both bits are still in its future including that date. Write o3 = 0 and o4 = 1 thereafter. The run takes it.
+sets_judged_late_since_with_an_always_on_the_left_that_only_the_run_can_start_taken
+	right o6 0 0 1
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0 && o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1)
+	> F
+	> ((G [run >= 2]) && (G (o3[t]:bv[1] = 0)) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[1] F (o3[t]:bv[1] = x)))) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 2. Set o2 to 1 now and cycle forever through all 2 words on o3. The run takes it.
+sets_judged_late_once_beside_a_recurring_goal_for_each_word_taken
+	right o6 0 0 1
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0 && o2[t]:bv[1] = 0 && o3[t]:bv[1] = 0)
+	> F
+	> ((G [run >= 2]) && O (o2[t]:bv[1] = 1 && G (all x:bv[1] F (o3[t]:bv[1] = x)))) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 2. Cycle through all 16 words on o3. The right operand holds at local zero. The run takes it.
+sets_judged_late_since_with_an_always_on_the_left_sixteen_goals_taken
+	right o6 0 0 1
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0 && o3[t]:bv[4] = 0 && o4[t]:bv[1] = 0)
+	> F
+	> ((G [run >= 2]) && ((G (o4[t]:bv[1] = 1)) S (all x:bv[4] F (o3[t]:bv[4] = x)))) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 2. Set o2 to 1 now and cycle forever through all 16 words on o3. The run takes it.
+sets_judged_late_once_beside_sixteen_recurring_goals_taken
+	right o6 0 0 1
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0 && o2[t]:bv[1] = 0 && o3[t]:bv[4] = 0)
+	> F
+	> ((G [run >= 2]) && O (o2[t]:bv[1] = 1 && G (all x:bv[4] F (o3[t]:bv[4] = x)))) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 2. Write o2 = o11 = 1 at local zero. All eight right operands hold immediately. The run takes it.
+sets_judged_late_once_over_8_nested_untils_after_two_steps_taken
+	right o6 0 0 1
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0 && o2[t]:bv[1] = 0 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0 && o5[t]:bv[1] = 0 && o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0 && o8[t]:bv[1] = 0 && o9[t]:bv[1] = 0 && o10[t]:bv[1] = 0 && o11[t]:bv[1] = 0)
+	> F
+	> ((G [run >= 2]) && O (o2[t]:bv[1] = 1 && ((o3[t]:bv[1] = 1) U ((o4[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U ((o6[t]:bv[1] = 1) U ((o7[t]:bv[1] = 1) U ((o8[t]:bv[1] = 1) U ((o9[t]:bv[1] = 1) U ((o10[t]:bv[1] = 1) U (o11[t]:bv[1] = 1))))))))))) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 2. The last played o4 settles both untils immediately with o2 also 1. Now write o4 = 0. The run takes it.
+sets_judged_late_once_over_nested_untils_that_only_the_run_met_taken
+	right o6 0 0 1
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0 && o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 1 && o5[t]:bv[1] = 0)
+	> F
+	> ((G [run >= 2]) && G (o4[t]:bv[1] = 0) && O (o2[t]:bv[1] = 1 && ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1))))) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 2. Keep o2 at 1 and set o4 to 0. Every date of the history satisfies the left disjunct. The run takes it.
+sets_judged_late_history_of_nested_untils_beside_a_condition_that_holds_taken
+	right o6 0 0 1
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0 && o2[t]:bv[1] = 1 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 1 && o5[t]:bv[1] = 0)
+	> F
+	> ((G [run >= 2]) && G (o4[t]:bv[1] = 0) && H (o2[t]:bv[1] = 1 || ((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1))))) && always o6[t]:bv[1] = 1
+	> F
+
+# First eligible start at run step 2. Both releases finish on the last played date since all three bits were 1. Now write o4 = 0. The run takes it.
+sets_judged_late_once_over_nested_releases_that_only_the_run_met_taken
+	right o6 0 0 1
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o6[t]:bv[1] = 0 && o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1 && o5[t]:bv[1] = 1)
+	> F
+	> ((G [run >= 2]) && G (o4[t]:bv[1] = 0) && O ((o3[t]:bv[1] = 1) R ((o5[t]:bv[1] = 1) R (o4[t]:bv[1] = 1)))) && always o6[t]:bv[1] = 1
+	> F

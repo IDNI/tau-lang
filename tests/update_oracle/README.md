@@ -25,7 +25,7 @@ The draws cover clocks, fixed and shifted reads, stars, bit quantifiers, goals, 
 From the repository root, run `python3 -B tests/update_oracle/compared.py` to regenerate
 them, or add `--check` to check the file without writing it. The default seed is
 30122026. Each adjacent pair exchanges the operands. For a difference the
-complement travels with its operand. For inclusion the judge counts both directions.
+complement travels with its operand. For inclusion the judge asks both directions.
 
 The run reads offers on the console. The file for `i2` gives it rows to skip.
 The judge never uses their contents. It tries both bits independently at each
@@ -35,7 +35,7 @@ restricts those visits to the played prefix. A quotation in the running rule
 remembers its own past operator through `recall()` even after the first row
 expires. A late fixed read of an expired output varies one bit for the date.
 At an output that never existed each written comparison varies independently.
-Only its visit at run step zero matters here.
+Only its visit at run step zero matters here. All of this is for taking an offer.
 
 **Why three letters suffice.** Once a past is fixed, each statement tests
 `o1` at local step 0, at step 1, or at every step. In the last case the same
@@ -55,26 +55,30 @@ to neither set of programs with a fixed first reply.
 
 * For an offer, intersect its program sets over the pasts. In the first
   pair, 15 classes work for each past separately and none works for both.
-  The bit `o3` reports `u[t] = 0` at the offer. That is a comparison, so
-  each past is asked by itself, and one that leaves a program makes it 0.
-  The next two `o1` values
+  The bit `o3` reports `u[t] = 0` at the offer. That is a comparison, and
+  one past that leaves a program makes it 0. The next two `o1` values
   check whether the rule changed, including the return of the old rule
   after a demand on step zero alone. In these draws any dependence on a
   discarded or absent sample also leaves no common program.
-* In six draws the two sides of a meet exclude each other at each past, so
-  `u[t] = 0` is wanted true. Both ask for the same reply, one where the
+* In six draws the two sides of a meet exclude each other at each past of
+  the run, so the offer is refused. Both ask for the same reply, one where the
   sample is a bit p and the other where it is not. Read apart, the samples
   would leave a program. The sample is a discarded output or an unread
   input, also beside a stream that never existed, and each time also
   beside a past operator that looks back before step 0.
-* For a comparison, evaluate the relation on each pair of sets first.
-  For `<=` and `=` the bit `o3` reports whether **every** past passes. `!=`
-  holds exactly where `=` does not
-  ([Comparing updates](../../README.md#comparing-updates)),
-  so there one past that tells the two sets apart is enough. The comments
-  identify the implementation choice throughout.
+* A comparison does not ask what the run has played
+  ([Comparing updates](../../README.md#comparing-updates)). Each value starts at
+  its own step 0, where `run` is 0 and a past operator has seen nothing. What it
+  reads there are the program's own inputs and outputs. Each sample before step 0
+  is one unknown bit, the same in both values. For `<=` and `=` the bit `o3` reports
+  whether **every** past passes. `!=` holds exactly where `=` does not, so there one
+  past that tells the two sets apart is enough. To tell them apart is to find a
+  program all of whose words lie in one set and that has a word outside the other
+  (`some_program`). In a meet of two complements two words are owed, perhaps behind
+  different inputs.
 
-The generator checks the split of 56 true and 28 false comparisons and 36
-taken, 36 refused and 12 empty offers. Of the refusals, 28 require the warning to
-name `i2`. Eight depend on missing or discarded history. No draw needs
-a ruling on a single sample that was both unread and discarded.
+The generator checks the split of 42 true and 42 false comparisons and 36
+taken, 40 refused and 8 empty offers. An offer that no past of the run leaves a
+program is refused, and it counts as empty only if it equals 0. Of the refusals, 28
+require the warning to name `i2`. No draw needs a ruling on a single sample that was
+both unread and discarded.

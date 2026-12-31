@@ -283,6 +283,20 @@ class Update(Judge):
         for flags in sorted(alternatives):
             yield (*head, base, flags)
 
+    def nonempty(self):
+        """Whether the value has a program after some past, as a comparison asks.
+
+        README, Comparing updates: "A value that is compared starts at step 0."
+        What a run has played is not asked. The clock `run` and the past operators
+        begin at step 0, and each sample before it is one unknown bit.
+        """
+        dates = {(t + f[2][1] if f[2][0] == 't' else f[2][1], f[1])
+                 for f in parts(self.f) if f[0] == 'io' for t in range(self.window + 1)}
+        before = sorted(key for key in dates if key[0] < 0)
+        self.past, self.warm = {}, 0
+        rows = {t: {} for t in range(min((t for t, _ in before), default=0), 0)}
+        return any(self.game([past], 0, ())[0] == TAKEN for past in self.completions(rows, before))
+
     def depends(self, past, alternate):
         # README: "no choice of these values changes its truth on any
         # trace". Two choices disagree iff one disagrees with all-false.

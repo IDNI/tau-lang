@@ -2,15 +2,18 @@
 
     python3 -B tests/update_oracle/compared.py [--seed N] [--check]
 
-All the guards on the past are fixed from local zero on. The only other
-tests are of one output at zero, at one, or at every date. Three letters
-suffice even for infinite words. Keep the first two, then preserve whether
-the word is constant. Every triple extends by repeating its last letter.
+To take an offer: all the guards on the past are fixed from local zero on.
+The only other tests are of one output at zero, at one, or at every date.
+Three letters suffice even for infinite words. Keep the first two, then
+preserve whether the word is constant. Every triple extends by repeating its
+last letter.
 
 A program's projection is a NONEMPTY SET of these triples. All 255 sets
 occur: select a triple by three fresh input bits at zero. Thus members of
 a column must have ALL their triples in it. Complement this set of programs,
 never the set of triples. Keep the same program number across every past.
+
+To compare two values: see `Value` and `compared`.
 """
 import argparse
 from collections import Counter
@@ -32,7 +35,7 @@ WORDS = tuple(product(BITS, repeat=3))
 PROGRAMS = frozenset(range(1, 1 << len(WORDS)))
 # A word mask determines all programs realizing that column.
 MEMBERS = [frozenset(p for p in PROGRAMS if p & mask == p) for mask in range(1 << len(WORDS))]
-RELATION = {'<=': operator.le, '=': operator.eq, '!=': operator.ne}
+RELATION = ('<=', '=', '!=')
 COMBINE = {'|': operator.or_, '&': operator.and_, '^': operator.xor, "'": operator.sub}
 NAMES = {'|': 'union', '&': 'meet', '^': 'xor', "'": 'except',
          '<=': 'subset', '=': 'equal', '!=': 'different'}
@@ -60,27 +63,104 @@ def members(col, rows, choices):
     return MEMBERS[mask]
 
 
-def columns(texts, past, definitions, dropped, compared):
+def columns(texts, past, definitions, dropped):
     """Enumerate both values together on every completion of this run."""
     cols = [Update(text, past, definitions) for text in texts]
     unread = [(t, name) for t, row in cols[0].past.items() for name, v in row.items() if v is None]
     # The only never-played comparisons are inside O at run date 0. They
     # read o9, or the o1 of the date before the run.
-    # In an update each occurrence gets its own choice, even with identical
-    # text. Between values that are compared, equal text has one truth and
-    # `!=` the opposite one (README, Comparing updates).
+    # In an update each occurrence gets its own choice, even with identical text.
     missing = [f for col in cols for f in col.atoms
                if any(g[:2] == ('io', 'o9') or g[:3] == ('io', 'o1', ('t', -1)) for g in parts(f))]
-    gaps = {id(f): (repr(f[2:]), f[1] == '!=') if compared else (id(f), False) for f in missing}
-    truths = list(dict.fromkeys(key for key, _ in gaps.values()))
     for history in Update.completions(cols[0].past, unread):
         variants = []
         for rows in Update.completions(history, dropped):
-            for bits in product(BITS, repeat=len(truths)):
-                truth = dict(zip(truths, bits))
-                choices = {f: truth[key] ^ negated for f, (key, negated) in gaps.items()}
+            for bits in product(BITS, repeat=len(missing)):
+                choices = dict(zip(map(id, missing), bits))
                 variants.append(tuple(members(col, rows, choices) for col in cols))
         yield variants
+
+
+class Value:
+    """A value as a comparison sees it: from its own step 0, after every past.
+
+    README, Comparing updates. The steps a run has played are not asked, so the
+    clock `run` and every past operator begin at step 0, and what they read there
+    are the program's own inputs and outputs. Each sample before step 0 is one
+    unknown bit, the same in all values compared. The guards speak of three
+    dates at most, so words of three letters decide here too.
+    """
+    def __init__(self, text, definitions):
+        self.col = Update(text, [{}], definitions)
+        self.col.past = {}
+        self.names = {g[1] for g in parts(self.col.f) if g[0] == 'io'}
+        self.before = {(t + g[2][1] if g[2][0] == 't' else g[2][1], g[1])
+                       for g in parts(self.col.f) if g[0] == 'io' for t in range(3)}
+        self.before = {key for key in self.before if key[0] < 0}
+        self.known = {}
+
+    def holds(self, past, word):
+        key = past, word
+        if key not in self.known:
+            trace = {t: {} for t in range(-4, 0)}
+            for (t, name), bit in past:
+                trace[t][name] = bit
+            trace |= {t: dict(row) for t, row in enumerate(word)}
+            flags = self.col.blank
+            for t in range(len(word)):
+                keys = {id(f): self.col.comparison(f, trace, t) for f in self.col.atoms}
+                # Nothing is missing: before step 0 there is a value, whatever was played.
+                assert all(k is None for k in keys.values())
+                flags = self.col.tick(flags, trace, t, keys, {})
+            self.known[key] = flags[0]
+        return self.known[key]
+
+
+def some_program(streams, meets, breaks):
+    """Is there a program all of whose words are in `meets` and that has, for each
+    test of `breaks`, a word that passes it? Different tests may take different inputs."""
+    inputs = [dict(zip(streams[0], bits)) for bits in product(BITS, repeat=len(streams[0]))]
+    outputs = [dict(zip(streams[1], bits)) for bits in product(BITS, repeat=len(streams[1]))]
+
+    def go(word, owed):
+        if len(word) == 3:
+            return meets(word) and all(breaks[i](word) for i in owed)
+        # Each word still owed is found behind one of the inputs of this step.
+        for where in product(range(len(inputs)), repeat=len(owed)):
+            if all(any(go(word + (tuple(sorted((given | out).items())),),
+                          tuple(o for o, w in zip(owed, where) if w == i)) for out in outputs)
+                   for i, given in enumerate(inputs)):
+                return True
+        return False
+    return go((), tuple(range(len(breaks))))
+
+
+def compared(texts, definitions, op):
+    """The answer of `op` on two values after each past: a relation, or, for
+    an operation, whether the result has a program."""
+    a, z = (Value(text, definitions) for text in texts)
+    names = sorted(a.names | z.names | {'o1'})
+    streams = [n for n in names if n[0] == 'i'], [n for n in names if n[0] == 'o']
+    unknown = sorted(a.before | z.before)
+    for bits in product(BITS, repeat=len(unknown)):
+        past = tuple(zip(unknown, bits))
+        in_a, in_z = (lambda w: a.holds(past, w)), (lambda w: z.holds(past, w))
+        out_a, out_z = (lambda w: not in_a(w)), (lambda w: not in_z(w))
+        only_a = lambda: some_program(streams, in_a, [out_z])
+        only_z = lambda: some_program(streams, in_z, [out_a])
+        yield {
+            '<=': lambda: not only_a(),
+            '>=': lambda: not only_z(),
+            '=': lambda: not only_a() and not only_z(),
+            '!=': lambda: only_a() or only_z(),
+            # The complement of the first value within the second, and the other way round.
+            "'<=": lambda: not some_program(streams, lambda w: True, [out_a, out_z]),
+            "'>=": lambda: not some_program(streams, lambda w: in_a(w) and in_z(w), []),
+            '|': lambda: some_program(streams, in_a, []) or some_program(streams, in_z, []),
+            '&': lambda: some_program(streams, lambda w: in_a(w) and in_z(w), []),
+            '^': lambda: only_a() or only_z(),
+            "'": only_a,
+        }[op]()
 
 
 def guards(n, p, temporal, moving, flip):
@@ -221,16 +301,20 @@ def draws(rng):
         yield label, '&', date, b, past, defs, (rule(left, date), rule(right, date)), kind
 
 
-def judge_offer(groups, op, kind, n, date, old):
-    """Apply the set operation before asking for a single common program."""
+def judge_offer(groups, op, kind, n, date, old, empty):
+    """Apply the set operation before asking for a single common program.
+
+    `empty` says whether the value is 0, which the pasts of the run do not decide.
+    """
     b = 1 - old
     sets = [[COMBINE[op](a, z) for a, z in group] for group in groups]
     common = PROGRAMS.intersection(*(s for group in sets for s in group))
     if not any(s for group in sets for s in group):
         # Two samples read apart would leave a program.
         assert any(COMBINE[op](a, z) for g in groups for a, _ in g for h in groups for _, z in h)
-        proof = f'No program is left at any of {sum(map(len, sets))} pasts, so u is 0 and no rule changes.'
-        return None, proof, ['no Updated specification', 'o1 ' + ' '.join([str(old)] * (n + 2))]
+        proof = f'No program is left at any of {sum(map(len, sets))} pasts of the run, so no rule changes.'
+        checks = ['no Updated specification', 'o1 ' + ' '.join([str(old)] * (n + 2))]
+        return None, proof, checks if empty else ['text no update was performed', *checks]
     depends = any(any(s != group[0] for s in group) for group in sets)
     # Keep refusals attributable to the unread input or the history
     # gap alone.
@@ -281,8 +365,7 @@ def twins(draw, rng):
     bodies = texts
     if quoted:
         bodies = (texts[0], texts[1].replace('recall()', '(' + definitions[0].split(' := ')[1] + ')'))
-    groups = list(columns(bodies, past, () if quoted else definitions, dropped, op in RELATION))
-    rows = [pair for group in groups for pair in group]
+    known = () if quoted else definitions
     compare = op in RELATION
     steps = n if compare else n + 2
     data = 'input i2 ' + ' '.join(str(rng.randrange(2)) for _ in range(steps))
@@ -300,38 +383,38 @@ def twins(draw, rng):
     fact = {
         'unread': 'The fixed or shifted dates and the past operator share i2.',
         'complement': 'A program can miss both uniform replies on different paths.',
-        'missing': 'A comparison at the absent o9 has one truth wherever it stands.' if compare
+        'missing': 'The past operator reads o9 at step 0 of the value.' if compare
             else 'Each comparison at the absent o9 has its own truth.',
-        'dropped': 'All reads of the discarded o2 share one bit.',
-        'quoted': f'The quotation remembers o2[0] = {b} through recall().',
+        'dropped': 'What the run played on o2 and discarded is not asked.' if compare
+            else 'All reads of the discarded o2 share one bit.',
+        'quoted': 'The quotation reads o2 at step 0 of the value.' if compare
+            else f'The quotation remembers o2[0] = {b} through recall().',
     }[kind]
     if kind == 'complement':
-        # A fresh input can choose between the two constant words.
-        both = 1 | (1 << (len(WORDS)-1))
-        assert all(both not in a | z and not a & z for a, z in rows)
         sources[0] += "'"
-        rows = [(PROGRAMS - a, z) for a, z in rows]
     if kind == 'unread' and op in ('=', '!=') and n > 1:
         # Join equals meet iff the operands coincide. Symmetric
         # difference with a common third set is an involution.
         a, z = sources
         if n == 2:
             sources = [f'({a} | {z})', f'({a} & {z})']
-            rows = [(x | y, x & y) for x, y in rows]
         else:
             extra = rule(f'{OUTBIT} = {b}', date)
-            mask = members(Update(extra, past), {}, {})
             sources = [f'({s} ^ {literal(extra)})' for s in sources]
-            rows = [(x ^ mask, y ^ mask) for x, y in rows]
     if not compare:
-        taken, proof, checks = judge_offer(groups, op, kind, n, date, old)
+        left = list(compared(bodies, known, op))
+        groups = list(columns(bodies, past, known, dropped))
+        taken, proof, checks = judge_offer(groups, op, kind, n, date, old, not any(left))
+        proof += f' The value has a program after {sum(left)} of {len(left)} pasts, so it is ' + (
+            'not 0.' if any(left) else '0.')
         if op == "'":
             sources[1] += "'"
 
     for mirror in BITS:
         a, z = reversed(sources) if mirror else sources
         if compare:
-            answers = [RELATION[op](y, x) if mirror else RELATION[op](x, y) for x, y in rows]
+            question = '>=' if mirror and op == '<=' else op
+            answers = list(compared(bodies, known, "'" + question if kind == 'complement' else question))
             # `!=` is the negation of `=`, so one past that tells them apart is enough
             truth = any(answers) if op == '!=' else all(answers)
             proof = (f'{sum(answers)} of {len(answers)} pasts satisfy {op}. '
@@ -343,10 +426,10 @@ def twins(draw, rng):
         else:
             symbol = '&' if op == "'" else op
             send = f'{a} {symbol} {z}'
-            # Comparing u with 0 asks each past for a program (judge_offer). Only
-            # taking the update asks one program of all.
+            # u is 0 only if the value has no program after any past. Taking the
+            # update asks one program of all pasts that the run leaves open.
             test = 'u[t] = 0'
-            truth = taken is None
+            truth = not any(left)
             result = 'empty' if truth else 'taken' if taken else 'refused'
         flag = f'(({test}) <-> o3[t]:bv[1] = 1)'
         spec = ' && '.join([*running, f'u[t] = {send}', flag])
@@ -355,7 +438,7 @@ def twins(draw, rng):
         signal = 'o3 ' + ' '.join(['x'] * (n-1) + [str(int(truth))])
         lines = [data, *('right ' + x for x in [signal, *checks]), *('> ' + s for s in prompts)]
         name = f'compared_judged_{label}_{"mirror" if mirror else "direct"}'
-        comment = f'# {fact} {proof} This is a choice of this implementation.'
+        comment = f'# {fact} {proof}'
         yield name, result, tuple(prompts), comment + '\n' + name + '\n\t' + '\n\t'.join(lines)
 
 
@@ -369,7 +452,7 @@ def corpus(seed):
             names.add(name)
             counts[result] += 1
             blocks.append(block)
-    assert counts == {'T': 60, 'F': 24, 'taken': 36, 'refused': 36, 'empty': 12}, counts
+    assert counts == {'T': 42, 'F': 42, 'taken': 36, 'refused': 40, 'empty': 8}, counts
     header = (f'# Generated by python3 -B tests/update_oracle/compared.py --seed {seed}\n'
               f"# {len(blocks)} questions. Comparisons on o3 give {counts['T']} T and {counts['F']} F. "
               f"Offers give {counts['taken']} taken, {counts['refused']} refused and {counts['empty']} empty.\n"

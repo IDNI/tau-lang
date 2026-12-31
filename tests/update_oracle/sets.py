@@ -426,11 +426,11 @@ def draw_after(rng, live):
     # no-update prompt reply. No question about retention is needed.
     source = rng.choice(('u[t]', 'i1[t]'))
     test = rng.choice(('=', '!='))
-    empty = status != TAKEN
+    # A comparison asks every past from step 0, whatever the run has played.
+    empty = not Update(text, past).nonempty()
     if not re.search(r'\brun\b|\b[OHS]\b', text):
-        # A comparison asks every past, whatever the run has played.
-        empty = not any(row[0] for row in bounded_cells([text]))
-        why = 'The offer has ' + ('no program after any past.' if empty else 'a program after some past.')
+        assert empty == (not any(row[0] for row in bounded_cells([text])))
+    why = 'From step 0 the offer has ' + ('no program after any past.' if empty else 'a program after some past.')
     signal = int(empty == (test == '='))
     spec = f'G ({O} = {I} && u[t] = i1[t] && (({source} {test} 0) <-> o1[t]:bv[1] = 1))'
     return (f'i2 is read and o2 copies it. {why}',
@@ -652,8 +652,11 @@ def draw_goals(rng):
 def later():
     """Seventeen questions of updates.txt and lasting_rule.txt, offered with a sufficient
     prefix. The reason of each is written by hand. Give every stream visited in the past a value.
-    All witnesses can also write o6 = 1, so the guard never forwards a
-    nonempty proposal. The signal therefore observes the proposed set.
+
+    Each body has no program from step 0, where a comparison starts: the clock forbids
+    the first steps, or an input decides. So o1 reports it equal to F at each step. All
+    witnesses at the later start can also write o6 = 1. The second question of each pair
+    offers the body with this demand, and o6 shows that the run has taken it.
     """
     gate = '((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0)'
 
@@ -668,11 +671,26 @@ def later():
             extras = ('input i2 ' + ' '.join(['0'] * n),)
         if compare:
             replies.append('F')
-            proof += ' The proposal equals itself and the following F differs.'
-        why = f'First eligible start at run step {n}. ' + proof
-        answer = 'o1 ' + '1 ' * (len(replies)-1) + '0'
+        why = 'From step 0 no program meets it, so it is equal to F.'
+        answer = 'o1 ' + ' '.join(['1'] * len(replies))
         return name, (why, answer, (*setup, f'run {len(replies)} steps always ({spec})', *replies), extras)
 
+    def take(name, body, proof, pins=(), n=2, compare=False, copy=False):
+        spec = ' && '.join(('u[t] = i1[t]', 'o6[t]:bv[1] = 0', *pins))
+        replies = ['F'] * (n-1) + [f'({body}) && always o6[t]:bv[1] = 1', 'F']
+        setup, extras = [CONSOLE], ()
+        if copy:
+            setup.append(FILE)
+            extras = ('input i2 ' + ' '.join(['0'] * (n + 1)),)
+        why = f'First eligible start at run step {n}. ' + proof + ' The run takes it.'
+        return name + '_taken', (why, 'o6 ' + '0 ' * n + '1',
+                                 (*setup, f'run {n + 1} steps always ({spec})', *replies), extras)
+
+    for form in ask, take:
+        yield from starts(form)
+
+
+def starts(ask):
     yield ask('update_that_asks_for_an_input_early_in_the_run_is_not_empty',
               'always ([run < 3] -> i2[t]:bv[1] = 1)',
               'The antecedent is false at every date from here on.', n=3)
