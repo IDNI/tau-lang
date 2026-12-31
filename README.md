@@ -7812,11 +7812,10 @@ demand on its own first step, `o1[1] = 0`, and the counter starts again.
 **The time of an update.** An update written at step `s` holds from step `s+1` on, which is its step 0: its
 `o1[0]` is `o1[s+1]`, and its `[t > 3]` begins to hold at step `s+5`. The running specification keeps its
 own clock, and the revised one is printed on that clock.
-- In a time constraint, `run` counts from the start of the run. At the
-  update's step 0, `t` is 0 and `run` is `s+1`. Thus `[run < 1]` is
-  already false, while `[t < 1]` still holds. In a specification or a
-  constant evaluated from step 0 the clocks agree. A starred read of a
-  step already played can appear on `u` as `[run < 1] || o5[t] = o5[t-1]`.
+- The clock `run` in a time constraint, which counts from the start of the run, goes out of the language.
+  Do not write it: a number kept on a stream counts the steps of the run (see Past operators below).
+  This version still reads it, and a starred read of a step already played can appear on `u` as
+  `[run < 1] || o5[t] = o5[t-1]`. In an update the first part is always false.
 - `o1[-k]` is the value at step `s+1-k`: `o1[-1]` is the value of the step that wrote the update.
 - A rule that looks back reads the values the run played, and does not wait: `always o1[t] = i1[t-1]` asks
   `o1[s+1] = i1[s]`, and `always o1[t]:bv[2] != o1[t-1]:bv[2]` asks `o1[s+1] != o1[s]`.
@@ -7895,15 +7894,18 @@ the rule copies it at step `s+1`. A fixed read
 can also carry a star, as in `o1[-3*]`. Tau refuses a starred lookback
 in a value that `u` takes at a later step (`u[t] = i1[t-1]`), in a
 complement or in a symmetric difference. In a constant or definition
-the [restrictions on starred reads](#streams) apply. To guard a one-step
-lookback there, write `[run < 1] || o3[t]:bv[1] = o2[t-1]:bv[1]`.
+the [restrictions on starred reads](#streams) apply. A one-step
+lookback there needs no guard in an update, whose first step reads the step
+before it. In a text that begins a run write
+`[t > 0] -> o3[t]:bv[1] = o2[t-1]:bv[1]`.
 
 **Past operators in an update do not see the past of the run.** `O`, `H`, `S` and `T` in an update begin at
 the update's own step 0, however long the run has been going. After `i1[0]:bv[1] = 1` the update
 `G (o1[t]:bv[1] = 1 <-> O (i1[t]:bv[1] = 1))` plays `o1` = 0 until `i1` is 1 again. An update that repeats a
 running rule starts its past operators anew too, and so does a statement that the specification quotes in
 `{ }`, when it is taken as an update. Of the steps before it, an update sees only those that it names: a
-fixed step such as `o1[-3]`, or a lookback such as `o1[t-1]` at its first step.
+fixed step such as `o1[-3]`, or a lookback such as `o1[t-1]` at its first step. A running rule that an
+update leaves alone goes on with what its past operators remember.
 
 **To let updates use the past, record it on a stream in the original specification:**
 
