@@ -7914,13 +7914,15 @@ the inputs and outputs of the step that writes `u` change the answer.
 After a past that ends with 1 on `o2` the written value has a program.
 So it does not equal 0 for every past, and `!=` holds where `=` does not.
 
-A value that is compared starts at step 0. There
-`{ always O (o1[t]:bv[1] = 1) }:tau` and `{ o1[0]:bv[1] = 1 }:tau`
-are equal. As updates after `o1[0] = 1` only the second asks for 1
-again.
+A value that is compared can begin after any past, the empty one included.
+`O`, `H`, `S`, `T` and the clock `run` inside it see that past, as a lookback
+does. So `{ always O (o1[t]:bv[1] = 1) }:tau` and
+`{ always ([t = 0] -> o1[t]:bv[1] = 1) }:tau` are not equal: after a past with 1
+on `o1` the first asks for nothing more. A specification that is itself asked,
+by `sat` or `run`, starts at step 0.
 
-Each stream has one unknown value at each step before step 0, the same in
-all values that are compared. For example, no program can satisfy
+Each stream has one unknown value at each step before that past begins, the
+same in all values that are compared. For example, no program can satisfy
 `o9[-1]:bv[1] = i2[0]:bv[1]`. For either past bit the input can be the
 other bit.
 
