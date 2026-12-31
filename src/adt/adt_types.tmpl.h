@@ -166,7 +166,7 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 			resolved_type target;
 			if (defs.contains(dep)) {
 				const tref subtype = f.parent ? nullptr
-					: syntax_child(typed ? tau::get(type) : item, tau::subtype);
+					: syntax_child(tau::get(type), tau::subtype);
 				if (!adt_check_parameter(r, dep, subtype)) return r;
 				target = reg.lookup(dep);
 				if (!target) {
@@ -174,13 +174,7 @@ result<adt_registry<node>> adt_registry<node>::build(tref spec,
 					continue;
 				}
 			} else if (typed) target.base = typed;
-			else if (!f.parent) {
-				// BA constructors nest a subtype inside its type, even
-				// when the grammar puts it beside the type in an alias.
-				if (tref sub = syntax_child(item, tau::subtype))
-					type = tau::get(node(tau::type, dep), sub);
-				target.base = tau::get(tau::typed, type);
-			}
+			else if (!f.parent) target.base = tau::get(tau::typed, type);
 
 			if (f.parent) {
 				if (!target.tuple)

@@ -1743,11 +1743,6 @@ private:
 			case ref: calls.note_operation(tau::get(ch[0])); break;
 			case bf_tuple: return tau::get(bf, tau::get(nt, ch));
 			case ba_constant: warn_letters(p, ch); break;
-			case type_body:
-				// An alias can carry the arity on the body itself.
-				if (ch.size() == 2 && tau::get(ch[0]).is(type)
-					&& tau::get(ch[0]).get_string() == "bf") require_function_arrow();
-				break;
 			// Rounding shares the grammar's directive and command with overflow.
 			case overflow_directive:
 				if (tau::get(ch[0]).is(rounding_sym)) nt = rounding_directive;
