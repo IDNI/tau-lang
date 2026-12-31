@@ -67,18 +67,19 @@ to neither set of programs with a fixed first reply.
   input, also beside a stream that never existed, and each time also
   beside a past operator that looks back before step 0.
 * A comparison does not ask what the run has played
-  ([Comparing updates](../../README.md#comparing-updates)). Each value starts at
-  its own step 0, where `run` is 0 and a past operator has seen nothing. What it
-  reads there are the program's own inputs and outputs. Each sample before step 0
-  is one unknown bit, the same in both values. For `<=` and `=` the bit `o3` reports
+  ([Comparing updates](../../README.md#comparing-updates)). It asks every past, the
+  empty one too (`pasts`): `run` counts the steps of that past and the past operators
+  read them. Both values see the same past. A sample from before it is one unknown
+  bit, the same in both. Two pasts are asked once where both values remember the same
+  of them and go on reading the same samples. For `<=` and `=` the bit `o3` reports
   whether **every** past passes. `!=` holds exactly where `=` does not, so there one
   past that tells the two sets apart is enough. To tell them apart is to find a
   program all of whose words lie in one set and that has a word outside the other
   (`some_program`). In a meet of two complements two words are owed, perhaps behind
   different inputs.
 
-The generator checks the split of 42 true and 42 false comparisons and 36
-taken, 40 refused and 8 empty offers. An offer that no past of the run leaves a
-program is refused, and it counts as empty only if it equals 0. Of the refusals, 28
+The generator checks the split of 36 true and 48 false comparisons and 36
+taken and 48 refused offers. In 12 of the refused ones no past of the run leaves a
+program, and yet the value is not 0, for another past does. Of the refusals, 28
 require the warning to name `i2`. No draw needs a ruling on a single sample that was
 both unread and discarded.

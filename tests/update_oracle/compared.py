@@ -13,11 +13,12 @@ occur: select a triple by three fresh input bits at zero. Thus members of
 a column must have ALL their triples in it. Complement this set of programs,
 never the set of triples. Keep the same program number across every past.
 
-To compare two values: see `Value` and `compared`.
+To compare two values: see `pasts` and `compared`.
 """
 import argparse
 from collections import Counter
-from itertools import product
+from functools import lru_cache, partial
+from itertools import count, product
 import operator
 from pathlib import Path
 from random import Random
@@ -26,11 +27,13 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from oracle_common.repl import write
 from temporal_oracle.finite_traces import parts
-from update_oracle.judge import Update
+from update_oracle.judge import PAST, Update
 from update_oracle.sets import BITS, CONSOLE, FILE, I, O, literal
 
 OUT = Path(__file__).resolve().parents[1] / 'repl/regressions/compared_judged.txt'
 SEED = 30122026
+# Questions whose right answer the program does not give yet, by the end of their name.
+OPEN = ()
 WORDS = tuple(product(BITS, repeat=3))
 PROGRAMS = frozenset(range(1, 1 << len(WORDS)))
 # A word mask determines all programs realizing that column.
@@ -81,39 +84,75 @@ def columns(texts, past, definitions, dropped):
         yield variants
 
 
-class Value:
-    """A value as a comparison sees it: from its own step 0, after every past.
+def tabulate(samples):
+    """Rows by date, from samples ((date, stream), bit) before step 0."""
+    trace = {t: {} for t in range(min([0] + [t for (t, _), _ in samples]), 0)}
+    for (t, name), bit in samples:
+        trace[t][name] = bit
+    return trace
 
-    README, Comparing updates. The steps a run has played are not asked, so the
-    clock `run` and every past operator begin at step 0, and what they read there
-    are the program's own inputs and outputs. Each sample before step 0 is one
-    unknown bit, the same in all values compared. The guards speak of three
-    dates at most, so words of three letters decide here too.
+
+def pasts(cols):
+    """Every past that a comparison of these values asks, the empty one too.
+
+    README, Comparing updates. What a run has played is not asked. All values see the
+    same past: `run` counts its steps and the past operators read them. A sample from
+    before it is one unknown bit, the same in all of them. Yields what each value
+    remembers of the past, and the samples that later steps still read. While one is
+    out, `run` counts its steps in `cols`. Two pasts alike in all this are asked once.
     """
-    def __init__(self, text, definitions):
-        self.col = Update(text, [{}], definitions)
-        self.col.past = {}
-        self.names = {g[1] for g in parts(self.col.f) if g[0] == 'io'}
-        self.before = {(t + g[2][1] if g[2][0] == 't' else g[2][1], g[1])
-                       for g in parts(self.col.f) if g[0] == 'io' for t in range(3)}
-        self.before = {key for key in self.before if key[0] < 0}
-        self.known = {}
+    looking = {id(f) for col in cols for g in parts(col.f) if g[0] in PAST for f in parts(g)}
+    reads = {(g[1], *g[2], id(f) in looking) for col in cols for f in col.atoms
+             for g in parts(f) if g[0] == 'io'}
+    assert all(offset <= 0 for _, _, offset, _ in reads)
+    reach = max([0] + [-offset for _, _, offset, _ in reads])
+    # Beyond the last date that `run` is compared with, its count no longer matters.
+    clock = 1 + max([-1] + [g[2] for col in cols for g in parts(col.f) if g[0] == 'run'])
 
-    def holds(self, past, word):
-        key = past, word
-        if key not in self.known:
-            trace = {t: {} for t in range(-4, 0)}
-            for (t, name), bit in past:
-                trace[t][name] = bit
-            trace |= {t: dict(row) for t, row in enumerate(word)}
-            flags = self.col.blank
-            for t in range(len(word)):
-                keys = {id(f): self.col.comparison(f, trace, t) for f in self.col.atoms}
-                # Nothing is missing: before step 0 there is a value, whatever was played.
-                assert all(k is None for k in keys.values())
-                flags = self.col.tick(flags, trace, t, keys, {})
-            self.known[key] = flags[0]
-        return self.known[key]
+    def needed(t):
+        """The samples before step 0 that step t or a later one reads."""
+        return {(s, name) for name, base, offset, looks in reads
+                for s in ([d + offset for d in range(t if looks else 0, reach)]
+                          if base == 't' else [offset]) if s < 0}
+
+    seen = set()
+    for length in count():
+        fixed = {(offset, name) for name, base, offset, _ in reads if base == 'k'}
+        given = sorted(k for k in needed(-length) if k[0] < -length or k in fixed)
+        states = {(tuple(col.blank for col in cols), tuple(zip(given, bits)))
+                  for bits in product(BITS, repeat=len(given))}
+        for col in cols:
+            col.past = dict.fromkeys(range(-length, 0))
+        for t in range(-length, 0):
+            fresh = sorted(k for k in needed(t) if k[0] == t and k not in given)
+            following = set()
+            for (flags, kept), bits in product(states, product(BITS, repeat=len(fresh))):
+                samples = kept + tuple(zip(fresh, bits))
+                trace = tabulate(samples)
+                # Outside the past operators nothing is asked before step 0.
+                flags = tuple(col.tick(old, trace, t, {
+                    id(f): col.comparison(f, trace, t) if id(f) in looking else False
+                    for f in col.atoms}, {}) for col, old in zip(cols, flags))
+                following.add((flags, tuple(s for s in samples if s[0] in needed(t + 1))))
+            states = following
+        states = {(min(length, clock), *state) for state in states} - seen
+        if not states and length > clock + reach:
+            return
+        seen |= states
+        for _, flags, kept in sorted(states):
+            yield flags, tabulate(kept)
+
+
+def member(col, flags, past, word):
+    """Whether the word belongs to the value after this past. The guards speak of three
+    dates at most, so words of three letters decide here too."""
+    trace = past | {t: dict(row) for t, row in enumerate(word)}
+    for t in range(len(word)):
+        keys = {id(f): col.comparison(f, trace, t) for f in col.atoms}
+        # Nothing is missing: each sample before step 0 has a value.
+        assert all(k is None for k in keys.values())
+        flags = col.tick(flags, trace, t, keys, {})
+    return flags[0]
 
 
 def some_program(streams, meets, breaks):
@@ -135,16 +174,19 @@ def some_program(streams, meets, breaks):
     return go((), tuple(range(len(breaks))))
 
 
+@lru_cache(1)
 def compared(texts, definitions, op):
     """The answer of `op` on two values after each past: a relation, or, for
     an operation, whether the result has a program."""
-    a, z = (Value(text, definitions) for text in texts)
-    names = sorted(a.names | z.names | {'o1'})
+    return tuple(answers(texts, definitions, op))
+
+
+def answers(texts, definitions, op):
+    cols = [Update(text, [{}], definitions) for text in texts]
+    names = sorted({*cols[0].names, *cols[1].names, 'o1'})
     streams = [n for n in names if n[0] == 'i'], [n for n in names if n[0] == 'o']
-    unknown = sorted(a.before | z.before)
-    for bits in product(BITS, repeat=len(unknown)):
-        past = tuple(zip(unknown, bits))
-        in_a, in_z = (lambda w: a.holds(past, w)), (lambda w: z.holds(past, w))
+    for flags, past in pasts(cols):
+        in_a, in_z = (lru_cache(None)(partial(member, col, f, past)) for col, f in zip(cols, flags))
         out_a, out_z = (lambda w: not in_a(w)), (lambda w: not in_z(w))
         only_a = lambda: some_program(streams, in_a, [out_z])
         only_z = lambda: some_program(streams, in_z, [out_a])
@@ -379,11 +421,11 @@ def twins(draw, rng):
     fact = {
         'unread': 'The fixed or shifted dates and the past operator share i2.',
         'complement': 'A program can miss both uniform replies on different paths.',
-        'missing': 'The past operator reads o9 at step 0 of the value.' if compare
+        'missing': 'The past operator reads o9 where `run` is 0.' if compare
             else 'Each comparison at the absent o9 has its own truth.',
         'dropped': 'What the run played on o2 and discarded is not asked.' if compare
             else 'All reads of the discarded o2 share one bit.',
-        'quoted': 'The quotation reads o2 at step 0 of the value.' if compare
+        'quoted': 'The quotation reads o2 where `run` is 0.' if compare
             else f'The quotation remembers o2[0] = {b} through recall().',
     }[kind]
     if kind == 'complement':
@@ -398,7 +440,7 @@ def twins(draw, rng):
             extra = rule(f'{OUTBIT} = {b}', date)
             sources = [f'({s} ^ {literal(extra)})' for s in sources]
     if not compare:
-        left = list(compared(bodies, known, op))
+        left = compared(tuple(bodies), known, op)
         groups = list(columns(bodies, past, known, dropped))
         taken, proof, checks = judge_offer(groups, op, kind, n, date, old)
         proof += f' The value has a program after {sum(left)} of {len(left)} pasts, so it is ' + (
@@ -410,10 +452,10 @@ def twins(draw, rng):
         a, z = reversed(sources) if mirror else sources
         if compare:
             question = '>=' if mirror and op == '<=' else op
-            answers = list(compared(bodies, known, "'" + question if kind == 'complement' else question))
+            found = compared(tuple(bodies), known, "'" + question if kind == 'complement' else question)
             # `!=` is the negation of `=`, so one past that tells them apart is enough
-            truth = any(answers) if op == '!=' else all(answers)
-            proof = (f'{sum(answers)} of {len(answers)} pasts satisfy {op}. '
+            truth = any(found) if op == '!=' else all(found)
+            proof = (f'{sum(found)} of {len(found)} pasts satisfy {op}. '
                      + ('One is enough.' if op == '!=' else 'All must.'))
             send = 'i1[t]'
             test = f'{a} {op} {z}'
@@ -426,14 +468,16 @@ def twins(draw, rng):
             # update asks one program of all pasts that the run leaves open.
             test = 'u[t] = 0'
             truth = not any(left)
-            result = 'empty' if truth else 'taken' if taken else 'refused'
+            assert not (truth and taken)
+            result = 'taken' if taken else 'refused'
         flag = f'(({test}) <-> o3[t]:bv[1] = 1)'
         spec = ' && '.join([*running, f'u[t] = {send}', flag])
         prompts = [*setup, f'run {steps} steps G ({spec})', *(idle * (n-1)),
                    *offered, *(idle * (steps-n))]
         signal = 'o3 ' + ' '.join(['x'] * (n-1) + [str(int(truth))])
-        lines = [data, *('right ' + x for x in [signal, *checks]), *('> ' + s for s in prompts)]
-        name = f'compared_judged_{label}_{"mirror" if mirror else "direct"}'
+        side = f'{label}_{"mirror" if mirror else "direct"}'
+        name = 'compared_judged_' + side
+        lines = [*(['open'] if side in OPEN else []), data, *('right ' + x for x in [signal, *checks]), *('> ' + s for s in prompts)]
         comment = f'# {fact} {proof}'
         yield name, result, tuple(prompts), comment + '\n' + name + '\n\t' + '\n\t'.join(lines)
 
@@ -448,10 +492,10 @@ def corpus(seed):
             names.add(name)
             counts[result] += 1
             blocks.append(block)
-    assert counts == {'T': 42, 'F': 42, 'taken': 36, 'refused': 40, 'empty': 8}, counts
+    assert counts == {'T': 36, 'F': 48, 'taken': 36, 'refused': 48}, counts
     header = (f'# Generated by python3 -B tests/update_oracle/compared.py --seed {seed}\n'
               f"# {len(blocks)} questions. Comparisons on o3 give {counts['T']} T and {counts['F']} F. "
-              f"Offers give {counts['taken']} taken, {counts['refused']} refused and {counts['empty']} empty.\n"
+              f"Offers give {counts['taken']} taken and {counts['refused']} refused.\n"
               '# For offers o3 reports u[t] = 0 and o1 tests the next two steps.')
     print(header)
     return '\n\n'.join([header, *blocks]) + '\n'
