@@ -3,8 +3,9 @@
 #
 #   ./dev store-publish [--registry <remote>]
 #
-# The remote is TAU_STORE_REMOTE, or --registry. This is the only writer of
-# the remote store; only the trusted workflow on devel and main calls it. The
+# The remote is TAU_STORE_REMOTE, or --registry. The manual workflow
+# deps-store.yml calls it. A Test Release run publishes from its configure, on
+# devel, main and devel-tklip only (see scripts/ci/publish-guard.sh). The
 # caller builds the packages first (a configure with TAU_STORE_REMOTE set, or
 # without it), so a run only uploads what the remote lacks.
 set -u
