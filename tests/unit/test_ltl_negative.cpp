@@ -321,7 +321,7 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 
 	// The grammar reads the text of a constant, a comment and a quoted
 	// string as text: a `#` or a bracket there is no syntax, and a
-	// backslash in a string escapes nothing.
+	// backslash in a string escapes the next character.
 	TEST_CASE("NEG-HINT-12: the input is read as the grammar reads it") {
 		using N = node<bas_pack>;
 		CHECK(classify_parse_error<N>("sat o1[t]:bv[4] = {#x1}:bv[4] &&")
@@ -329,8 +329,11 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(classify_parse_error<N>("n {it (rains}:nlang. sat x =")
 			== "the input ends with '=', which needs an operand after it");
 		CHECK(classify_parse_error<N>(
-			"x := out file(\"a\\\"). sat (x = 0")
-			== "the '(' at 1:26 is not closed");
+			"x := out file(\"a\\\\\"). sat (x = 0")
+			== "the '(' at 1:27 is not closed");
+		CHECK(classify_parse_error<N>(
+			"x := out file(\"a\\\"b\"). sat (x = 0")
+			== "the '(' at 1:28 is not closed");
 		// the whole operator, and the grammar's operators only
 		CHECK(classify_parse_error<N>("sat x = 0 <-")
 			== "the input ends with '<-', which needs an operand after it");
@@ -341,6 +344,19 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		// a byte outside ASCII: the scan cannot tell where the parser
 		// stopped, so it names no bracket
 		CHECK(classify_parse_error<N>("sat \xc3\xa9 = 0 (").empty());
+	}
+
+	TEST_CASE("an escaped quote does not end a file name in the live text") {
+		const auto live = scan_live_text(
+			"a := in file(\"a\\\"b.in\"). Hot := out console");
+		CHECK(live.sure);
+		CHECK(live.text
+			== "a := in file(\"       \"). Hot := out console");
+		// a backslash at the end of the line escapes nothing behind it
+		const auto open = scan_live_text("a := in file(\"b\\\nHot := out console");
+		CHECK_FALSE(open.sure);
+		CHECK(open.text == "a := in file(\"  \nHot := out console");
+		CHECK(scan_live_text("\"\\").text == "\" ");
 	}
 
 	// @ marks the first unread byte.

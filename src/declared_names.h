@@ -50,6 +50,7 @@
 #include <vector>
 
 #include "tau_brace_body.h"
+#include "utility/options_types.h" // option_quote_end
 
 namespace idni::tau_lang {
 
@@ -159,7 +160,10 @@ struct outside_constants {
 			if (text[i] == '#') {
 				while (i < text.size() && text[i] != '\n') masked[i++] = '~';
 			} else if (text[i] == '"') {
-				while (++i < text.size() && text[i] != '"') masked[i] = '~';
+				// not at a `\"`; without an end all is hidden
+				const size_t end = std::min(text.size() + 1,
+					idni::detail::option_quote_end(text, i));
+				for (++i; i + 1 < end; ++i) masked[i] = '~';
 			} else if (text[i] == '{') {
 				const size_t end = brace_group_end(text, i);
 				if (end == text.npos) continue; // no closing brace

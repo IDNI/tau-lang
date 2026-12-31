@@ -114,6 +114,20 @@ TEST_CASE("neither the text of a constant nor a comment is marked") {
 	CHECK( called("# abs(x) := x\nabs(y)") == "# abs(x) := x\nabs(y)" );
 }
 
+TEST_CASE("an escaped quote does not end a file name") {
+	CHECK( shown("a := in file(\"a\\\"b.in\"). Hot:sbf := out console. G Hot[t] = 1")
+		== "a := in file(\"a\\\"b.in\"). Hot:sbf := out console. G ^Hot[t] = 1" );
+	CHECK( declared_names_in("a := in file(\"a\\\"b.in\"). Hot := out console")
+		== declared_name_set{ "a", "Hot" } );
+	CHECK( shown("a := in file(\"\\\" Hot[t]\"). G Hot[t] = 1", { "Hot" })
+		== "a := in file(\"\\\" Hot[t]\"). G ^Hot[t] = 1" );
+	// an escaped backslash escapes no quote
+	CHECK( shown("a := in file(\"b\\\\\"). G Hot[t] = 1", { "Hot" })
+		== "a := in file(\"b\\\\\"). G ^Hot[t] = 1" );
+	// a backslash at the end of the text
+	CHECK( shown("Hot[t] \"\\", { "Hot" }) == "^Hot[t] \"\\" );
+}
+
 TEST_CASE("a character that is a mark is none in the text itself") {
 	const std::string m = mark_declared_names("G \x03ot[t] = 1",
 		[](std::string_view) { return true; });

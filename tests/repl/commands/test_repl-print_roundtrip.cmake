@@ -90,6 +90,10 @@ add_repl_test(print_roundtrip-core_prints_no_time_type
 add_repl_test(print_roundtrip-defs_shows_the_files_of_the_streams
 	"i1 : sbf := in file(\\\"cov_in.txt\\\"). o1 : sbf := out file(\\\"cov_out.txt\\\"). defs"
 	"IO variables: *\n[\t ]+i1:sbf := in file[(]\"cov_in.txt\"[)]\n[\t ]+o1:sbf := out file[(]\"cov_out.txt\"[)]")
+# \x5c is the backslash that tau reads. The name prints with its escapes.
+add_multiline_repl_test(print_roundtrip-defs_escapes_a_file_name
+	"IO variables: *\n[\t ]+i1:sbf := in file[(]\"a\\\\\"\\\\u00e9[.]in\"[)]"
+	STDIN "i1 : sbf := in file(\"a\\x5c\"\\x5cu00e9.in\")\\ndefs\\nq\\n")
 # The echo of a file stream's definition reads back: the name prints in its
 # file(...) call.
 add_repl_test(print_roundtrip-file_stream_definition_echo_reads_back

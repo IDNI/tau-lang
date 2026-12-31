@@ -315,6 +315,20 @@ TEST_SUITE("TauSpecAdd") {
 		CHECK( dict(it->second.stream_id) == "tuple-source.in" );
 	}
 
+	TEST_CASE("an added input opens the decoded name of its file") {
+		auto raw = parse_or_fail("type Packet = {a:sbf}. "
+			"i863503:Packet := in file(\"\\x61\"). always i863503[t].a = 0.",
+			{ .parse = { .start = tau::spec }, .infer_ba_types = false,
+			  .flatten_adts = false, .reget_with_hooks = false });
+		tau_spec<node_t> spec;
+		REQUIRE( spec.add(raw) );
+		REQUIRE( spec.get().has_value() );
+		const auto& layouts = definitions<node_t>::instance().get_io_context()->adt_streams;
+		auto it = layouts.find(dict("i863503"));
+		REQUIRE( it != layouts.end() );
+		CHECK( dict(it->second.stream_id) == "a" );
+	}
+
 	TEST_CASE("add(nullptr) returns false") {
 		// The null-guard at the top of add() must fire immediately
 		tau_spec<node_t> spec;

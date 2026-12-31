@@ -88,7 +88,7 @@ std::string free_name(const std::string& name) {
 	const auto path = std::filesystem::temp_directory_path()
 		/ (name + "_" + std::to_string(std::random_device{}()));
 	std::filesystem::remove(path);
-	return path.string();
+	return path.generic_string();
 }
 
 } // namespace

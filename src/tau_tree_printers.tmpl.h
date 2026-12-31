@@ -3,6 +3,7 @@
 #ifndef __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
 #define __IDNI__TAU__TAU_TREE_PRINTERS_TMPL_H__
 
+#include "utility/escapes.h"
 #include "declared_names.h"
 #include "rounding_mode.h"
 #include "tau_tree.h"
@@ -233,6 +234,20 @@ std::ostream& operator<<(std::ostream& os, const tau_spec<node>& spec) {
 	return os;
 }
 
+// The file name @p name as a definition writes it, so that it reads back. The
+// grammar takes printable ASCII only, so every other byte is an escape.
+inline std::string written_file_name(const std::string& name) {
+	auto ascii = escapes::tgf_string;
+	ascii.ascii_only = true;
+	std::string out;
+	for (char c : escapes::encode(name, ascii)) {
+		const auto byte = static_cast<unsigned char>(c);
+		// a byte that is no UTF-8 is still itself here
+		if (byte < 0x80) out += c;
+		else out += escaped_byte(byte);
+	}
+	return out;
+}
 
 /** @internal @copydoc operator<<(std::ostream&, const io_context<node>&) @endinternal */
 template <NodeType node>
@@ -255,7 +270,7 @@ std::ostream& operator<<(std::ostream& os, const io_context<node>& ctx) {
 			<< ba_types<node>::name_or_invalid(ctx.type_of(var)) << " := "
 			<< (output ? "out" : "in") << " "
 			<< (s == 0 ? "console"
-				: "file(\"" + dict(s) + "\")")
+				: "file(\"" + written_file_name(dict(s)) + "\")")
 			<< "\n";
 	};
 	for (const auto& [var, s] : ctx.inputs)  print_io(var->get(), s, false);
