@@ -4,8 +4,8 @@
 # predictions, selectors and memberships). The parse refuses a text that
 # declares one or reads one, in a specification or in the body of a constant,
 # before the types are inferred. It refuses `o__ltl_alive`, `o__code<n>`,
-# `o__class`, `o__bit<n>` and `i__written<n>` too, which README leaves to the
-# user (free_case). A `w_ps` stream read in a specification is refused by `run`
+# `o__class`, `o__bit<n>`, `o__dg_before...` and `i__written<n>` too, which
+# README leaves to the user (free_case). A `w_ps` stream read in a specification is refused by `run`
 # and the verdicts as before (test_repl-refuses_like_run.cmake).
 # The streams that values Tau prints name, the split streams `o__split<n>`
 # of a value of type tau and the self-check's `o__chk<n>`, are ordinary
@@ -44,6 +44,8 @@ free_case(declare_code_output "o__code2:sbf := out console. defs"
 	"IO variables:[ \t\r\n]*o__code2:sbf := out console" REQUIRES sbf)
 free_case(declare_bit_output "o__bit0:bv[1] := out console. defs"
 	"IO variables:[ \t\r\n]*o__bit0:bv\\[1\\] := out console" REQUIRES bv)
+free_case(declare_look_ahead_output "o__dg_before1:sbf := out console. defs"
+	"IO variables:[ \t\r\n]*o__dg_before1:sbf := out console" REQUIRES sbf)
 free_case(declare_written_value_input "i__written0:sbf := in console. defs"
 	"IO variables:[ \t\r\n]*i__written0:sbf := in console" REQUIRES sbf)
 # a refused declaration declares nothing
