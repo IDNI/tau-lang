@@ -7898,19 +7898,34 @@ complement or in a symmetric difference. In a constant or definition
 the [restrictions on starred reads](#streams) apply. To guard a one-step
 lookback there, write `[run < 1] || o3[t]:bv[1] = o2[t-1]:bv[1]`.
 
-**Past operators.** `O`, `H`, `S` and `T` in an update begin at its own
-step 0, the first step at which it holds. They do not look at the steps
-played before. An update reads those steps by name alone: a fixed step such
-as `i2[-1]`, or a lookback such as `i2[t-1]` at its first steps. After
-`i2[0] = 1` the update `G((o2[t] = 1) <-> O(i2[t] = 1))` asks for `o2 = 1`
-only once `i2` is 1 again. With `O(i2[t-1] = 1)` it asks for it from its
-first step on, since the lookback there reads the step that wrote the update.
+**Past operators in an update do not see the past of the run.** `O`, `H`, `S` and `T` in an update begin at
+the update's own step 0, however long the run has been going. After `i1[0]:bv[1] = 1` the update
+`G (o1[t]:bv[1] = 1 <-> O (i1[t]:bv[1] = 1))` plays `o1` = 0 until `i1` is 1 again. An update that repeats a
+running rule starts its past operators anew too, and so does a statement that the specification quotes in
+`{ }`, when it is taken as an update. Of the steps before it, an update sees only those that it names: a
+fixed step such as `o1[-3]`, or a lookback such as `o1[t-1]` at its first step.
 
-The past operators of the running specification go on: the run carries the
-value of each from step to step, uses of the clock `run` included. A
-statement that the specification quotes in `{ }` begins, when it is taken as
-an update, at its own step 0 like any other. A fixed index, a local clock `t`
-and the past operators in it count from there.
+**To let updates use the past, record it on a stream in the original specification:**
+
+```
+tau> i2:tau := in console
+tau> run (o9[0]:bv[1] = 1 <-> i1[0]:bv[1] = 1) && G ([t > 0] -> (o9[t]:bv[1] = 1 <-> (i1[t]:bv[1] = 1 || o9[t-1]:bv[1] = 1))) && G (u[t] = i2[t])
+```
+
+Here `o9` is 1 from the first step at which `i1` is 1. The rule goes on through later updates that leave `o9`
+alone, and an update reads it: `G (o9[t]:bv[1] = 1 -> o1[t]:bv[1] = 0)` holds `o1` at 0 from its first step
+on. The record has to be there before the event: what was not recorded cannot be asked for later.
+
+| to remember | at step 0 `o9` is 1 where | at each later step |
+|---|---|---|
+| `O q` | `q` | `q \|\| before` |
+| `H p` | `p` | `p && before` |
+| `p S q` | `q` | `q \|\| (p && before)` |
+| `p T q` | `q` | `q && (p \|\| before)` |
+
+`before` stands for `o9[t-1]:bv[1] = 1`. The number of steps that the run has played is kept in the same way:
+`o8[0]:bv[8] = 0 && G ([t > 0] -> o8[t]:bv[8] = o8[t-1]:bv[8] + {1}:bv[8])`. A record that no update may
+change stands in [a rule that no update can remove](#a-rule-that-no-update-can-remove).
 
 ### Comparing updates
 

@@ -3094,6 +3094,22 @@
 
 [Pointwise revision details]
 
+> i2:tau := in console
+> run (o9[0]:bv[1] = 1 <-> i1[0]:bv[1] = 1) && G ([t > 0] -> (o9[t]:bv[1] = 1 <-> (i1[t]:bv[1] = 1 || o9[t-1]:bv[1] = 1))) && G (u[t] = i2[t])
+< 1
+< G (o9[t]:bv[1] = 1 -> o1[t]:bv[1] = 0) && G (o9[t]:bv[1] = 0 -> o1[t]:bv[1] = 1)
+< 0
+< F
+< 0
+< F
+< q
+~ o9[0] := 1
+~ Updated specification
+~ o1[1] := 0
+~ o9[1] := 1
+~ o1[2] := 0
+~ o9[2] := 1
+
 > i0:tau := in console
 > run 2 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0)
 < preview := out console. o1[0]:bv[1] = 1.
