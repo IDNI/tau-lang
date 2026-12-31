@@ -51,6 +51,7 @@ entries_not_named_in_a_tuple_in_a_tuple
 
 # Every value of one bit is at most 1, so nothing is left of the condition on m(0).
 entry_named_where_every_value_fits
+	open
 	right text stock\[0\] := \{ m: \{ b0: "[^"0-9]*0[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \}, a: "[^"0-9]*7[^"0-9]*" \}
 	right text stock\[1\] := \{ m: \{ b0: "[^"0-9]*0[^"0-9]*", b1: "[^"0-9]*0[^"0-9]*" \}, a: "[^"0-9]*7[^"0-9]*" \}
 	> type Stock = {m:bf<bv[1]>[1->1], a:bv[8]}

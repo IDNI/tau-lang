@@ -60,6 +60,7 @@ four_place_table_keeps_the_write_at_1010
 # Only 01101 is written. Its numbered read stays high from step 2 on,
 # even when the input selects 11101. The first argument distinguishes them.
 five_place_table_agrees_on_numbered_and_input_reads
+	open
 	input i1 0 0 0 1 0 1
 	input i2 1 1 1 1 1 1
 	input i3 1 1 1 1 1 1

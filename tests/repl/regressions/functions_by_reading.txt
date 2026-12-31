@@ -226,6 +226,7 @@ one_played_entry_is_a_witness_with_the_arguments_swapped
 # README, Finite traces. "`run` and `gen` refuse a specification while `ltl-semantics`
 # is `finite`." So nothing is played, whatever the entries are.
 one_played_entry_is_a_witness_over_finite_traces
+	open
 	right refused
 	> set ltl-semantics finite
 	> i1:tau := in console

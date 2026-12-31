@@ -45,11 +45,13 @@ sets_judged_pair_08
 
 # For a & b = 0 the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_pair_09
+	open
 	right T
 	> unrealizable { F ([t < 2] && once (o2[t]:bv[1] = 1)) }:tau & { G ([t <= 1] -> ((o2[t]:bv[1] = 1) S (i2[t]:bv[1] = 1))) }:tau = 0
 
 # For (a != 0 && b != 0) <-> a & b != 0 the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_pair_10
+	open
 	right T
 	> valid ({ <> ([t = 1] && O (o2[t]:bv[1] != i2[t]:bv[1])) }:tau != 0 && { always (([t <= 1] && (i2[t]:bv[1] = 1)) -> (o2[t]:bv[1] = 1)) }:tau != 0) <-> { <> ([t = 1] && O (o2[t]:bv[1] != i2[t]:bv[1])) }:tau & { always (([t <= 1] && (i2[t]:bv[1] = 1)) -> (o2[t]:bv[1] = 1)) }:tau != 0
 
@@ -140,6 +142,7 @@ sets_judged_pair_27
 
 # For a = b the possible memberships in ab are 00, 10, 11.
 sets_judged_pair_28
+	open
 	right F
 	> valid { G ([t = 1] -> (((i2[t]:bv[1] = 0 -> o2[t]:bv[1] = 0)) S (i2[t]:bv[1] = 0))) }:tau = { [] ([t < 2] -> ((o2[t]:bv[1] = 0) S (i2[t]:bv[1] = 0))) }:tau
 
@@ -160,6 +163,7 @@ sets_judged_pair_31
 
 # For a ^ b != 0 the possible memberships in ab are 00, 01, 10.
 sets_judged_pair_32
+	open
 	right T
 	> n { always ([t <= 1] -> (((i2[t]:bv[1] = 1 -> o2[t]:bv[1] = 0)) S (i2[t]:bv[1] = 0))) }:tau ^ { always ([t = 1] -> ((o2[t]:bv[1] = 1) S (i2[t]:bv[1] = 0))) }:tau != 0
 
@@ -170,6 +174,7 @@ sets_judged_joint_01
 
 # For a & b' = a & c the possible memberships in abc are 000, 001, 010, 011, 100, 101, 110, 111.
 sets_judged_joint_02
+	open
 	right F
 	> valid { G ([t = 1] -> (((i2[t]:bv[1] = 1 -> o2[t]:bv[1] = 1)) S (i2[t]:bv[1] = 1))) }:tau & { sometimes ([t <= 1] && (i2[t]:bv[1] != o3[t]:bv[1])) }:tau' = { G ([t = 1] -> (((i2[t]:bv[1] = 1 -> o2[t]:bv[1] = 1)) S (i2[t]:bv[1] = 1))) }:tau & { sometimes ([t = 0] && (o2[t]:bv[1] != i2[t]:bv[1])) }:tau
 
@@ -180,6 +185,7 @@ sets_judged_joint_03
 
 # For (a ^ b) <= c the possible memberships in abc are 000, 001, 010, 011.
 sets_judged_joint_04
+	open
 	right F
 	> realizable ({ sometimes ([t < 2] && ((o2[t]:bv[1] & i2[t]:bv[1]) = 1)) }:tau ^ { [] ([t = 1] -> ((o3[t]:bv[1] = o2[t]:bv[1]) since (i2[t]:bv[1] = 1))) }:tau) <= { F ([t < 2] && (o2[t]:bv[1] = i2[t]:bv[1])) }:tau
 
@@ -215,6 +221,7 @@ sets_judged_joint_10
 
 # For a & b' = a & c the possible memberships in abc are 000, 001, 010, 011, 100, 101, 110, 111.
 sets_judged_joint_11
+	open
 	right T
 	> unrealizable { always ([t <= 1] -> ((o2[t]:bv[1] != i2[t]:bv[1]) since (i2[t]:bv[1] = 1))) }:tau & { always ([t < 2] -> ((i2[t]:bv[1] != o3[t]:bv[1]) S (i2[t]:bv[1] = 1))) }:tau' = { always ([t <= 1] -> ((o2[t]:bv[1] != i2[t]:bv[1]) since (i2[t]:bv[1] = 1))) }:tau & { sometimes ([t < 2] && once (o2[t]:bv[1] != i2[t]:bv[1])) }:tau
 
@@ -280,6 +287,7 @@ sets_judged_joint_23
 
 # For (a ^ b) <= c the possible memberships in abc are 000, 001, 010, 011.
 sets_judged_joint_24
+	open
 	right F
 	> valid ({ sometimes ([t = 1] && (i2[t]:bv[1] = 0)) }:tau ^ { always ([t < 2] -> ((o3[t]:bv[1] = o2[t]:bv[1]) S (i2[t]:bv[1] = 1))) }:tau) <= { (o3[t]:bv[1] = o2[t]:bv[1]) until ([t = 0] && (o2[t]:bv[1] != i2[t]:bv[1])) }:tau
 
@@ -310,6 +318,7 @@ sets_judged_joint_29
 
 # For a & (b | c) = 0 the possible memberships in abc are 000, 001, 011, 100, 101, 111.
 sets_judged_joint_30
+	open
 	right F
 	> valid { <> ([t < 2] && once (i2[t]:bv[1] = 0)) }:tau & ({ (i2[t]:bv[1] = 0) until ([t = 0] && (o3[t]:bv[1] = o2[t]:bv[1])) }:tau | { [] ([t = 0] -> ((o2[t]:bv[1] = i2[t]:bv[1]) S (o3[t]:bv[1] = o2[t]:bv[1]))) }:tau) = 0
 
@@ -675,6 +684,7 @@ sets_judged_past_06
 
 # One past supplies both spellings. For a != b the possible memberships in ab are 00, 01, 11.
 sets_judged_past_07
+	open
 	right T
 	> realizable { G ([t = 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) }:tau != { <> ([t = 0] && O (o2[t]:bv[1] = o2[-1]:bv[1])) }:tau
 
@@ -805,6 +815,7 @@ sets_judged_past_32
 
 # One choice of c per depth precedes every input. For a <= b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_symbol_01
+	open
 	right F
 	> n { [] ([t < 2] -> ((o2[t]:bv[1] != <:c>:bv[1]) since (i2[t]:bv[1] = 0))) }:tau <= { (G ([t = 1] -> ((o2[t]:bv[1] = 1) S (<:c>:bv[1] = 0)))) && G (<:c>:bv[1] = 0) }:tau
 
@@ -890,6 +901,7 @@ sets_judged_symbol_17
 
 # One choice of c per depth precedes every input. For a <= b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_symbol_18
+	open
 	right T
 	> unrealizable <:c>:bv[1] = 1 && ({ [] ([t = 0] -> ((o2[t]:bv[1] = <:c>:bv[1]) since (i2[t]:bv[1] = 1))) }:tau <= { (always ([t = 0] -> (o2[t]:bv[1] = 1))) && G (<:c>:bv[1] = 1) }:tau)
 
@@ -960,6 +972,7 @@ sets_judged_symbol_31
 
 # One choice of c per depth precedes every input. For a <= b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_symbol_32
+	open
 	right F
 	> realizable <:c>:bv[1] = 1 && ({ G ([t = 0] -> ((o2[t]:bv[1] = <:c>:bv[1]) since (i2[t]:bv[1] = 1))) }:tau <= { (always (([t <= 1] && (<:c>:bv[1] = 1)) -> (o2[t]:bv[1] = 1))) && G (<:c>:bv[1] = 1) }:tau)
 
@@ -1025,11 +1038,13 @@ sets_judged_nested_12
 
 # Repeat a on o3. The inner c is independent of the writer. For a <= b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_nested_13
+	open
 	right F
 	> sat <:c>:bv[1] = 0 && ({ G (o3[t]:tau = { [] ([t = 0] -> ((o2[t]:bv[1] = <:c>:bv[1]) S (i2[t]:bv[1] = 1))) }:tau && o3[t]:tau <= { F ([t < 2] && (o2[t]:bv[1] = 0)) }:tau && <:c>:bv[1] = 1) }:tau != 0)
 
 # Repeat a on o3. The inner c is independent of the writer. For a < b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_nested_14
+	open
 	right F
 	> sat <:c>:bv[1] = 0 && ({ G (o3[t]:tau = { G ([t < 2] -> ((o2[t]:bv[1] != <:c>:bv[1]) since (i2[t]:bv[1] = 1))) }:tau && o3[t]:tau < { always ([t = 1] -> ((o2[t]:bv[1] = 1) since (<:c>:bv[1] = 1))) }:tau && <:c>:bv[1] = 1) }:tau != 0)
 
@@ -1135,6 +1150,7 @@ sets_judged_quantify_02
 
 # A quantified set may split each inhabited cell. For ex x:tau (x != 0 && x < (a & b)) the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_quantify_03
+	open
 	right T
 	> sat ex x:tau (x != 0 && x < ({ <> ([t <= 1] && once ((o2[t]:bv[1] & i2[t]:bv[1]) = 1)) }:tau & { G ([t < 2] -> (o2[t]:bv[1] = 1)) }:tau))
 
@@ -1195,6 +1211,7 @@ sets_judged_quantify_14
 
 # A quantified set may split each inhabited cell. For ex x:tau (x & a = 0 && x | b = 1) the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_quantify_15
+	open
 	right F
 	> realizable ex x:tau (x & { sometimes ([t = 0] && O (i2[t]:bv[1] = 0)) }:tau = 0 && x | { sometimes ([t <= 1] && O (o2[t]:bv[1] = 0)) }:tau = 1)
 
@@ -1270,6 +1287,7 @@ sets_judged_quantify_29
 
 # A quantified set may split each inhabited cell. For ex x:tau (x & a = 0 && x | b = 1) the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_quantify_30
+	open
 	right F
 	> realizable ex x:tau (x & { G ([t = 0] -> ((o2[t]:bv[1] = 1) S (i2[t]:bv[1] = 0))) }:tau = 0 && x | { [] ([t = 1] -> (o2[t]:bv[1] = 1)) }:tau = 1)
 
@@ -1418,6 +1436,7 @@ sets_judged_calls_19
 
 # Expand lit in its nearest scope and excepted as intersection with complement. For a & b' != 0 the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_calls_20
+	open
 	right T
 	> lit(x:bv[1]) := x = 0
 	> excepted(x:tau,y:tau) := x & y'
@@ -1488,6 +1507,7 @@ sets_judged_calls_29
 
 # Expand lit in its nearest scope and excepted as intersection with complement. For a & b' = 0 the possible memberships in ab are 00, 01, 10.
 sets_judged_calls_30
+	open
 	right F
 	> lit(x:bv[1]) := x = 0
 	> excepted(x:tau,y:tau) := x & y'
@@ -2129,6 +2149,7 @@ sets_judged_missing_28
 
 # For (a & b) != 0 the possible memberships in ab are 00, 01, 10, 11 / 00, 01, 10, 11 / 00, 01, 10, 11. Read each result at the same step.
 sets_judged_stream_01
+	open
 	right o1 1 1 1
 	> i1:tau := in console
 	> run 3 steps G (o3[t]:tau = i1[t] & { always ([t = 0] -> (o2[t]:bv[1] = 1)) }:tau && (o1[t]:bv[1] = 1 <-> o3[t]:tau != 0))
@@ -2165,6 +2186,7 @@ sets_judged_stream_04
 
 # For (a ^ b) = 0 the possible memberships in ab are 00, 10 / 00, 10. Read each result one row later.
 sets_judged_stream_05
+	open
 	right o1 x 0 0
 	> i1:tau := in console
 	> run 3 steps G (o3[t]:tau = i1[t] ^ { (i2[t]:bv[1] = 1) until ([t = 1] && (o2[t]:bv[1] = 1)) }:tau && ([t > 0] -> (o1[t]:bv[1] = 1 <-> o3[t-1]:tau = 0)))
@@ -2174,6 +2196,7 @@ sets_judged_stream_05
 
 # For (a ^ b) <= b the possible memberships in ab are 00, 01, 10, 11 / 00, 01, 11 / 00, 01, 10, 11. Read each result at the same step.
 sets_judged_stream_06
+	open
 	right o1 0 1 0
 	> i1:tau := in console
 	> run 3 steps G (o3[t]:tau = i1[t] ^ { <> ([t <= 1] && O (o2[t]:bv[1] = 0)) }:tau && (o1[t]:bv[1] = 1 <-> o3[t]:tau <= { <> ([t <= 1] && O (o2[t]:bv[1] = 0)) }:tau))
@@ -2192,6 +2215,7 @@ sets_judged_stream_07
 
 # For (a | b) <= b the possible memberships in ab are 00, 01, 10, 11 / 00, 10, 11 / 00, 01, 10, 11. Read each result at the same step.
 sets_judged_stream_08
+	open
 	right o1 0 0 0
 	> i1:tau := in console
 	> run 3 steps G (o3[t]:tau = i1[t] | { G ([t <= 1] -> (o2[t]:bv[1] = 1)) }:tau && (o1[t]:bv[1] = 1 <-> o3[t]:tau <= { G ([t <= 1] -> (o2[t]:bv[1] = 1)) }:tau))
@@ -2201,6 +2225,7 @@ sets_judged_stream_08
 
 # For (a' | b) < 1 the possible memberships in ab are 00, 01, 10, 11 / 00, 01, 10. Read each result one row later.
 sets_judged_stream_09
+	open
 	right o1 x 1 1
 	> i1:tau := in console
 	> run 3 steps G (o3[t]:tau = (-i1[t]) | { <> ([t = 1] && (o2[t]:bv[1] = 0)) }:tau && ([t > 0] -> (o1[t]:bv[1] = 1 <-> o3[t-1]:tau < 1)))
@@ -2210,6 +2235,7 @@ sets_judged_stream_09
 
 # For (a' | b) < 1 the possible memberships in ab are 00, 01, 10, 11 / 00, 01, 10 / 00, 01, 10, 11. Read each result at the same step.
 sets_judged_stream_10
+	open
 	right o1 1 1 1
 	> i1:tau := in console
 	> run 3 steps G (o3[t]:tau = i1[t]' | { [] (([t <= 1] && (i2[t]:bv[1] = 0)) -> (o2[t]:bv[1] = 0)) }:tau && (o1[t]:bv[1] = 1 <-> o3[t]:tau < 1))
@@ -2228,6 +2254,7 @@ sets_judged_stream_11
 
 # For (a ^ b) != b the possible memberships in ab are 00, 01, 10, 11 / 00, 01, 10, 11. Read each result one row later.
 sets_judged_stream_12
+	open
 	right o1 x 1 1
 	> i1:tau := in console
 	> run 3 steps G (o3[t]:tau = i1[t] ^ { [] (([t = 0] && (i2[t]:bv[1] = 1)) -> (o2[t]:bv[1] = 0)) }:tau && ([t > 0] -> (o1[t]:bv[1] = 1 <-> o3[t-1]:tau != { [] (([t = 0] && (i2[t]:bv[1] = 1)) -> (o2[t]:bv[1] = 0)) }:tau)))
@@ -2237,6 +2264,7 @@ sets_judged_stream_12
 
 # For (a' & b) != b the possible memberships in ab are 00, 01, 10, 11 / 00, 10, 11 / 00, 01, 10, 11. Read each result at the same step.
 sets_judged_stream_13
+	open
 	right o1 1 1 1
 	> i1:tau := in console
 	> run 3 steps G (o3[t]:tau = (-i1[t]) & { <> ([t = 1] && (o2[t]:bv[1] = 0)) }:tau && (o1[t]:bv[1] = 1 <-> o3[t]:tau != { <> ([t = 1] && (o2[t]:bv[1] = 0)) }:tau))
@@ -2255,6 +2283,7 @@ sets_judged_stream_14
 
 # For (a' | b) < 1 the possible memberships in ab are 00, 01, 10, 11 / 00, 01, 10, 11. Read each result one row later.
 sets_judged_stream_15
+	open
 	right o1 x 1 1
 	> i1:tau := in console
 	> run 3 steps G (o3[t]:tau = i1[t]' | { (i2[t]:bv[1] = 0) U ([t <= 1] && (o2[t]:bv[1] = 0)) }:tau && ([t > 0] -> (o1[t]:bv[1] = 1 <-> o3[t-1]:tau < 1)))
@@ -2264,6 +2293,7 @@ sets_judged_stream_15
 
 # For (a & b) != 0 the possible memberships in ab are 00, 01, 10, 11 / 00, 01, 10, 11 / 00, 01, 10, 11. Read each result at the same step.
 sets_judged_stream_16
+	open
 	right o1 1 1 1
 	> i1:tau := in console
 	> run 3 steps G (o3[t]:tau = i1[t] & { <> ([t = 0] && once (o2[t]:bv[1] = 0)) }:tau && (o1[t]:bv[1] = 1 <-> o3[t]:tau != 0))
@@ -2362,6 +2392,7 @@ sets_judged_played_03
 
 # i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_04
+	open
 	right o1 0 0 1
 	input i2 0 0 0
 	> i1:tau := in console
@@ -2435,6 +2466,7 @@ sets_judged_played_10
 
 # i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_11
+	open
 	right o1 1 1 0
 	input i2 0 1 1
 	> i1:tau := in console
@@ -2465,6 +2497,7 @@ sets_judged_played_13
 
 # i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_14
+	open
 	right o1 1 0
 	input i2 1 0
 	> i1:tau := in console
@@ -2475,6 +2508,7 @@ sets_judged_played_14
 
 # i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_15
+	open
 	right o1 0 1
 	input i2 0 1
 	> i1:tau := in console
@@ -2516,6 +2550,7 @@ sets_judged_played_18
 
 # i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_19
+	open
 	right o1 0 1
 	input i2 0 0
 	> i1:tau := in console
@@ -2526,6 +2561,7 @@ sets_judged_played_19
 
 # i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_20
+	open
 	right o1 1 1 0
 	input i2 1 0 1
 	> i1:tau := in console
@@ -2557,6 +2593,7 @@ sets_judged_played_22
 
 # i2 is read and o2 copies it. The offer has a program after some past.
 sets_judged_played_23
+	open
 	right o1 0 0 1
 	input i2 0 0 1
 	> i1:tau := in console
@@ -2780,6 +2817,7 @@ sets_judged_guard_03
 
 # The guard asks for 1 on o2. The offer repeats the bit before its start, which can be 0.
 sets_judged_guard_04
+	open
 	right o1 0 0
 	input i2 1 0
 	> i1:tau := in console
@@ -2790,6 +2828,7 @@ sets_judged_guard_04
 
 # The guard asks for 0 on o2. The offer repeats the bit before its start, which can be 1.
 sets_judged_guard_05
+	open
 	right o1 0 0
 	input i2 0 1
 	> i1:tau := in console
@@ -2810,6 +2849,7 @@ sets_judged_guard_06
 
 # The guard asks for 0 on o2. The offer repeats the bit before its start, which can be 1.
 sets_judged_guard_07
+	open
 	right o1 1 1
 	input i2 0 1
 	> i1:tau := in console
@@ -2820,6 +2860,7 @@ sets_judged_guard_07
 
 # The guard asks for 1 on o2. The offer repeats the bit before its start, which can be 0.
 sets_judged_guard_08
+	open
 	right o1 1 1
 	input i2 1 0
 	> i1:tau := in console
@@ -3268,6 +3309,7 @@ sets_judged_move_02
 
 # After some past. For (a' | b) = 1 the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_03
+	open
 	right o1 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
@@ -3282,6 +3324,7 @@ sets_judged_move_04
 
 # After some past. For (a & b') = 0 the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_05
+	open
 	right o1 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
@@ -3289,6 +3332,7 @@ sets_judged_move_05
 
 # After some past. For (a' | b) = 1 the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_06
+	open
 	right o1 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
@@ -3296,6 +3340,7 @@ sets_judged_move_06
 
 # After some past. For (a & b') < b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_07
+	open
 	right o1 0
 	input i2 1
 	> i2:bv[1] := in file("i2")
@@ -3303,6 +3348,7 @@ sets_judged_move_07
 
 # After some past. For (a & b') < b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_08
+	open
 	right o1 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
@@ -3310,6 +3356,7 @@ sets_judged_move_08
 
 # After some past. For (a' | b) = 1 the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_09
+	open
 	right o1 0
 	input i2 1
 	> i2:bv[1] := in file("i2")
@@ -3317,6 +3364,7 @@ sets_judged_move_09
 
 # After some past. For (a & b') < b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_10
+	open
 	right o1 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
@@ -3324,6 +3372,7 @@ sets_judged_move_10
 
 # After some past. For (a ^ b) <= b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_11
+	open
 	right o1 0
 	input i2 1
 	> i2:bv[1] := in file("i2")
@@ -3338,6 +3387,7 @@ sets_judged_move_12
 
 # After some past. For (a ^ b) < b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_13
+	open
 	right o1 0
 	input i2 1
 	> i2:bv[1] := in file("i2")
@@ -3352,6 +3402,7 @@ sets_judged_move_14
 
 # After some past. For (a & b') <= b the possible memberships in ab are 00, 01, 10, 11.
 sets_judged_move_15
+	open
 	right o1 0
 	input i2 0
 	> i2:bv[1] := in file("i2")
@@ -3375,6 +3426,7 @@ sets_judged_late_update_that_asks_for_an_input_early_in_the_run_is_not_empty
 
 # It is compared after every past. One of 3 steps leaves it a program: F equals this empty set at starts 1 and 2. At 3 and 4 every program meets it.
 sets_judged_late_update_equals_a_rule_that_only_a_later_step_of_the_run_meets
+	open
 	right o1 0 0 1 0
 	> i1:tau := in console
 	> run 4 steps always (((i1[t] = { always ([run >= 3]) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
@@ -3385,6 +3437,7 @@ sets_judged_late_update_equals_a_rule_that_only_a_later_step_of_the_run_meets
 
 # It is compared after every past. One of 3 steps leaves it a program: Starts 1 and 2 reach the forbidden date. Starts 3 and 4 never do.
 sets_judged_late_update_equals_a_rule_that_the_second_step_of_the_run_breaks
+	open
 	right o1 0 0 1 0
 	> i1:tau := in console
 	> run 4 steps always (((i1[t] = { always (![run = 2]) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))

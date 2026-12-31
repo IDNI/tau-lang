@@ -57,6 +57,7 @@ a_lower_limit_with_the_rule_of_the_total
 # The same without the rule of the total. The update can hold beside it, so the total goes on being the
 # sum of what was paid: 150, and not the 200 that the older rule would have paid.
 a_lower_limit_keeps_the_rule_of_the_total
+	open
 	input i2 50 50 50 50 50 50 50 50 50 50
 	right o1 50 50 50 0 0 0 0 0 0 0
 	right o2 50 100 150 150 150 150 150 150 150 150

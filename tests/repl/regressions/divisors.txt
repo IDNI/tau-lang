@@ -902,6 +902,7 @@ adding_zero_divided_by_one_needs_no_carry_at_the_widest_width
 # Under overflow off a quotient at a divisor 0 can be any number (README, Division and
 # remainder by zero). After the substitution `o3[0] = o1[0] / o2[0]` is left, so the last line depends on the quotient at 0: it holds with 3 for it and not with 4. Typed out it is refused.
 substitution_that_takes_the_cover_of_a_divisor_away
+	open
 	right refused
 	right text the divisor can be 0
 	> overflow off
@@ -910,6 +911,7 @@ substitution_that_takes_the_cover_of_a_divisor_away
 
 # The same with the number 15 for the quotient: the answer is still a refusal, not T.
 substitution_that_takes_the_cover_away_and_validity
+	open
 	right refused
 	right text the divisor can be 0
 	> overflow off
@@ -919,6 +921,7 @@ substitution_that_takes_the_cover_away_and_validity
 # The same by `select`: its fifth subformula is the comparison with the quotient, after the
 # whole, `o2[0] != 0`, `o2[0]` and `0`.
 selected_quotient_without_the_cover_of_its_divisor
+	open
 	right refused
 	right text the divisor can be 0
 	> overflow off
@@ -928,6 +931,7 @@ selected_quotient_without_the_cover_of_its_divisor
 # 1 / y is 0 or 1 at every y but 0, so the three conjuncts conflict. Without the first one the
 # quotient at 0 can be 2, so the other two are no core: `realizable` refuses them.
 core_keeps_the_conjunct_that_covers_a_divisor
+	open
 	right text \n[^\n/&]*o2\[0\][^\n/&]*(!= 0|= 0\))[^\n/&]*\n
 	> overflow off
 	> unrealizable_core o2[0]:bv[4] != 0 && o3[0]:bv[4] = {1}:bv[4] / o2[0] && o3[0] = {2}:bv[4]

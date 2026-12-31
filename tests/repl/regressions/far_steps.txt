@@ -4,11 +4,13 @@
 
 # Fewer programs meet the second set, so the comparison is false, and the event may be left out.
 far_event_exactly_where_a_false_order_of_two_sets_holds
+	open
 	right T
 	> sat (sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) <-> ({always o3[t]:bv[1] = 1}:tau <= {always (o3[t]:bv[1] = 1 && o2[t]:bv[1] = 1)}:tau)
 
 # The same comparison the other way round is true, and the event is asked for.
 far_event_exactly_where_a_true_order_of_two_sets_holds
+	open
 	right T
 	> realizable (sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) <-> ({always (o3[t]:bv[1] = 1 && o2[t]:bv[1] = 1)}:tau <= {always o3[t]:bv[1] = 1}:tau)
 
@@ -18,25 +20,30 @@ far_event_beside_a_false_equation_of_two_sets
 	> sat (sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) && ({always o3[t]:bv[1] = 1}:tau & {always (o3[t]:bv[1] = 1 && o2[t]:bv[1] = 1)}:tau' = 0)
 
 far_event_exactly_where_two_sets_have_nothing_in_common
+	open
 	right T
 	> sat (sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) <-> ({always o3[t]:bv[1] = 1}:tau & {always (o3[t]:bv[1] = 1 && o2[t]:bv[1] = 1)}:tau = 0)
 
 # {a} is not below {a & b}, whatever the letters are.
 far_event_exactly_where_a_value_lies_below_a_smaller_one
+	open
 	right T
 	> sat (sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) <-> ({a}:sbf <= {a & b}:sbf)
 
 # An output of its own at step 0 can be 1 with the event, or 0 without it.
 far_event_exactly_where_an_output_is_1_at_the_first_step
+	open
 	right T
 	> sat (sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) <-> o7[0]:bv[1] = 1
 
 far_event_exactly_where_an_output_lies_below_a_value_at_the_first_step
+	open
 	right T
 	> realizable (sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) <-> (o7[0]:sbf <= {a}:sbf)
 
 # The first alternative asks the input for a value. The second has a program whatever it is.
 far_event_in_the_alternative_that_no_input_prevents
+	open
 	right T
 	> realizable (i1[0]:bv[1] = 1 && o7[0]:bv[1] = 1) || ((sometimes (o1[t+100000000]:bv[1] = 1 && o1[t] = 0)) && o7[0]:bv[1] = i1[0]:bv[1])
 

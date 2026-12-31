@@ -497,6 +497,7 @@ conditional_without_a_solution_in_one_branch_is_a_predicate
 # After no step at all a program writes o8 = 1 and the same bit on o9 and o7. The other test reads
 # o8 before that step, where the unknown value can be 0. So the offer is not 0.
 once_with_a_first_output_still_implies_its_other_conjunct
+	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
@@ -505,6 +506,7 @@ once_with_a_first_output_still_implies_its_other_conjunct
 # The same with one read: the once asks o9 at step 0, the other test asks it at the step
 # before.
 once_and_a_direct_mixed_read_cannot_disagree
+	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
@@ -524,6 +526,7 @@ once_with_a_bound_argument_still_implies_its_other_conjunct
 # The same for one value of x. The right value is 0 after a past that ends with 0 on o8, the
 # left one is not.
 once_with_some_bound_argument_still_implies_its_other_conjunct
+	open
 	right o3 0
 	> i1:tau := in console
 	> i3:tau := in console
@@ -533,6 +536,7 @@ once_with_some_bound_argument_still_implies_its_other_conjunct
 
 # The same beside a first output: one value asks o9 at step 0, the other at the step before.
 once_and_a_direct_read_agree_on_a_bound_name
+	open
 	right o3 0
 	> i1:tau := in console
 	> i3:tau := in console
@@ -543,6 +547,7 @@ once_and_a_direct_read_agree_on_a_bound_name
 # After a past of two steps whose first had o9 equal to o7[0], a program that writes o6 = 1 is in
 # the offer. So the offer is not empty.
 a_future_in_once_cannot_postpone_the_start_of_the_update
+	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
@@ -551,6 +556,7 @@ a_future_in_once_cannot_postpone_the_start_of_the_update
 # The equality is asked at step 0, the disequality at the step before. A past and a program
 # meet both.
 exchanging_the_sides_of_a_missing_equality_keeps_its_truth
+	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
@@ -559,7 +565,6 @@ exchanging_the_sides_of_a_missing_equality_keeps_its_truth
 # The two steps of the stretch read o9 three and two steps before step 0, and the once reads it
 # one step before. So no two of them ask for the same bit.
 a_lookback_inside_a_stretch_agrees_with_once_before_the_run
-	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
@@ -578,6 +583,7 @@ an_unrelated_local_deadline_cannot_enlarge_an_empty_set
 # At step 0 the history asks for o9 = 0 and the once for o9 = 1. So the left value is 0 and
 # below every other.
 the_run_clock_in_the_other_value_also_counts
+	open
 	right o3 1
 	> i1:tau := in console
 	> i3:tau := in console
@@ -588,6 +594,7 @@ the_run_clock_in_the_other_value_also_counts
 # At step 0 the history asks for o9 = 0 and the once for o9 = 1. So both offers are 0, as a
 # meet and as one conjunction.
 a_played_sample_in_either_factor_of_a_meet_counts
+	open
 	right o1 1 1
 	right o3 1 1
 	> i1:tau := in console
@@ -615,6 +622,7 @@ this_keeps_the_guard_when_the_other_output_had_only_a_start
 # returns four bits and gives them to x. Put 1 on o1. The complement
 # of 9 & 1 in four bits is 14, which the cast preserves.
 the_result_handed_to_another_arity_of_the_same_name_types_its_parameter
+	open
 	right T
 	> overflow off
 	> sat f(y:bv[4], z:bv[4]) := max(y, {9}) & o1[t]. f(x) := (bv[8]) (x'). always f(f({3}, {0})) = {14}:bv[8]
@@ -628,6 +636,7 @@ the_result_handed_to_another_name_types_its_parameter
 # The once compares the two words at step 0, the other test at the step before. A past and a
 # program meet both.
 an_order_and_its_strict_opposite_share_the_step
+	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
@@ -693,6 +702,7 @@ one_comparison_can_use_every_bit_of_a_move
 # The equality is asked at step 0 and its negation at the step before. After a past with equal
 # words a program that writes different ones is not in the value, so it is not 1.
 a_dated_equality_and_its_negation_cover_every_program
+	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 1) <-> o3[t]:bv[1] = 1))
@@ -701,5 +711,6 @@ a_dated_equality_and_its_negation_cover_every_program
 # After no step at all the clock `run` is 0 and the set is empty. After a step it holds the
 # programs for which <:c> is 1. So it is neither 0 nor 1.
 a_call_can_leave_a_constant_beside_the_written_clock
+	open
 	right T
 	> sat G (u[t] = { J(x:bv[1]) := x = <:c>:bv[1]. J(1:bv[1]) && G ([run >= 1]) }:tau && u[t] != 0 && u[t] != 1)

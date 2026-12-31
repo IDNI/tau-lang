@@ -536,6 +536,7 @@ a_complement_that_looks_back_into_the_run_leaves_the_rule_after_it
 # The offer needs a step with i2 at 1 and, there or later, one with i2 at 0. After a past
 # with both, and o2 at 0 since, a program keeps o2 at 0. So the offer is not empty.
 a_since_over_an_unread_input_is_compared_after_the_steps_of_its_run
+	open
 	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])

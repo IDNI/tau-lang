@@ -65,6 +65,7 @@ last_day_arguments_that_meet_select_the_last_entry
 # Same selection rule, asked of the comparison before revision. Low bit selects 10, high
 # bit 01. Both have value 11 at this step, but not after every past. So the offer is not 1.
 last_day_two_selected_bits_already_make_the_offer_universal
+	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 1 && (u[t] = 1 <-> o3[t]:bv[1] = 1))
@@ -131,7 +132,6 @@ last_day_an_old_factor_does_not_move_the_other_factor
 # through o4 holds every program after a past that ends with 1 on i2. So it is not 0 at either
 # step.
 last_day_a_copy_through_a_second_output_still_reads_the_input
-	open
 	right o1 0 0
 	input i2 0 1
 	> i2:bv[1] := in file("i2")
@@ -155,6 +155,7 @@ last_day_a_call_in_a_rule_takes_the_domain_too
 
 # After a past of two steps `run` is at least 2 for good, so this value is not 0.
 last_day_the_run_clock_cannot_stay_at_zero
+	open
 	right F
 	> sat G (u[t] = { G ([run >= 2]) }:tau && u[t] = 0)
 

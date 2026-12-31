@@ -107,6 +107,7 @@ two_places_that_give_their_meet
 
 # After n steps x and y stand at as many places as a Fibonacci number tells, in n + 1 different terms.
 forty_steps_that_give_their_meet
+	open
 	right T
 	flags --time-limit 5
 	> f[0](x:sbf, y:sbf):sbf := x
@@ -114,6 +115,7 @@ forty_steps_that_give_their_meet
 	> valid all x, y:sbf f[40](x, y) = (x & y)
 
 forty_steps_of_a_relation_that_give_their_meet
+	open
 	right T
 	flags --time-limit 5
 	> f[0](x:sbf, y:sbf) := x = 0

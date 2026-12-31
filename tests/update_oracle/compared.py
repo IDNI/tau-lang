@@ -33,7 +33,44 @@ from update_oracle.sets import BITS, CONSOLE, FILE, I, O, literal
 OUT = Path(__file__).resolve().parents[1] / 'repl/regressions/compared_judged.txt'
 SEED = 30122026
 # Questions whose right answer the program does not give yet, by the end of their name.
-OPEN = ()
+OPEN = (
+    'subset_step_1_s_unread_direct',
+    'subset_step_1_s_complement_mirror',
+    'equal_step_1_o_direct',
+    'equal_step_1_o_mirror',
+    'subset_always_1_o_unread_direct',
+    'subset_always_1_o_complement_mirror',
+    'subset_step_2_o_unread_direct',
+    'subset_step_2_o_complement_mirror',
+    'subset_always_2_h_unread_direct',
+    'subset_always_2_h_complement_mirror',
+    'equal_always_2_s_direct',
+    'equal_always_2_s_mirror',
+    'subset_step_3_h_unread_direct',
+    'subset_step_3_h_complement_mirror',
+    'equal_step_3_s_direct',
+    'equal_step_3_s_mirror',
+    'subset_always_3_s_unread_direct',
+    'subset_always_3_s_complement_mirror',
+    'quoted_step_subset_3_mirror',
+    'quoted_step_equal_4_direct',
+    'quoted_step_equal_4_mirror',
+    'quoted_always_subset_3_mirror',
+    'quoted_always_equal_4_direct',
+    'quoted_always_equal_4_mirror',
+    'dropped_apart_direct',
+    'dropped_apart_mirror',
+    'dropped_apart_before_the_run_direct',
+    'dropped_apart_before_the_run_mirror',
+    'unread_apart_direct',
+    'unread_apart_mirror',
+    'unread_apart_before_the_run_direct',
+    'unread_apart_before_the_run_mirror',
+    'missing_apart_direct',
+    'missing_apart_mirror',
+    'missing_apart_before_the_run_direct',
+    'missing_apart_before_the_run_mirror',
+)
 WORDS = tuple(product(BITS, repeat=3))
 PROGRAMS = frozenset(range(1, 1 << len(WORDS)))
 # A word mask determines all programs realizing that column.

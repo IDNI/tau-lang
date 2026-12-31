@@ -63,6 +63,7 @@ an_existential_set_can_copy_every_write_under_the_run_clock
 # The factor is not 0: after a past of one step every program is in it. So u[0] would have to
 # know the offer of step 1.
 one_write_of_a_meet_can_require_predicting_the_next_offer
+	open
 	unplayed
 	right F
 	> realizable u[0] = i1[1] & { G ([run >= 1]) }:tau
@@ -93,13 +94,13 @@ the_lower_end_of_an_interval_reads_the_write
 # Only o4[0] is passed to `u`. The value at step 1 is compared for every past. After a past of
 # one step it is not empty, so o4[1] = 0 fails.
 passing_the_first_value_does_not_make_the_second_an_update
+	open
 	right F
 	> sat u[0] = o4[0]:tau && o4[1] = { G ([run >= 1]) }:tau && o4[1] = 0
 
 # Only stock[1].s goes to `u`. The set at step 0 is an ordinary value and not empty: some
 # past had m(1) = 1. What step 0 asks of m(1) does not touch it.
 the_other_value_of_a_tuple_member_keeps_its_free_past
-	open
 	right T
 	> type Stock = {s:tau, m:bf<bv[1]>[1->1]}
 	> stock : Stock := out console
@@ -108,6 +109,7 @@ the_other_value_of_a_tuple_member_keeps_its_free_past
 # The result that `n` stores says the same as what was typed. After a past of one step every
 # program is in it, so it is not 0.
 the_normal_form_of_a_clocked_write_still_requires_one
+	open
 	right F
 	> n u[0] = { G ([run >= 1]) }:tau
 	> sat %1 && u[0] = 0
@@ -150,7 +152,6 @@ a_stored_update_that_must_not_be_empty_asks_too_much_of_an_input
 # The offer brings the test of the definition in through o4 from step 1 on. The set has a
 # program after a past that ends with 1 on i2, so u[1] is not 0, whatever the file says.
 the_new_rule_reads_the_input_in_the_session_definition_it_copies
-	open
 	right o1 x 0
 	input i2 1 0
 	> i2:bv[1] := in file("i2")
@@ -162,7 +163,6 @@ the_new_rule_reads_the_input_in_the_session_definition_it_copies
 # Tau supplies this[0], and the written set reads it at the step before the update. The
 # comparison asks every past, and there it can be 0. So the written set is not 0.
 this_is_supplied_even_when_only_the_write_reads_it
-	open
 	right o1 0
 	> run 1 steps u[0] = { this[-1] = 0 }:tau && (o1[0]:bv[1] = 1 <-> u[0] = 0)
 
@@ -186,6 +186,7 @@ only_the_offer_under_its_clock_is_an_update
 # b0 and b1 are two ordinary members of a tuple, and only b0 was played. A star on the
 # missing b1 makes the comparison true, so the update takes effect at step 1.
 a_star_on_a_tuple_field_is_not_a_function_application
+	open
 	right o1 0 1
 	> type Pair = {b0:bv[1], b1:bv[1]}
 	> o9 : Pair := out console

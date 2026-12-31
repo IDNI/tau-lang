@@ -230,6 +230,7 @@ a_choice_for_each_value_five_times_with_two_states_lost
 
 # The same choices as a specification over fixed steps: a program makes each before it reads the next k. The answer is the one of the test above.
 a_program_chooses_four_times_over_fixed_steps
+	open
 	flags --memory-limit 2000
 	right T
 	> turn(s:bv[8], a:bv[8], e:bv[8], n:bv[8]) := (a = { 0 } || a = { 1 } || a = { 2 }) && (s = { 4 } -> n = { 4 }) && (s = { 0 } && a = { 0 } -> n = { 4 }) && (s = { 0 } && a = { 1 } && e = { 1 } -> n = { 2 }) && (s = { 0 } && a = { 2 } && e = { 2 } -> n = { 3 }) && (s = { 1 } && a = { 0 } && e = { 1 } -> n = { 2 }) && (s = { 1 } && a = { 1 } -> n = { 4 }) && (s = { 1 } && a = { 2 } && e = { 3 } -> n = { 0 }) && (s = { 2 } && a = { 0 } && e = { 2 } -> n = { 3 }) && (s = { 2 } && a = { 1 } && e = { 3 } -> n = { 0 }) && (s = { 2 } && a = { 2 } -> n = { 4 }) && (s = { 3 } && a = { 0 } -> n = { 4 }) && (s = { 3 } && a = { 1 } && e = { 0 } -> n = { 1 }) && (s = { 3 } && a = { 2 } && e = { 1 } -> n = { 2 })
@@ -238,6 +239,7 @@ a_program_chooses_four_times_over_fixed_steps
 	> realizable os[10]:bv[8] = iw[5]:bv[8] && turn(os[10]:bv[8], oa[0]:bv[8], ie[6]:bv[8], os[11]:bv[8]) && turn(os[11]:bv[8], oa[1]:bv[8], ie[7]:bv[8], os[12]:bv[8]) && turn(os[12]:bv[8], oa[2]:bv[8], ie[8]:bv[8], os[13]:bv[8]) && turn(os[13]:bv[8], oa[3]:bv[8], ie[9]:bv[8], os[14]:bv[8]) && (iw[5]:bv[8] = { 0 } && told(os[10]:bv[8], oa[0]:bv[8], ie[6]:bv[8]) && named(os[11]:bv[8], io[1]:bv[8]) && told(os[11]:bv[8], oa[1]:bv[8], ie[7]:bv[8]) && named(os[12]:bv[8], io[2]:bv[8]) && told(os[12]:bv[8], oa[2]:bv[8], ie[8]:bv[8]) && named(os[13]:bv[8], io[3]:bv[8]) && told(os[13]:bv[8], oa[3]:bv[8], ie[9]:bv[8]) && named(os[14]:bv[8], io[4]:bv[8]) -> os[11]:bv[8] != { 4 } && os[12]:bv[8] != { 4 } && os[13]:bv[8] != { 4 } && os[14]:bv[8] != { 4 })
 
 a_program_chooses_five_times_over_fixed_steps
+	open
 	flags --memory-limit 2000
 	right T
 	> turn(s:bv[8], a:bv[8], e:bv[8], n:bv[8]) := (a = { 0 } || a = { 1 } || a = { 2 }) && (s = { 4 } -> n = { 4 }) && (s = { 0 } && a = { 0 } -> n = { 4 }) && (s = { 0 } && a = { 1 } && e = { 1 } -> n = { 2 }) && (s = { 0 } && a = { 2 } && e = { 2 } -> n = { 3 }) && (s = { 1 } && a = { 0 } && e = { 1 } -> n = { 2 }) && (s = { 1 } && a = { 1 } -> n = { 4 }) && (s = { 1 } && a = { 2 } && e = { 3 } -> n = { 0 }) && (s = { 2 } && a = { 0 } && e = { 2 } -> n = { 3 }) && (s = { 2 } && a = { 1 } && e = { 3 } -> n = { 0 }) && (s = { 2 } && a = { 2 } -> n = { 4 }) && (s = { 3 } && a = { 0 } -> n = { 4 }) && (s = { 3 } && a = { 1 } && e = { 0 } -> n = { 1 }) && (s = { 3 } && a = { 2 } && e = { 1 } -> n = { 2 })

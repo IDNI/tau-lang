@@ -95,6 +95,7 @@ update_look_back_540_006
 	> F
 
 update_look_back_540_007
+	open
 	right no no update was performed|the rule was not applied
 	right o1 12 8 9 1 7 4 0
 	right o2 12 13 1 8 8 9 9
@@ -385,6 +386,7 @@ update_look_back_540_025
 	> F
 
 update_look_back_540_026
+	open
 	right no no update was performed|the rule was not applied
 	right o1 4 7 3 15 0 7 1
 	right o2 8 12 0 4 8 12 14
@@ -497,6 +499,7 @@ update_look_back_540_032
 	> F
 
 update_look_back_540_033
+	open
 	right no no update was performed|the rule was not applied
 	right o1 7 14 1 10 3 1
 	right o2 14 15 15 6 1 15

@@ -5,6 +5,7 @@
 # equals the bare 0 given as second argument. The sum is a bv[2], so the first head
 # takes the call ("The other arguments must still fit their parameters"), and x != y is false.
 a_sum_beside_zero_cannot_make_zero_a_pair
+	open
 	right F
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[2], y:bv[2]) := x != y
@@ -15,6 +16,7 @@ a_sum_beside_zero_cannot_make_zero_a_pair
 # off the sum 3 + 1 has three bits and is 4, so only the three-bit head fits it,
 # and 4 differs from 0.
 the_carry_in_an_argument_decides_whether_zero_is_a_pair
+	open
 	right T
 	> overflow off
 	> type P = {a:sbf, b:sbf}
@@ -25,6 +27,7 @@ the_carry_in_an_argument_decides_whether_zero_is_a_pair
 # README: "A call is short for its body". c() is the two-bit value 2, so only the head
 # that takes two bv[2] arguments fits, and 2 differs from the bare 0.
 the_result_of_another_call_decides_the_shape_of_zero
+	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> c():bv[2] := {2}:bv[2]
@@ -36,6 +39,7 @@ the_result_of_another_call_decides_the_shape_of_zero
 # context". z is bound as a two-bit word, so z' is 3, the call takes the head
 # with two bv[2], and 3 differs from 0.
 the_complement_of_a_bound_word_beside_a_possible_pair
+	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[2], y:bv[2]) := x != y
@@ -46,6 +50,7 @@ the_complement_of_a_bound_word_beside_a_possible_pair
 # two-bit constant. The first fixes it at 2, so the call fits the head with two
 # bv[2] arguments, and 2 differs from 0.
 a_second_occurrence_of_a_constant_decides_the_shape_of_zero
+	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[2], y:bv[2]) := x != y
@@ -56,6 +61,7 @@ a_second_occurrence_of_a_constant_decides_the_shape_of_zero
 # bv[2] stream, so o1[0] can be 2 and only the head with two bv[2] arguments fits it.
 # The output o1[0] = 2 then differs from 0.
 the_type_of_a_declared_word_decides_the_shape_of_zero
+	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> o1:bv[2] := out console
@@ -67,6 +73,7 @@ the_type_of_a_declared_word_decides_the_shape_of_zero
 # sbf arguments fixes x of the second head at sbf. The two-bit 2 of the next call
 # therefore cannot go there and takes the first head, where 2 differs from 0.
 a_previous_call_rules_out_the_tuple_head
+	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[2], y:bv[2]) := x != y
@@ -78,6 +85,7 @@ a_previous_call_rules_out_the_tuple_head
 # writes holds for the others". The last rule has x of type sbf from row 0, so
 # only the ordinary head accepts the two-bit 2, and 2 differs from 0.
 a_middle_row_cannot_forget_the_first_rows_scalar_type
+	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[2], y:bv[2]) := x != y
@@ -89,6 +97,7 @@ a_middle_row_cannot_forget_the_first_rows_scalar_type
 # for its body". The first conjunct makes z the two-bit 2, so p passes a bv[2] to k.
 # Only the first head fits, and 2 differs from 0.
 a_forwarded_parameter_gets_its_type_after_tuple_expansion
+	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[2], y:bv[2]) := x != y
@@ -139,6 +148,7 @@ the_top_in_a_second_conjunct_contradicts_the_solve_option
 # and o1[0] are two streams, so one can be 1 and the other 0 at step 0, whatever
 # alias the text declares. The alias A belongs to neither, so the answer is T.
 an_unrelated_local_alias_loses_an_independent_member_stream
+	open
 	right T
 	> sat type A = bv[2]. (o1[0].a:sbf = 1 && o1[0]:sbf = 0)
 
@@ -158,6 +168,7 @@ the_definition_as_listed_loses_the_tuple_of_zeros
 # too" and "it may be defined after the definitions that call it". The join of x & y
 # contains 1, so Ok of it is 1, and p() is true.
 one_comma_inside_an_argument_keeps_a_prefix_in_place_of_the_call
+	open
 	right T
 	> k(z:sbf):sbf := z'
 	> p() := Ok(fex x:sbf, y:sbf (x & y)) = 1
@@ -168,6 +179,7 @@ one_comma_inside_an_argument_keeps_a_prefix_in_place_of_the_call
 # the operation". The join of x & y sets all bits, which is -1 in int[3]. The
 # defined abs is the identity, so it gives -1, not 1, and the answer is F.
 one_comma_inside_an_argument_keeps_the_builtin_magnitude
+	open
 	right F
 	> p() := abs(fex x:int[3], y:int[3] (x & y)) = {1}:int[3]
 	> abs(z:int[3]):int[3] := z
@@ -177,6 +189,7 @@ one_comma_inside_an_argument_keeps_the_builtin_magnitude
 # the operation". A join of copies of 1.5 is 1.5, and the defined floor is the
 # identity, so the equation holds.
 a_local_floor_misses_one_argument_with_two_binders
+	open
 	right T
 	> p() := floor(fex x:f16, y:f16 {1.5}:f16) = {1.5}:f16
 	> sat floor(z:f16):f16 := z. p()
@@ -228,6 +241,7 @@ the_else_variable_named_like_an_algebra_needs_no_space
 # The colon before z separates the two parts of the conditional; it does not make
 # `< y : z >` a constant. x and z are bytes and z = 2 is above 1.
 a_comparison_on_each_side_of_the_separator_is_no_constant
+	open
 	right T
 	> type U8 = bv[8]
 	> sat F ? x:U8 < y : z > {1}:U8
@@ -262,6 +276,7 @@ the_greatest_solution_still_has_the_word_after_the_colon
 # low two bits of 6, which is 2, so the sum is a bv[2] and the first head takes the
 # call. The sum is nonzero for x = 0, the least possible x.
 the_least_solution_depends_on_a_cast_inside_the_first_argument
+	open
 	right text x(:bv\[2\])? := \{ 0 \}:bv\[2\]
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[2], y:bv[2]) := x != y
@@ -272,6 +287,7 @@ the_least_solution_depends_on_a_cast_inside_the_first_argument
 # `(bv) a` is that of a, so the cast has two bits and the bare 1 is the two-bit 3,
 # which differs from 2. The head with two bv[2] arguments is the one that fits.
 a_cast_without_a_width_cannot_turn_the_other_argument_into_a_tuple
+	open
 	right T
 	> overflow off
 	> type P = {a:sbf, b:sbf}
@@ -300,6 +316,7 @@ a_constant_hemi_receives_a_closed_meet_on_its_second_call
 # call", and the same for signbit. "Equality is that of the bits", so the meet of
 # copies of -0.0 differs from 0.0, and the answer is F.
 the_sign_bit_in_history_keeps_the_old_reading_after_a_binder_comma
+	open
 	right F
 	> signbit(fall x:f16, y:f16 {-0.0}:f16)
 	> signbit(z:f16) := z = {0.0}:f16
@@ -309,6 +326,7 @@ the_sign_bit_in_history_keeps_the_old_reading_after_a_binder_comma
 # and fits only the tuple head. The bare 1 beside it then fills both members, and f(0)
 # fills both members too.
 the_sum_can_require_a_pair_even_when_the_scalar_head_is_last
+	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> f(y:P) := y.a = 0 && y.b = 0
@@ -348,6 +366,7 @@ the_type_of_an_operator_is_not_that_of_the_word_equal_to_its_value
 # arguments are, so here 2. The bv[4] inside the call says nothing of the result,
 # so the head with two bv[2] fits it, and 2 differs from 0.
 the_result_of_a_call_with_a_pair_is_not_typed_by_its_other_argument
+	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> f(y:P, z:bv[4]):bv[2] := (bv[2]) z
@@ -358,6 +377,7 @@ the_result_of_a_call_with_a_pair_is_not_typed_by_its_other_argument
 # The same call. README: a call has "the width of the result of `f`", a bv[2] here.
 # The first k takes a bv[4], so the call goes to the second k.
 a_call_with_a_pair_goes_to_the_head_that_takes_its_result
+	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> f(y:P, z:bv[4]):bv[2] := (bv[2]) z
@@ -369,6 +389,7 @@ a_call_with_a_pair_goes_to_the_head_that_takes_its_result
 # it is the second f, whose value 2 differs from 0. The f of one argument is not
 # called.
 a_function_of_a_pair_beside_one_of_the_same_name_of_a_value
+	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> f(x:sbf):sbf := x
@@ -380,6 +401,7 @@ a_function_of_a_pair_beside_one_of_the_same_name_of_a_value
 # README: "the head declared later decides its shape". The bare 0 fits both f, the
 # later one takes it as a pair and gives 2, which differs from 0.
 a_function_of_a_bare_zero_is_the_later_one_of_its_name
+	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> f(x:sbf):sbf := x
@@ -403,6 +425,7 @@ a_bound_function_does_not_take_the_result_type_of_a_definition
 # definition of the same head given in the REPL session". So f(0) is 2 inside the
 # braces, the formula there holds, and the constant is the set of all programs.
 a_constant_calls_the_function_of_the_text_around_it
+	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> f(x:sbf):sbf := x
@@ -435,6 +458,7 @@ a_wider_result_does_not_have_the_type_of_the_parameter
 # README: "A type written on the head must agree with the result". The cast gives f a
 # bv[2] result in either mode, so f(2) is the two-bit 2, which only the second k takes.
 a_cast_in_a_function_of_the_command_gives_the_type_of_its_result
+	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[4], y:P) := x = 0 && y.a = 0
@@ -444,6 +468,7 @@ a_cast_in_a_function_of_the_command_gives_the_type_of_its_result
 # README: each command of a line is "read and typed as if it stood on a line of its own".
 # The x of the first command is a bv[2] and is 2, whatever type the x of the second has.
 a_word_does_not_take_the_type_of_its_name_in_the_next_command
+	open
 	right T
 	right text %[0-9]+: T.*%[0-9]+: T
 	> type P = {a:sbf, b:sbf}

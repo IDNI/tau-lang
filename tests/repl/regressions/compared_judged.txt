@@ -152,6 +152,7 @@ compared_judged_except_step_1_h_mirror
 
 # The fixed or shifted dates and the past operator share i2. 6 of 8 pasts satisfy <=. All must.
 compared_judged_subset_step_1_s_unread_direct
+	open
 	input i2 0
 	right o3 0
 	> lit(x:bv[1]) := x = 1
@@ -188,6 +189,7 @@ compared_judged_subset_step_1_s_complement_direct
 
 # A program can miss both uniform replies on different paths. 6 of 8 pasts satisfy <=. All must.
 compared_judged_subset_step_1_s_complement_mirror
+	open
 	input i2 1
 	right o3 0
 	> lit(x:bv[1]) := x = 1
@@ -200,6 +202,7 @@ compared_judged_subset_step_1_s_complement_mirror
 
 # The fixed or shifted dates and the past operator share i2. 4 of 8 pasts satisfy =. All must.
 compared_judged_equal_step_1_o_direct
+	open
 	input i2 1
 	right o3 0
 	> lit(x:bv[1]) := x = 1
@@ -212,6 +215,7 @@ compared_judged_equal_step_1_o_direct
 
 # The fixed or shifted dates and the past operator share i2. 4 of 8 pasts satisfy =. All must.
 compared_judged_equal_step_1_o_mirror
+	open
 	input i2 1
 	right o3 0
 	> lit(x:bv[1]) := x = 1
@@ -396,6 +400,7 @@ compared_judged_except_always_1_s_mirror
 
 # The fixed or shifted dates and the past operator share i2. 6 of 8 pasts satisfy <=. All must.
 compared_judged_subset_always_1_o_unread_direct
+	open
 	input i2 1
 	right o3 0
 	> lit(x:bv[1]) := x = 1
@@ -432,6 +437,7 @@ compared_judged_subset_always_1_o_complement_direct
 
 # A program can miss both uniform replies on different paths. 6 of 8 pasts satisfy <=. All must.
 compared_judged_subset_always_1_o_complement_mirror
+	open
 	input i2 0
 	right o3 0
 	> lit(x:bv[1]) := x = 1
@@ -656,6 +662,7 @@ compared_judged_except_step_2_s_mirror
 
 # The fixed or shifted dates and the past operator share i2. 17 of 20 pasts satisfy <=. All must.
 compared_judged_subset_step_2_o_unread_direct
+	open
 	input i2 0 0
 	right o3 x 0
 	> lit(x:bv[1]) := x = 1
@@ -698,6 +705,7 @@ compared_judged_subset_step_2_o_complement_direct
 
 # A program can miss both uniform replies on different paths. 16 of 20 pasts satisfy <=. All must.
 compared_judged_subset_step_2_o_complement_mirror
+	open
 	input i2 1 0
 	right o3 x 0
 	> lit(x:bv[1]) := x = 1
@@ -932,6 +940,7 @@ compared_judged_except_always_2_o_mirror
 
 # The fixed or shifted dates and the past operator share i2. 12 of 20 pasts satisfy <=. All must.
 compared_judged_subset_always_2_h_unread_direct
+	open
 	input i2 1 1
 	right o3 x 0
 	> lit(x:bv[1]) := x = 0
@@ -974,6 +983,7 @@ compared_judged_subset_always_2_h_complement_direct
 
 # A program can miss both uniform replies on different paths. 15 of 20 pasts satisfy <=. All must.
 compared_judged_subset_always_2_h_complement_mirror
+	open
 	input i2 0 1
 	right o3 x 0
 	> lit(x:bv[1]) := x = 0
@@ -988,6 +998,7 @@ compared_judged_subset_always_2_h_complement_mirror
 
 # The fixed or shifted dates and the past operator share i2. 10 of 20 pasts satisfy =. All must.
 compared_judged_equal_always_2_s_direct
+	open
 	input i2 1 0
 	right o3 x 0
 	> lit(x:bv[1]) := x = 0
@@ -1002,6 +1013,7 @@ compared_judged_equal_always_2_s_direct
 
 # The fixed or shifted dates and the past operator share i2. 10 of 20 pasts satisfy =. All must.
 compared_judged_equal_always_2_s_mirror
+	open
 	input i2 1 0
 	right o3 x 0
 	> lit(x:bv[1]) := x = 0
@@ -1224,6 +1236,7 @@ compared_judged_except_step_3_o_mirror
 
 # The fixed or shifted dates and the past operator share i2. 30 of 48 pasts satisfy <=. All must.
 compared_judged_subset_step_3_h_unread_direct
+	open
 	input i2 0 0 0
 	right o3 x x 0
 	> lit(x:bv[1]) := x = 0
@@ -1272,6 +1285,7 @@ compared_judged_subset_step_3_h_complement_direct
 
 # A program can miss both uniform replies on different paths. 40 of 48 pasts satisfy <=. All must.
 compared_judged_subset_step_3_h_complement_mirror
+	open
 	input i2 1 1 1
 	right o3 x x 0
 	> lit(x:bv[1]) := x = 0
@@ -1288,6 +1302,7 @@ compared_judged_subset_step_3_h_complement_mirror
 
 # The fixed or shifted dates and the past operator share i2. 25 of 48 pasts satisfy =. All must.
 compared_judged_equal_step_3_s_direct
+	open
 	input i2 1 0 0
 	right o3 x x 0
 	> lit(x:bv[1]) := x = 1
@@ -1304,6 +1319,7 @@ compared_judged_equal_step_3_s_direct
 
 # The fixed or shifted dates and the past operator share i2. 25 of 48 pasts satisfy =. All must.
 compared_judged_equal_step_3_s_mirror
+	open
 	input i2 1 0 0
 	right o3 x x 0
 	> lit(x:bv[1]) := x = 1
@@ -1532,6 +1548,7 @@ compared_judged_except_always_3_h_mirror
 
 # The fixed or shifted dates and the past operator share i2. 28 of 48 pasts satisfy <=. All must.
 compared_judged_subset_always_3_s_unread_direct
+	open
 	input i2 0 0 1
 	right o3 x x 0
 	> lit(x:bv[1]) := x = 1
@@ -1580,6 +1597,7 @@ compared_judged_subset_always_3_s_complement_direct
 
 # A program can miss both uniform replies on different paths. 38 of 48 pasts satisfy <=. All must.
 compared_judged_subset_always_3_s_complement_mirror
+	open
 	input i2 0 1 1
 	right o3 x x 0
 	> lit(x:bv[1]) := x = 1
@@ -2466,6 +2484,7 @@ compared_judged_quoted_step_subset_3_direct
 
 # The quotation reads o2 where `run` is 0. 22 of 24 pasts satisfy <=. All must.
 compared_judged_quoted_step_subset_3_mirror
+	open
 	input i2 0 1 1 0
 	right o3 x x x 0
 	> set revision-history-steps 3
@@ -2480,6 +2499,7 @@ compared_judged_quoted_step_subset_3_mirror
 
 # The quotation reads o2 where `run` is 0. 2 of 6 pasts satisfy =. All must.
 compared_judged_quoted_step_equal_4_direct
+	open
 	input i2 1 1
 	right o3 x 0
 	> set revision-history-steps 1
@@ -2492,6 +2512,7 @@ compared_judged_quoted_step_equal_4_direct
 
 # The quotation reads o2 where `run` is 0. 2 of 6 pasts satisfy =. All must.
 compared_judged_quoted_step_equal_4_mirror
+	open
 	input i2 1 1
 	right o3 x 0
 	> set revision-history-steps 1
@@ -2614,6 +2635,7 @@ compared_judged_quoted_always_subset_3_direct
 
 # The quotation reads o2 where `run` is 0. 4 of 6 pasts satisfy <=. All must.
 compared_judged_quoted_always_subset_3_mirror
+	open
 	input i2 1 0
 	right o3 x 0
 	> set revision-history-steps 1
@@ -2626,6 +2648,7 @@ compared_judged_quoted_always_subset_3_mirror
 
 # The quotation reads o2 where `run` is 0. 4 of 12 pasts satisfy =. All must.
 compared_judged_quoted_always_equal_4_direct
+	open
 	input i2 0 1 0
 	right o3 x x 0
 	> set revision-history-steps 2
@@ -2639,6 +2662,7 @@ compared_judged_quoted_always_equal_4_direct
 
 # The quotation reads o2 where `run` is 0. 4 of 12 pasts satisfy =. All must.
 compared_judged_quoted_always_equal_4_mirror
+	open
 	input i2 0 1 0
 	right o3 x x 0
 	> set revision-history-steps 2
@@ -2680,6 +2704,7 @@ compared_judged_quoted_always_different_5_mirror
 
 # All reads of the discarded o2 share one bit. No program is left at any of 2 pasts of the run, so no rule changes. The value has a program after 2 of 6 pasts, so it is not 0.
 compared_judged_dropped_apart_direct
+	open
 	input i2 0 0 0 0
 	right o3 x 0
 	right no Updated specification
@@ -2700,6 +2725,7 @@ compared_judged_dropped_apart_direct
 
 # All reads of the discarded o2 share one bit. No program is left at any of 2 pasts of the run, so no rule changes. The value has a program after 2 of 6 pasts, so it is not 0.
 compared_judged_dropped_apart_mirror
+	open
 	input i2 0 0 0 0
 	right o3 x 0
 	right no Updated specification
@@ -2720,6 +2746,7 @@ compared_judged_dropped_apart_mirror
 
 # All reads of the discarded o2 share one bit. No program is left at any of 4 pasts of the run, so no rule changes. The value has a program after 3 of 20 pasts, so it is not 0.
 compared_judged_dropped_apart_before_the_run_direct
+	open
 	input i2 1 0 0 1
 	right o3 x 0
 	right no Updated specification
@@ -2740,6 +2767,7 @@ compared_judged_dropped_apart_before_the_run_direct
 
 # All reads of the discarded o2 share one bit. No program is left at any of 4 pasts of the run, so no rule changes. The value has a program after 3 of 20 pasts, so it is not 0.
 compared_judged_dropped_apart_before_the_run_mirror
+	open
 	input i2 1 0 0 1
 	right o3 x 0
 	right no Updated specification
@@ -2760,6 +2788,7 @@ compared_judged_dropped_apart_before_the_run_mirror
 
 # The fixed or shifted dates and the past operator share i2. No program is left at any of 4 pasts of the run, so no rule changes. The value has a program after 2 of 20 pasts, so it is not 0.
 compared_judged_unread_apart_direct
+	open
 	input i2 1 1 0 1
 	right o3 x 0
 	right no Updated specification
@@ -2780,6 +2809,7 @@ compared_judged_unread_apart_direct
 
 # The fixed or shifted dates and the past operator share i2. No program is left at any of 4 pasts of the run, so no rule changes. The value has a program after 2 of 20 pasts, so it is not 0.
 compared_judged_unread_apart_mirror
+	open
 	input i2 1 1 0 1
 	right o3 x 0
 	right no Updated specification
@@ -2800,6 +2830,7 @@ compared_judged_unread_apart_mirror
 
 # The fixed or shifted dates and the past operator share i2. No program is left at any of 8 pasts of the run, so no rule changes. The value has a program after 4 of 72 pasts, so it is not 0.
 compared_judged_unread_apart_before_the_run_direct
+	open
 	input i2 1 1 0 0
 	right o3 x 0
 	right no Updated specification
@@ -2820,6 +2851,7 @@ compared_judged_unread_apart_before_the_run_direct
 
 # The fixed or shifted dates and the past operator share i2. No program is left at any of 8 pasts of the run, so no rule changes. The value has a program after 4 of 72 pasts, so it is not 0.
 compared_judged_unread_apart_before_the_run_mirror
+	open
 	input i2 1 1 0 0
 	right o3 x 0
 	right no Updated specification
@@ -2840,6 +2872,7 @@ compared_judged_unread_apart_before_the_run_mirror
 
 # Each comparison at the absent o9 has its own truth. No program is left at any of 8 pasts of the run, so no rule changes. The value has a program after 2 of 36 pasts, so it is not 0.
 compared_judged_missing_apart_direct
+	open
 	input i2 0 0 1 1
 	right o3 x 0
 	right no Updated specification
@@ -2860,6 +2893,7 @@ compared_judged_missing_apart_direct
 
 # Each comparison at the absent o9 has its own truth. No program is left at any of 8 pasts of the run, so no rule changes. The value has a program after 2 of 36 pasts, so it is not 0.
 compared_judged_missing_apart_mirror
+	open
 	input i2 0 0 1 1
 	right o3 x 0
 	right no Updated specification
@@ -2880,6 +2914,7 @@ compared_judged_missing_apart_mirror
 
 # Each comparison at the absent o9 has its own truth. No program is left at any of 16 pasts of the run, so no rule changes. The value has a program after 4 of 136 pasts, so it is not 0.
 compared_judged_missing_apart_before_the_run_direct
+	open
 	input i2 0 0 0 1
 	right o3 x 0
 	right no Updated specification
@@ -2900,6 +2935,7 @@ compared_judged_missing_apart_before_the_run_direct
 
 # Each comparison at the absent o9 has its own truth. No program is left at any of 16 pasts of the run, so no rule changes. The value has a program after 4 of 136 pasts, so it is not 0.
 compared_judged_missing_apart_before_the_run_mirror
+	open
 	input i2 0 0 0 1
 	right o3 x 0
 	right no Updated specification

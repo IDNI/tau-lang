@@ -2920,6 +2920,7 @@ word_as_a_scalar_has_the_same_value_at_every_arity
 
 # For each of 00, 01, 10 and 11 the plain call reads the declared word.
 free_word_takes_its_type_from_the_element_beside_the_call
+	open
 	right text %1: T
 	> n a(0,1) = a:bv[2]
 

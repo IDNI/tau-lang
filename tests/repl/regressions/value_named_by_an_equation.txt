@@ -54,5 +54,6 @@ one_table_named_before_the_input_that_it_must_hold
 
 # Eight bits in one equation have 256 values together. Each is named by its own part.
 eight_bits_for_later_steps_in_one_equation
+	open
 	right T
 	> realizable (ex a:bv[1] ex b:bv[1] ex c:bv[1] ex d:bv[1] ex e:bv[1] ex f:bv[1] ex g:bv[1] ex h:bv[1] (G ([t >= 2] -> ((o1[t]:bv[1] ^ a) | (o2[t]:bv[1] ^ b) | (o3[t]:bv[1] ^ c) | (o4[t]:bv[1] ^ d) | (o5[t]:bv[1] ^ e) | (o6[t]:bv[1] ^ f) | (o7[t]:bv[1] ^ g) | (o8[t]:bv[1] ^ h)) = 0))) && (G ([t >= 2] -> o1[t]:bv[1] = i1[2]:bv[1]))

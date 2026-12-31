@@ -4,16 +4,19 @@
 
 # After a past that ends with 1 on o2 no program meets the update, so it is not 1.
 a_written_value_is_everything_after_the_move
+	open
 	right o1 0
 	> run 1 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 0 }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)
 
 # After a past that ends with 1 on o2 every program meets the update, so it is not 0.
 a_written_value_is_empty_after_the_move
+	open
 	right o1 0
 	> run 1 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && ((u[t] = 0) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)
 
 # The second set is all programs. The first is empty after a past that ends with 1 on o2.
 two_written_values_are_equal_after_the_move
+	open
 	right o1 0
 	> run 1 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 0 }:tau && ((u[t] = { o2[-1]:bv[1] = 0 || o2[-1]:bv[1] = 1 }:tau) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)
 
@@ -26,6 +29,7 @@ a_written_value_beside_zero_leaves_a_choice
 
 # The comparison asks every past, so the o2 of the step changes nothing.
 a_written_value_is_compared_anew_at_each_step
+	open
 	right o1 0 0 0
 	> i2:bv[1] := in console
 	> run 3 steps G (o2[t]:bv[1] = i2[t]:bv[1] && u[t] = { o2[-1]:bv[1] = 0 }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)
@@ -36,6 +40,7 @@ a_written_value_is_compared_anew_at_each_step
 # The two sets differ after a past in which i2 and i4 ended with different bits. So
 # they are equal at no step, whatever the two inputs are there.
 two_written_values_coincide_only_on_some_steps
+	open
 	right o1 0 0 0 0
 	input i2 0 0 1 1
 	input i4 0 1 1 0
@@ -46,6 +51,7 @@ two_written_values_coincide_only_on_some_steps
 # After a past with 1 on o2 and 0 on i4 the first set is full and the second empty.
 # So the inclusion holds at no step.
 written_inclusion_depends_on_both_values_at_the_step
+	open
 	right o1 0 0 0
 	input i2 0 1 1
 	input i4 1 0 1
@@ -56,6 +62,7 @@ written_inclusion_depends_on_both_values_at_the_step
 # With the direct route off the first pass of the pipeline can already
 # give the run its moves. The update has a program after some past, so it is never 0.
 the_pipeline_compares_a_written_value_at_each_move
+	open
 	needs ltlsynt
 	flags --ltl-fixpoint-route off
 	right o1 0 0
@@ -66,16 +73,19 @@ the_pipeline_compares_a_written_value_at_each_move
 # The update has programs after a past that ends with 1 on o2 and none after
 # the others. So it is neither 0 nor 1.
 a_written_value_required_nonempty_is_still_compared_at_the_move
+	open
 	right o1 0
 	> run 1 steps G (o2[t]:bv[1] = 1 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0 && ((u[t] = 1) <-> o1[t]:bv[1] = 1)) && F (o3[t]:bv[1] = 1)
 
 # The same without a goal beside it.
 a_written_value_is_full_without_a_goal
+	open
 	right o1 0
 	> run 1 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 0 }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1))
 
 # The constant play o2 = 0, u = 1, o1 = 1 witnesses satisfiability.
 sat_can_play_the_written_value_of_the_move
+	open
 	right T
 	> sat G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 0 }:tau && ((u[t] = 1) <-> o1[t]:bv[1] = 1))
 
@@ -114,6 +124,7 @@ valid_keeps_the_future_read_in_the_written_value
 # The same play witnesses the rule beside an independent goal on o3.
 # This time ask the pipeline to decide it without requesting any moves.
 the_pipeline_can_decide_the_written_value_beside_a_goal
+	open
 	needs ltlsynt
 	flags --ltl-fixpoint-route off
 	right T
@@ -200,7 +211,6 @@ written_once_that_the_move_meets_is_1
 # The two written values differ after a past that ends with 1 on o2 and 0 on o4. So no value of
 # u equals both, and no step starts.
 two_values_that_the_moves_empty_beside_a_past_can_run
-	open
 	right refused
 	> run 2 steps G (u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] = { o4[-1]:bv[1] = 1 }:tau && u[t] <= { G (O (o7[t]:bv[1] = 1) -> o8[t]:bv[1] = 0) }:tau)
 	> q
@@ -208,7 +218,6 @@ two_values_that_the_moves_empty_beside_a_past_can_run
 # The value has every program after a past with 1 on o2 two steps back, so it is not 0, and
 # from step 1 on nothing equals both.
 value_that_reads_two_steps_back_can_run
-	open
 	right refused
 	> run 3 steps G (o2[t]:bv[1] = 0 && ([t > 0] -> (u[t] = { o2[-2]:bv[1] = 1 }:tau && u[t] = 0)))
 	> q
@@ -220,6 +229,7 @@ value_that_reads_two_steps_back_can_run
 # After a past that ends with 1 on both inputs the set is all programs, so it is
 # not 0 at any step.
 two_inputs_only_one_set_names
+	open
 	right o1 0 0 0 0
 	input i2 0 0 1 1
 	input i4 0 1 0 1
@@ -229,6 +239,7 @@ two_inputs_only_one_set_names
 
 # A union is 0 only where both sides are empty after every past.
 union_of_sets_that_alone_name_their_inputs
+	open
 	right o1 0 0 0 0
 	input i2 0 0 1 1
 	input i4 0 1 0 1
@@ -239,6 +250,7 @@ union_of_sets_that_alone_name_their_inputs
 # The set holds every program after a past with 1 and none after one with 0, its complement
 # the reverse. Neither is 0.
 complement_of_a_set_that_alone_names_its_input
+	open
 	right o1 0 0
 	input i2 0 1
 	> i2:bv[1] := in file("i2")
@@ -247,6 +259,7 @@ complement_of_a_set_that_alone_names_its_input
 # A definition stands for what it says. The set holds every program after a past that ends with
 # 1 on i2, so it is not 0.
 set_in_a_definition_alone_names_its_input
+	open
 	right o1 0 0
 	input i2 0 1
 	> i2:bv[1] := in file("i2")
@@ -256,6 +269,7 @@ set_in_a_definition_alone_names_its_input
 # Step 0 writes 0. From step 1 on the set has a program after a past with
 # i2 = 1, so it is not 0, whatever i2 was in this run.
 input_only_a_set_under_a_clock_names
+	open
 	right o1 1 0 0
 	input i2 0 1 0
 	> i2:bv[1] := in file("i2")
@@ -263,6 +277,7 @@ input_only_a_set_under_a_clock_names
 
 # The sets differ after a past in which the two bits differ.
 two_sets_compared_each_alone_names_its_input
+	open
 	right o1 0 0 0 0
 	input i2 0 0 1 1
 	input i4 0 1 0 1
@@ -273,6 +288,7 @@ two_sets_compared_each_alone_names_its_input
 # The set holds every program after a past whose two bits agree, so it is not 0, and the rule
 # leaves o2 free.
 output_has_to_follow_the_input_only_the_set_names
+	open
 	right o2 0 0 0
 	input i2 0 1 1
 	> i2:bv[1] := in file("i2")
@@ -281,6 +297,7 @@ output_has_to_follow_the_input_only_the_set_names
 # The offer has a program, so o1 is 0 at step 0. The rule goes on beside o5 = 1: i2 is 0 at
 # step 1 and 1 at step 2.
 input_only_the_set_names_after_an_update
+	open
 	right o1 0 1 0
 	right o5 x 1 1
 	input i2 0 0 1
@@ -291,6 +308,7 @@ input_only_the_set_names_after_an_update
 
 # The update holds from step 1 on. README, Row k of an input file is the value of step k.
 update_brings_the_set_that_alone_names_its_input
+	open
 	right o1 x 1 0
 	input i2 0 0 1
 	> i0:tau := in console
@@ -301,6 +319,7 @@ update_brings_the_set_that_alone_names_its_input
 # A comparison of the input with the first step of the new program. The two sets differ after
 # a past that ends with 1 on i2. The set written at step s plays o3[s+1] = i2[s].
 input_only_the_set_names_beside_a_step_of_the_new_program
+	open
 	right o1 0 0 0
 	right o3 x 0 1
 	input i2 0 1 2
@@ -311,6 +330,7 @@ input_only_the_set_names_beside_a_step_of_the_new_program
 # ends with another word than 0 on i2. The run takes each update, so o3 repeats i2 one step
 # later.
 wide_input_only_the_set_names_beside_a_step_of_the_new_program
+	open
 	right o1 0 0 0
 	right o3 x 0 7
 	input i2 0 7 0
@@ -364,6 +384,7 @@ two_frozen_inputs_with_an_else
 # The set has a program after a past that ends with 1 on o2, so it is not 0, and the rule
 # leaves o2 free. It writes 0, and after that the run cannot take the update.
 wide_input_beside_an_output_the_move_has_to_play
+	open
 	right o2 0 0 0
 	right text no update was performed
 	input i2 5 6 7
@@ -372,6 +393,7 @@ wide_input_beside_an_output_the_move_has_to_play
 
 # After a past with 1 on i2 two steps back every program is in the set, so it is never 0.
 input_two_steps_back
+	open
 	right o1 0 0 0
 	input i2 0 1 0
 	> i2:bv[1] := in file("i2")
@@ -384,6 +406,7 @@ set_of_thirteen_comparisons_that_hold_is_1
 
 # So it differs from 1 at every step.
 set_of_thirteen_comparisons_that_hold_is_never_less
+	open
 	right T
 	> sat G (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0 && o5[t]:bv[1] = 0 && o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0 && o8[t]:bv[1] = 0 && o9[t]:bv[1] = 0 && o10[t]:bv[1] = 0 && o11[t]:bv[1] = 0 && o12[t]:bv[1] = 0 && o13[t]:bv[1] = 0 && u[t] = { o1[-1]:bv[1] = 0 && o2[-1]:bv[1] = 0 && o3[-1]:bv[1] = 0 && o4[-1]:bv[1] = 0 && o5[-1]:bv[1] = 0 && o6[-1]:bv[1] = 0 && o7[-1]:bv[1] = 0 && o8[-1]:bv[1] = 0 && o9[-1]:bv[1] = 0 && o10[-1]:bv[1] = 0 && o11[-1]:bv[1] = 0 && o12[-1]:bv[1] = 0 && o13[-1]:bv[1] = 0 }:tau && ([t > 0] -> u[t] != 1))
 

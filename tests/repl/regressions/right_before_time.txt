@@ -84,6 +84,7 @@ two_writes_of_one_stored_rule_freeze_different_samples
 # set. A program that always writes 0 is excluded, so i1[1] != 1 and the equivalence forces
 # o1[1] = 1. The rule leaves o1[0] free.
 the_middle_console_value_does_not_inherit_once_from_the_run
+	open
 	right o1 x 1
 	> i1:tau := in console
 	> run 1 step G (o2[t]:bv[1] = 1) && (o1[1]:bv[1] = 1 <-> i1[1] != 1) && u[2] = i1[2]

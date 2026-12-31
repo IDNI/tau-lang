@@ -107,7 +107,6 @@ once_in_a_value_for_u_starts_at_step_zero
 # After a past with o2 at 1 the guard asks for o1 at 0, which this offer does not. So it is not
 # below the guard, whatever the run has played.
 an_offer_is_compared_for_every_past_also_by_inclusion
-	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (o2[t]:bv[1] = 1 && ((i1[t] <= { G (O (o2[t]:bv[1] = 1) -> o1[t]:bv[1] = 0) }:tau) ? (u[t] = i1[t] && o3[t]:bv[1] = 1) : (u[t] = 0 && o3[t]:bv[1] = 0)))

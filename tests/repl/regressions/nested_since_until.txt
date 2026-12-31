@@ -71,12 +71,14 @@ run_of_a_choice_between_nested_untils_that_no_trace_meets
 	> run 4 steps (always (((((i2[t]:bv[1] = 1) S (o1[t]:bv[1] = 1)) S (historically (o3[t]:bv[1] = 1))) S (((o2[t]:bv[1] = 1) || (i1[t]:bv[1] = 0)) S ((o1[t]:bv[1] = 1) S (o3[t]:bv[1] = 1)))) ? ((((o4[t]:bv[1] = 0) U (o3[t]:bv[1] = 0)) U ((o1[t]:bv[1] = 1) U (o1[t]:bv[1] = 1))) && (((o2[t]:bv[1] = 1) || (o4[t]:bv[1] = 1)) U (always (o1[t]:bv[1] = 1)))) : ((((o3[t]:bv[1] = 1) U (o1[t]:bv[1] = 0)) U ((o1[t]:bv[1] = 1) && (o1[t]:bv[1] = 1))) && (((o2[t]:bv[1] = 1) || (o4[t]:bv[1] = 0)) U (always (o3[t]:bv[1] = 1)))))) && (always ((o2[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o3[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o3[t]:bv[1] = 0 || o4[t]:bv[1] = 0) && (o1[t]:bv[1] = 0 || o2[t]:bv[1] = 0) && (o2[t]:bv[1] = 0 || o3[t]:bv[1] = 0)))
 
 nested_untils_of_depth_4_wait_for_an_input_that_comes_again
+	open
 	right T
 	> realizable (always sometimes i1[t]:sbf = 1) -> ((always ((((((i1[t]:sbf = 1) S (i2[t]:sbf = 1)) S (i3[t]:sbf = 1)) S (i4[t]:sbf = 1)) S (i5[t]:sbf = 1)) ? (((((o1[t]:sbf = 1) U (o2[t]:sbf = 1)) U (o3[t]:sbf = 1)) U (o4[t]:sbf = 1)) U (o5[t]:sbf = 1)) : (((((o5[t]:sbf = 1) U (o4[t]:sbf = 1)) U (o3[t]:sbf = 1)) U (o2[t]:sbf = 1)) U (o1[t]:sbf = 1)))) && (always ((o1[t]:sbf = 0 || o2[t]:sbf = 0) && (o1[t]:sbf = 0 || o3[t]:sbf = 0) && (o1[t]:sbf = 0 || o4[t]:sbf = 0) && (o1[t]:sbf = 0 || o5[t]:sbf = 0) && (o2[t]:sbf = 0 || o3[t]:sbf = 0) && (o2[t]:sbf = 0 || o4[t]:sbf = 0) && (o2[t]:sbf = 0 || o5[t]:sbf = 0) && (o3[t]:sbf = 0 || o4[t]:sbf = 0) && (o3[t]:sbf = 0 || o5[t]:sbf = 0) && (o4[t]:sbf = 0 || o5[t]:sbf = 0))) && (always (i1[t]:sbf = 0 -> (o1[t]:sbf = 0 && o5[t]:sbf = 0))))
 
 # Each output repeats its input of the step before: then every inner until holds at every
 # step, and so does every outer one. The two branches share one until.
 remembered_data_under_shared_nested_untils
+	open
 	right T
 	> realizable ((always sometimes i6[t]:bv[1] = 1) && (always sometimes i7[t]:bv[1] = 1) && (always sometimes i8[t]:bv[1] = 1) && (always sometimes i9[t]:bv[1] = 1) && (always sometimes i10[t]:bv[1] = 1) && (always sometimes i11[t]:bv[1] = 1)) -> (always ((((i1[t]:bv[1] = 1) S (i2[t]:bv[1] = 1)) S (i3[t]:bv[1] = 1)) ? ((i4[t]:bv[1] = 1) ? ((([t > 0] -> o1[t]:bv[8] = i12[t-1]:bv[8]) U (i6[t]:bv[1] = 1)) U (i9[t]:bv[1] = 1)) : ((([t > 0] -> o2[t]:bv[8] = i13[t-1]:bv[8]) U (i7[t]:bv[1] = 1)) U (i10[t]:bv[1] = 1))) : ((i5[t]:bv[1] = 1) ? ((([t > 0] -> o2[t]:bv[8] = i13[t-1]:bv[8]) U (i7[t]:bv[1] = 1)) U (i10[t]:bv[1] = 1)) : ((([t > 0] -> o3[t]:bv[8] = i14[t-1]:bv[8]) U (i8[t]:bv[1] = 1)) U (i11[t]:bv[1] = 1)))))
 

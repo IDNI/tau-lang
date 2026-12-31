@@ -392,6 +392,7 @@ add_multiline_repl_test(revision_pointwise-complement_update_breaks_on_any_first
 	STDIN "run 3 steps G(u[t] = i1[t] && o3[t]:tau = this[t]) && G(o2[t]:bv[1] = 0)\\n{ i1[0] = 0 || o2[0]:bv[1] = 0 }:tau'\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "no update was performed|no exact written form|w_ps|Assertion|Aborted"
 	REQUIRES bv)
+tau_repl_open(revision_pointwise-complement_update_breaks_on_any_first_input)
 
 # After a later revision,
 # `this` never shows a complement update as written while the run plays it

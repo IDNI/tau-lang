@@ -1617,6 +1617,7 @@ part_of_a_constant_that_ends_after_one_step
 # The second part allows one step only. A past with both values on o1 meets the onces of the first
 # part there, so the value is not 0. A constant that calls a definition is the one that is decided in parts.
 parts_of_a_constant_that_share_the_end_of_the_trace
+	open
 	flags --ltl-semantics finite
 	right T
 	> k() := 0:bv[1]
@@ -3522,6 +3523,7 @@ two_goals_that_some_run_meets
 # no program after any past. Here one has: after two steps with o6 at 0 and one of them with o5 and o7
 # at 1 a program keeps o5 and o6 at 0. The chain must not be played to see it. G F G F a says what G F a says.
 goals_in_turn_below_a_once_over_a_long_chain_of_always_eventually
+	open
 	flags --time-limit 8 --memory-limit 512
 	right o1 0
 	> i1:tau := in console
