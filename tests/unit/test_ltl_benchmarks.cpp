@@ -5,7 +5,7 @@
 // Classical LTL synthesis patterns from the synthesis literature, scaled to
 // tau-lang's capabilities (2-3 variables, propositional skeleton).  These are
 // named for recognizability — each corresponds to a pattern widely cited in
-// Pnueli & Rosner / Kupferman & Vardi / LTLsynt competition entries.
+// the literature on synthesis and in the entries of its competition.
 //
 // All use `:sbf` propositional variables (two-valued Boolean) to avoid the
 // atomless-BA semantic gap that complicates tau-type cross-validation.
