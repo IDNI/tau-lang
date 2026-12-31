@@ -1372,7 +1372,8 @@ is `F` (over infinite traces `T`).
 
 In a constant, a relative read before 0 follows the finite-trace rule
 above. A fixed negative index such as `i1[-1]` still names a value of
-the past chosen by the program. For example,
+the past. Nobody knows it, and a constant is 0 only when it holds no program for any such
+value. For example,
 `realizable { always o2[t]:sbf = 1 && i1[-1]:sbf = 1 }:tau != 0`
 gives `T`. Each statement starts at step 0, so `{ A }:tau & { B }:tau` is `{ A && B }:tau`. The complement
 `{ F o1[t] = 0 || F o2[t-1] = 0 }:tau'` holds the programs that, on some input
@@ -1884,8 +1885,8 @@ played. A goal can use those steps. After `o1 = 1` the update
 `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` meets its goal at its first
 step. A later update need not meet it again. A loss in a game that
 requires predicting future inputs rules out only that strategy.
-If no candidate wins or a required decision fails, the update is
-refused. See [Pointwise revision details](#pointwise-revision-details)
+If no candidate wins, the update is refused; if a required decision fails, it
+is `failed`. See [Pointwise revision details](#pointwise-revision-details)
 for missing reads and the order in which goals give way.
 
 With independent propositions, or when the formula's game gives no
@@ -2483,7 +2484,7 @@ history entry stored under finite semantics. A formula that reads back beside a 
 refused. For the past of a value see
 [Program-level combination of specifications](#program-level-combination-of-specifications).
 For example, `{ always o2[t] = 1 && i1[-1] = 1 }:tau = 0` is `F`.
-The program can choose 1 for the past input.
+There is a program where the past input was 1.
 
 A warning names a time constraint that holds at no step, such as `[t < 0]`, since
 it then has no effect.
@@ -2637,20 +2638,6 @@ it then has no effect.
   over the finite traces of LTLf for `sat`, `unsat`, `valid`, `realizable` and
   `unrealizable`; `run`, `gen`, `gen --aiger` refuse it, and a
   realizable verdict is not checked by the `ltl-self-check-steps` run.
-- **`u` and `this` in a decision**: `sat`, `realizable` and the test whether
-  a `:tau` constant is 0 (`{ ... }:tau = 0`) read `u` as an output stream
-  and `this` as an input stream of type `tau`. They ask
-  whether outputs, `u` among them, can be chosen for every input, `this`
-  among them. For a comparison of a value of `u` see
-  [Comparing updates](#comparing-updates). These decisions do not follow the revisions
-  `run` makes with what `u`
-  carries, and they do not put into `this` the specification that runs (see
-  [Pointwise revision](#pointwise-revision)). So
-  `{always (this[t]:tau = 0)}:tau = 0` is T, since no output makes every
-  input 0, and `{always (u[t]:tau = 0)}:tau = 0` is F, since 0 can be
-  written to `u`. No complete procedure is known for a decision that does
-  follow the revisions: a specification that revises itself through `u` can
-  carry out an unbounded computation.
 - **Nesting depth**: the parser shapes a parse tree with a stack frame per
   level, so an input whose parse tree, before the parser shapes it, has more
   levels than the stack of the thread that reads it holds is refused with a
@@ -2776,6 +2763,18 @@ names it. A comparison is a formula.
 and `realizable A &&& -B` ask the same question.
 `sat { always o1[t]:sbf = i1[t]:sbf }:tau & { always o1[t]:sbf = 0 }:tau' != 0`
 is `T`.
+
+**`u` and `this` in a decision.** `sat`, `realizable` and the test whether a `:tau`
+constant is 0 (`{ ... }:tau = 0`) read `u` as an output stream and `this` as an input
+stream of type `tau`. They ask whether outputs, `u` among them, can be chosen for every
+input, `this` among them. For a comparison of a value of `u` see
+[Comparing updates](#comparing-updates). These decisions do not follow the revisions `run` makes
+with what `u` carries, and they do not put into `this` the specification that runs (see
+[Pointwise revision](#pointwise-revision)). So `{always (this[t]:tau = 0)}:tau = 0` is
+T, since no output makes every input 0, and `{always (u[t]:tau = 0)}:tau = 0` is F,
+since 0 can be written to `u`. No complete procedure is known for a decision that does
+follow the revisions: a specification that revises itself through `u` can carry out an
+unbounded computation.
 
 Braces around a term of type tau, `{{ S }}` or `{ { S }:tau }`, made a set
 of programs in earlier versions. They are now a syntax error, with a hint to
@@ -4782,10 +4781,10 @@ a type from the position.
 | `f(x:bv[4], y:bv[7]) := max(x, {9}) & (y + y)` | `bv[8]` | the sum |
 | `f(x:bv[4], y:bv[8]) := max(x, {9}) & min(y, {12})` | `bv[8]` | the wider parameter |
 
-An indexed function must keep its type from step to step. Under
-`overflow off` it still refuses arithmetic other than `min` and `max`.
-Division and remainder in a function need a formula to carry the
-condition on the divisor. Write a predicate or the expression in place.
+An indexed function must keep its type from step to step. In this version
+it still refuses arithmetic other than `min` and `max` under `overflow off`,
+and a division or a remainder in a function has to be written as a predicate
+or in place.
 
 These are type errors, each with what to write instead:
 
@@ -4965,7 +4964,7 @@ value of its dividend's width rather than all ones of `W`, so
 `+` in `(x / y) + {1}` never wraps. Every other quotient is exact, also where
 the dividend takes its value at `W`: `x' / {1}` is `x'`. The only place a result is ever cut back
 down is an equality or a disequality with exactly one bare variable/stream
-side (an "assignment"): there, the *other* side is computed at `W` and then cast
+side: there, the *other* side is computed at `W` and then cast
 down, truncating, to the variable's own declared width — so
 `o1[t] = i1[t] + i2[t]` still stores the same wrapped sum as in the default
 mode, while `o1[t] = min(i1[t] + i2[t], K)` lets `min` see the exact,
@@ -5012,7 +5011,7 @@ individual queries, and a wrap-around that a specification *relies on*
 pinned with an explicit cast, which the mode leaves untouched:
 `sat ex x:bv[4] ((bv[4]) (x:bv[4] << {4}:bv[4]) != {0}:bv[4]).` answers
 `F` in both modes. The only construct that keeps its modular meaning on
-its own is the assignment truncation described above:
+its own is the truncation described above:
 `always (o1[t]:bv[4] = i1[t]:bv[4] << {4}:bv[4] && o1[t] != {0}:bv[4])` stays
 unsatisfiable with the mode on, because the shifted value is cut back to
 4 bits when it is stored in `o1[t]`.
@@ -5057,7 +5056,7 @@ arithmetic, and the next normalizing command that receives them widens them.
 
 **Normalization.** `n` is the command that shows what the pass did: each
 leaf appears under its zero-extending cast, every operator is retyped, and
-an assignment keeps its truncating outer cast. Three details of the printed
+such an equation keeps its truncating outer cast. Three details of the printed
 form are worth knowing:
 
 * A constant sum, product or shift left is not folded while the mode is
@@ -5066,7 +5065,7 @@ form are worth knowing:
   same product is computed exactly: `n { 16 }:bv[8] * { 16 }:bv[8] <=
   { 200 }:bv[8]` is `F` with the mode on and `T` without it, while
   `n x:bv[8] = { 16 }:bv[8] * { 16 }:bv[8]` is `x = 0` in both modes,
-  because an assignment truncates the exact 256 back to 8 bits.
+  because the equation truncates the exact 256 back to 8 bits.
 * More generally, a simplification that would change the width an atom is
   computed at, or a value that depends on that width, waits until the atom
   is widened, and is then made at `W`: an atom is decided as written.
@@ -5093,7 +5092,7 @@ form are worth knowing:
 every step — the initial specification, its expanded definitions, and any
 update merged at runtime — so with the mode on each step is solved over the
 widened atoms. Inputs are read at their declared width and outputs are
-stored at theirs: an output equation is an assignment, so the value that
+stored at theirs: an output equation has this form, so the value that
 reaches the stream is always truncated to the stream's width, exactly as in
 the default mode. What changes is everything that sits *between* the
 arithmetic and the store — a comparison guard, a `min`/`max`, a division —
@@ -7790,7 +7789,7 @@ from the values played:
 3. the update alone, with a warning.
 
 When Tau cannot decide whether one of them has a program, none after it is taken and no update is
-performed. Tau tries the clauses of an `||` in written order. When all
+performed: it is `failed` (see above). Tau tries the clauses of an `||` in written order. When all
 required samples are available, it prefers a union operand compatible with
 the running specification regardless of order. A statement in which
 one temporal operator stands within another is kept or lost as a whole, or revised by a statement of the
