@@ -9313,10 +9313,12 @@ u_is_zero_on_the_played_bits_moving_301702
 
 # The rule writes o1 = 0 1 1 0.
 # The once test reads o1 at run step t-1 and needs 1. Only a match changes o2 from the next move.
+# u is compared as a value that starts at step 0, after any past: [run = 0]
+# can hold there, [run = 1] and [run = 2] cannot.
 u_is_zero_on_the_played_bits_once_301804
 	right o1 0 1 1 0
 	right o2 1 1 1 0
-	right o3 1 1 0 0
+	right o3 1 0 1 1
 	input i1 0 1 1 0
 	> i0 : tau := in console
 	> i1 : bv[1] := in file("i1")
@@ -9330,10 +9332,12 @@ u_is_zero_on_the_played_bits_once_301804
 
 # The rule writes o1 = 1 0 1 0.
 # The once test reads o1 at run step t-1 and needs 0. Only a match changes o2 from the next move.
+# u is compared as a value that starts at step 0, after any past: [run = 0]
+# can hold there, [run = 1] and [run = 2] cannot.
 u_is_zero_on_the_played_bits_once_301901
 	right o1 1 0 1 0
 	right o2 1 1 1 0
-	right o3 1 1 0 1
+	right o3 1 0 1 1
 	input i1 0 0 0 1
 	input i2 0 1 0 0
 	> i0 : tau := in console
@@ -10382,10 +10386,12 @@ a_union_cannot_choose_a_different_program_for_each_unread_bit
 
 # The complement cannot undo what the still live sample settles.
 # At run step two the since has its witness. The other factor
-# requires exactly the invariant excluded by that complement.
+# requires exactly the invariant excluded by that complement. Compared as
+# a value that starts at step 0, the since has no witness, so u is not 0.
 an_update_complements_the_rule_at_its_actual_start
 	right o1 0 0 0 0
-	right o3 1 1 1 1
+	right o3 1 0 1 1
+	right text no update was performed
 	> i0:tau := in console
 	> run 4 steps G (u[t] = i0[t] && o1[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 	> F

@@ -649,7 +649,8 @@ update_that_answers_an_input_at_its_first_step_after_an_unread_one_is_not_empty
 	> F
 
 # The once starts with the value, so it needs i3 = 1 at the first step, and the input can be 0
-# there. No program is in the value, whatever was read before.
+# there. No program is in the value, whatever was read before. The run read
+# a 1, so the update is made, and step 1 asks for i2.
 update_that_answers_an_input_at_its_first_step_is_not_empty
 	right o1 1 1
 	right o7 1 0
@@ -659,6 +660,7 @@ update_that_answers_an_input_at_its_first_step_is_not_empty
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i3[t]:bv[1])
 	> (always (O (i3[t]:bv[1] = 1))) && (i2[0]:bv[1] = 1 -> o2[0]:bv[1] = 1)
 	> F
+	> 0
 
 # The once starts with the value, so it needs i3 = 1 at the first step, and the input can be 0
 # there. No program is in the value, whatever was read before.
@@ -894,7 +896,8 @@ update_that_keeps_its_first_output_after_an_unread_input_is_not_empty
 	> F
 
 # The once starts with the value, so it needs i2 = 1 at the first step, and the input can be 0
-# there. No program is in the value, whatever was read before.
+# there. No program is in the value, whatever was read before. The run read
+# a 1, so the update is made, and step 1 asks for i3.
 update_keeps_its_first_output_only_once_it_has_seen_the_input
 	right o1 1 1
 	right o7 1 0
@@ -904,6 +907,7 @@ update_keeps_its_first_output_only_once_it_has_seen_the_input
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0) && o7[t]:bv[1] = i2[t]:bv[1])
 	> always ((O (i2[t]:bv[1] = 1)) && o2[t]:bv[1] = i3[t]:bv[1] && o3[t]:bv[1] = o2[0])
 	> F
+	> 0
 
 # Each once starts with the value, and i2[0] can be another word than the one it asks for. So
 # each of the eight sets is 0, and so is their symmetric difference.

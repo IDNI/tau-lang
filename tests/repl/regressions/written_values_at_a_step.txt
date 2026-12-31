@@ -258,9 +258,10 @@ set_in_a_definition_alone_names_its_input
 	> c() := { i2[-1]:bv[1] = 1 }:tau
 	> run 2 steps G (u[t] = c() && (u[t] = 0 <-> o1[t]:bv[1] = 1))
 
-# Step 0 writes 0. Then i2 is 1 at step 1 and 0 at step 2.
+# Step 0 writes 0. From step 1 on the set has a program after a past with
+# i2 = 1, so it is not 0, whatever i2 was in this run.
 input_only_a_set_under_a_clock_names
-	right o1 1 0 1
+	right o1 1 0 0
 	input i2 0 1 0
 	> i2:bv[1] := in file("i2")
 	> run 3 steps G (([t = 0] -> u[t] = 0) && ([t > 0] -> u[t] = { i2[-1]:bv[1] = 1 }:tau) && (u[t] = 0 <-> o1[t]:bv[1] = 1))

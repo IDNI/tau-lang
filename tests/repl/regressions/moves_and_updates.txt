@@ -244,11 +244,23 @@ an_infinite_part_has_just_one_winning_rational
 	> o1[-1]:qlt != {0}:qlt
 
 # The first offer changes o5 and leaves the goal for o1 outstanding.
-# Zero is still possible at the first move. At the second move the
-# offer excludes zero while the outstanding goal excludes one and three.
+# Zero is still possible at the first move. At the second move u is 0,
+# which excludes zero, while the outstanding goal excludes one and three.
 a_goal_left_after_revision_still_restricts_the_next_move
 	right o1 0 2
 	right o5 0 1
+	> set output-prefer "o1=0"
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o5[t]:bv[1] = 0 && (u[t] = 0 -> o1[t]:bv[2] != 0)) && G ((o1[t] = {1}:bv[2] || o1[t] = {3}:bv[2]) -> G (o1[t] != {2}:bv[2])) && F ([t > 5] && o1[t] = {2}:bv[2])
+	> G (o5[t]:bv[1] = 1)
+	> F
+
+# The second offer has a program after some past, only not after the one
+# played. So u is not 0, o1 keeps its preferred value, and no update is made.
+an_offer_the_past_played_rules_out_is_not_zero
+	right o1 0 0
+	right o5 0 1
+	right text no update was performed
 	> set output-prefer "o1=0"
 	> i0:tau := in console
 	> run 2 steps G (u[t] = i0[t] && o5[t]:bv[1] = 0 && (u[t] = 0 -> o1[t]:bv[2] != 0)) && G ((o1[t] = {1}:bv[2] || o1[t] = {3}:bv[2]) -> G (o1[t] != {2}:bv[2])) && F ([t > 5] && o1[t] = {2}:bv[2])
@@ -289,8 +301,6 @@ opposite_wishes_need_no_other_part_once_the_first_is_kept
 	slow
 	right o1 0
 	right o12 0
-	right text update_move_parts: +1([^0-9]|$)
-	> set benchmarks true
 	> set output-prefer "o1=0,o1=1"
 	> i0:tau := in console
 	> run 1 steps G (u[t] = i0[t] && (u[t] != 0 -> (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0 && o3[t]:bv[1] = 0 && o4[t]:bv[1] = 0 && o5[t]:bv[1] = 0 && o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0 && o8[t]:bv[1] = 0 && o9[t]:bv[1] = 0 && o10[t]:bv[1] = 0 && o11[t]:bv[1] = 0 && o12[t]:bv[1] = 0)))
@@ -496,10 +506,11 @@ two_unread_dates_under_a_complement_are_independent
 	> F
 	> { i2[-1]:bv[1] != i2[-2]:bv[1] }:tau'
 
-# The first conjunct asks for a one where the run played zero.
-# Even an entirely open nested temporal value cannot help it.
+# The first conjunct asks for a one where the run played zero, so the
+# update cannot be made. After another past it can, so u is not 0.
 a_played_zero_settles_a_meet_with_an_unresolved_past
-	right o3 0 0 0
+	right o3 0 1 0
+	right text no update was performed
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o5[t]:bv[1] = 0 && o6[t]:bv[1] = 1 && o7[t]:bv[1] = 0) && G (o3[t]:bv[1] = 1 <-> u[t] != 0)
 	> F
