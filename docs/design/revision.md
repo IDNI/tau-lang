@@ -411,7 +411,11 @@ An update written at step s holds from step s+1, which is its own step 0.
   with the comparisons they bring about.
   At step s, step -1 of the update reads that very move. Thus `u[s] = 0`
   means that no program starting at s+1 meets the update with that move
-  and the earlier steps fixed. A preference orders only moves that meet
+  and the earlier steps fixed. The rule in
+  [Comparing updates](../../README.md#comparing-updates) is another one:
+  a comparison of `u` asks every past. That a run asks only the steps
+  played is a [known fault](../../CHANGELOG.md#known-faults) of this
+  version. A preference orders only moves that meet
   the rule with their own update. The same convention applies to 1,
   equality and inclusion, and to each part of an expression that flows
   to `u`. See [the tau algebra](tau_algebra.md) for unknown samples.

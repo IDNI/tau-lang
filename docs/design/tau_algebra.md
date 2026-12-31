@@ -128,8 +128,9 @@ including those passed on by another update. The start belongs to the
 step at which `u` takes the value. A copy made earlier keeps the text.
 For a marked value (`run_update`),
 `tau_ba::decide` reads each literal against the same past and candidate
-move before deciding the set or its complement. At the next step the
-update reads that move as step -1. While the outputs are open,
+move before deciding the set or its complement. For a comparison this is
+a [known fault](../../CHANGELOG.md#known-faults): it should ask every past.
+At the next step the update reads that move as step -1. While the outputs are open,
 `move_tests` keeps a condition on them for each answer. A witness
 against zero is a realizing program. Against one it is a program in
 the complement, which for one quotation can be shown by a violating
@@ -463,10 +464,9 @@ the depth of the running specification.
 
 ## What is missing
 
-- A verdict can miss the step that writes a value to `u`.
-  `verdict_of_tree` asks the written formula without the interpreter's
-  reading of the move. Then `sat` and `valid` can compare the value over
-  every past. See the [example in the release notes](../../CHANGELOG.md#known-faults).
+- A run compares a value on the way to `u` with the steps it has played
+  (`run_update`). It should ask every past, as `sat` and `valid` do. See
+  the [example in the release notes](../../CHANGELOG.md#known-faults).
 - Splitting an intersection for a verdict gives no program of the whole.
   `run` plays the compiled specification with all its predictions.
 - The [direct route](fixpoint_route.md) has no game for a compiled set that reads a step
