@@ -601,15 +601,15 @@ option_name            => (alnum | '-')+.
 # '.' admits decimal values (e.g. `set gc-growth-factor 1.5`). A text with a '.'
 # whose tail reads as a command of its own (a host name) needs the quotes:
 # `set nlang-endpoint "https://api.anthropic.com/v1"`. Empty quotes give
-# the empty text. A quoted value holds no '"', so it ends at its closing
-# quote, before the next command of the line. A letter may have a mark (var_name,
-# at the end): `O3-mini` begins as a variable O3 would.
+# the empty text. A quoted value holds no unescaped '"', so it ends at its
+# closing quote, before the next command of the line. A letter may have a mark
+# (var_name, at the end): `O3-mini` begins as a variable O3 would.
 option_value           => (alnum | '.' | '\x1c' | '-' | '_' | ':' | '/'
                            | '\x02' | '\x03' | '\x04' | '\x05' | '\x07' | '\x08'
                            | '\x0e' | '\x0f' | '\x10' | '\x11' | '\x12' | '\x13'
                            | '\x14' | '\x15' | '\x16' | '\x18' | '\x19'
                            | '\x1a')+
-                        | '"' (printable & ~'"')* '"'.
+                        | '"' quoted_string_char* '"'.
 
 # command arguments
 #

@@ -2243,8 +2243,8 @@ and `--nlang-effort`, beside the flag `--nlang-fallback`. In the REPL
 A `.` with no space around it is part of the text, as in
 `set nlang-model gemini-2.0-flash`; one with a space after it ends the command.
 A text with any other character, such as a space, goes in double quotes, which
-hold any characters. Empty quotes clear the
-option: `set nlang-model ""` goes back to the default.
+take the escapes of a [file name](#streams), so `\"` writes a `"` and `\\` a `\`.
+Empty quotes clear the option: `set nlang-model ""` goes back to the default.
 The table of the [`nlang` section](#nlang--natural-language-boolean-algebra-experimental)
 lists each with its environment variable and its default.
 
@@ -8450,9 +8450,9 @@ commands use the name:
 * `set <option> [=] <value>`: sets an option to a value. A flag takes `on` or
 `off` (also `true`/`false`, `t`/`f`, `yes`/`no`, `y`/`n`, `1`/`0`, in any
 case). A count takes a number. A text takes letters, digits and `. - _ : /`,
-or any characters in double quotes. A period with no space around it is part
-of the text (`set ltl-synth-algo lar.old`); one with a space after it ends the
-command.
+or, in double quotes, any printable characters and the escapes of a
+[file name](#streams). A period with no space around it is part of the text
+(`set ltl-synth-algo lar.old`); one with a space after it ends the command.
 
 * `enable <option>`: sets a flag to on.
 

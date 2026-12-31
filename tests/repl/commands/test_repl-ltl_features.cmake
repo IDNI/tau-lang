@@ -384,6 +384,11 @@ add_repl_test(ltl_features-forward_reference_with_since_infinite_same_line
 	"set ltl-semantics infinite. sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0)"
 	": F" FAIL_REGEX "not supported|: T|UNKNOWN|rror"
 	ENV TAU_LTL_SEMANTICS=finite)
+# \x69 is the letter i: the read of the line decodes the value as set does
+add_repl_test(ltl_features-forward_reference_with_since_escaped_same_line
+	"set ltl-semantics \\\"\\x69nfinite\\\". sat (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0)"
+	": F" FAIL_REGEX "not supported|: T|UNKNOWN|rror"
+	ENV TAU_LTL_SEMANTICS=finite)
 # the result of a command is read again too: `whatis` gives the formula as it was typed
 add_repl_test(ltl_features-forward_reference_with_since_finite_whatis
 	"whatis (G((o1[t+1]:bv[1] = 1) S (o2[t]:bv[1] = 1))) && (o2[0]:bv[1] = 0). set ltl-semantics finite. sat %"
