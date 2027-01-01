@@ -9470,8 +9470,9 @@ python -m ide.server --port 8080 --tau-binary /path/to/tau
 | `Escape`          | Close the palette or the API-key dialog |
 
 In the REPL panel, `Up` and `Down` walk the command history, `Ctrl+L` clears
-the panel and `Ctrl+C` stops the running command: that REPL ends, and the
-next command starts a new one.
+the panel and `Ctrl+C` stops the running command. The session goes on; at
+the prompt, and on Windows always, that REPL ends, and the next command
+starts a new one.
 
 Run gives a
 console input no value, so its run ends at the first step that reads one;
