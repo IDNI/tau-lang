@@ -565,16 +565,6 @@ The function rule selector can call `separate_table_rows` after opening
 the coefficients in `as_applications`, before `keep_quantified_values`.
 The fixed-step rule above remains available for other scopes and types.
 
-**A function read by an update.** A run can write a quotation at one step
-and zero at every other step. The quotation can read a whole function
-from the played prefix when revision takes it. A positive assignment
-to a single output need only copy the text. In `run_program::normalize`,
-`disjoint_update_copies` uses the clock sets of `early_time` to check
-that each sample has at most one such assignment. A fixed date always
-names the same sample. Two overlapping assignments can force the quoted
-set to equal zero or one and thereby constrain a bit of the played
-function. They keep the ordinary comparison of values at the move.
-
 A function constant has one constant per corner. The name
 includes the argument bits. An application uses `table_at`, so no other
 corner is needed for an argument already equal to zero or one. Calls of a
@@ -750,13 +740,7 @@ fixed bit selects one branch and every occurrence of an equal argument
 selects the same branch. The row name still spells all address bits.
 The fixed factors of one stay until inference checks their written
 types. This applies to both ordinary rows and rows restricted to bits.
-The outer join of a lookup with open arguments carries the mark
-`stream_choice`. When reading an offer, a missing entry outside all
-such joins is needed for every value of the bound variables. In
-`x' & f(0) | x & f(1)` both written calls read their entries. In
-`f(x)` the address decides which entries are needed. When the run
-supplies part of a comparison and another required entry is missing,
-the comparison's missing truth is shared across the binder.
+In `f(x)` and in `x' & f(0) | x & f(1)` the address decides which entries are needed.
 
 **Functions that stand in each other's bounds leave together.** In
 `all x f(x) ^ g(x) = x` both bounds of f hold `g(x)`. Taken one after the other, each

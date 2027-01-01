@@ -498,8 +498,8 @@ the user than in the tests.
 
 - **A value compared with zero.** For a value on its own, `A = 0`
   requires emptiness for every past. `A != 0` needs a program for one
-  past. For a value passed to `u` the comparison belongs to the step
-  that writes it. See [revision](revision.md) for a run and
+  past. A value on `u` is compared like any other, and what it asks as an update
+  is another question. See [revision](revision.md) for a run and
   [the gap in verdicts](tau_algebra.md#what-is-missing).
   - `tau_ba::decide` applies definitions and settles divisions first.
     When a value quantifier stays over time, `constant_at_step_zero`
@@ -618,8 +618,9 @@ the user than in the tests.
 - A region over formulas can grow with every round of a fixpoint, and an input that
   counts down makes a stream of n bits take up to 2^n rounds.
 - Clause-by-clause revision asks `pwr_memo_sat` from the step of the update.
-  The interpreter reads the update with `read_history` and substitutes the
-  values already played in the running rules (`played`). Route 1 declines
+  The interpreter puts the steps before it into the update (`with_steps_before_`), and into the
+  running rules the values already played and what their past operators remember
+  (`read_history`, `played`). Route 1 declines
   a fixed read still before its start or a past operator that needs earlier
   history. A run gets its strategy from the game.
 

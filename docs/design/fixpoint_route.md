@@ -200,33 +200,6 @@ its regions and distances determine both the verdict and the moves,
 including for recurring goals. A verdict alone need not yield an
 executable strategy.
 
-**Written updates in a strategy.** A rule can hand `u` a value that reads the run.
-At step `s` its first step is `s+1`, so its `o2[-1]` reads `o2[s]`.
-Before any code window for a strategy, `solve_data_game` finds the
-values marked `run_update`. The same decision applies to a trial, the
-first and rebuilt tables, and games from the pipeline. A class of one
-stream already commits to the answers to *all* its comparisons. In
-particular a row for `u = C` can also require `u != 0` from another
-branch, even on a step where C is empty.
-
-Where a comparison can affect the move, each distinct written value
-stands in the game as a private input. Occurrences share the input.
-A win for all such inputs supplies moves for their actual values. The
-player supplies the text at the step, when the interpreter can read
-the played prefix and check a proposed output against the move that
-produced it. A loss or a condition on only some rigid constants cannot
-settle the original game. Its formula regions can still decide it and
-keep the comparison in the recorded move until the step is played.
-
-Where the step only asks for copies, `step_names_its_sets` checks the
-edge labels. After fixing the known predicates, each usable output
-edge requires the same positive equalities of whole values. No other
-choice tests them. Equality codes can then name the texts themselves.
-Copying a text satisfies its equality even if two names happen to
-denote the same set. A loss on names alone proves nothing, since those
-two sets might coincide. This lets a rule pass on a large update
-without deciding its contents or adding an input to the table.
-
 **The formula is read as written.** The reduction reads every connective
 without first converting the formula to normal form. Each rewrite preserves
 the value on every trace. The rewrites can be checked separately on random

@@ -113,12 +113,8 @@ the game is lost. If it fails and there are several distinct reads,
 sides, to name only the reads that matter. A refusal needs no game
 verdict. On agreement either bound gives the same answer.
 
-**The two clocks on an update.** A guard for a starred read of a step
-already played counts from the beginning of the run. On `u` this is
-`[run < 1]` for a read one step back. When that value is read as an
-update, `on_run_clock` changes the name `run` to `t` without moving
-its threshold. It adds the step the update takes effect at to other
-thresholds and to fixed stream positions.
+**The clock of an update.** An update begins at its own step 0. `on_run_clock` moves it to the
+step at which it takes effect, thresholds and fixed positions alike.
 
 **The past of a value.** On infinite traces a program of a constant
 can choose values before its start. On finite traces this applies to

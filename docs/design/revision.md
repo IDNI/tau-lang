@@ -393,183 +393,27 @@ An update written at step s holds from step s+1, which is its own step 0.
   running specification keep their steps.
 - `o1[-1]` is the value at step s, `o1[-2]` the one before.
 - `O`, `H`, `S` and `T` in the update begin at its step 0. Of the steps before it the
-  update sees only those that it reads by name, as `o1[-2]` or `o1[t-1]`. The code
-  below still folds the steps played into such an operator (`past_as_outputs`,
-  `fold_run_history`). That is a [known fault](../../CHANGELOG.md#known-faults) of
-  this version. The past operators of the running specification go on with what they
-  remember.
+  update sees only those that it reads by name, as `o1[-2]` or `o1[t-1]`. The past
+  operators of the running specification go on with what they remember
+  (`fold_run_history`). Before the revision they hold the steps played, and all
+  operators of the revised specification begin together at the step of the update.
 - `o1[t-1]` at step s+1 is the value played at step s. An update continues a run, so
   it can speak of what the run did: `always o1[t] != o1[t-1]` starts at once, and
-  nothing waits until the update has a past of its own. The constant
-  `update_lookback_reads_run` in `interpreter.h` says so; with it off, only `o1[-k]`
-  would reach back. `test_repl-revision_pointwise.cmake` has expectations for both,
-  chosen by a variable that has to be changed together with the constant.
+  nothing waits until the update has a past of its own.
 - `always ([t = 0] -> o1[t] = o2[t-1])` as an update asks for the
   previous output at step s+1. As a constant of type tau it asks the same of the value
   before step 0. That value belongs to the past, for each of which the constant is a set
   of its own ([tau_algebra.md](tau_algebra.md)), so the constant is neither 0 nor 1.
-  A fixed or moving lookback reads the same free past in a comparison of constants.
-  On the way to `u`, the run marks fixed and
-  moving lookbacks, past operators and the clock of the run, including reads
-  in definitions (`reads_steps_before`).
-- **The move and its update.** `choose_update_move_` keeps the inputs
-  as they arrived. It looks for outputs and a value of `u` that agree
-  with the comparisons they bring about.
-  At step s, step -1 of the update reads that very move. Thus `u[s] = 0`
-  means that no program starting at s+1 meets the update with that move
-  and the earlier steps fixed. The rule in
-  [Comparing updates](../../README.md#comparing-updates) is another one:
-  a comparison of `u` asks every past. That a run asks only the steps
-  played is a [known fault](../../CHANGELOG.md#known-faults) of this
-  version. A preference orders only moves that meet
-  the rule with their own update. The same convention applies to 1,
-  equality and inclusion, and to each part of an expression that flows
-  to `u`. See [the tau algebra](tau_algebra.md) for unknown samples.
-  The value can pass through several streams. `update_carrying_reads`
+  A fixed or moving lookback reads the same free sample in a comparison of constants,
+  and in one of `u`.
+- **The move and its update.** A move is chosen as for any other output, and a
+  comparison of `u` in it asks about the value alone ([the tau algebra](tau_algebra.md)).
+  Then the update is planned from the steps played, this move the last of them. The value can
+  pass through several streams. `update_carrying_reads`
   starts at `u[s]` and follows the comparisons back to the reads that
   supplied it. With `u[1] = o4[0]` the stored text comes from step 0
   and its `o2[-1]` comes from step 1. A fixed date, a shift or a clock
   can leave other samples of the same stream outside the update.
-- **If the search finds no agreeing move**, it leaves only the current
-  outputs open in each comparison because an outside offer must never
-  stop a run that could go on. Thus `u[s] = 0` holds if no choice of
-  those outputs admits a program, and after the move revision checks
-  the offer against the values actually played.
-- `choose_update_move_` gives each output read at step -1 a parameter.
-  For a comparison of such outputs alone, its truth divides the moves
-  into two parts. A test involving future play asks for the condition
-  under which the game has a program. A stronger question can establish
-  a win on some outputs and a weaker one a loss on others. Keep the
-  conditions on the outputs even when the answer at the first sample
-  is inconclusive (see [the tau algebra](tau_algebra.md)).
-  For instance, an adversary can keep all the bits of a word set.
-  Then `(o1[-1] + 3) & i5[t] = 0` is guaranteed precisely at five
-  on three bits. A loss at one leaves five available.
-- A condition used on **both** sides of a comparison must describe
-  every winning assignment. Giving a past tester to the player can
-  force it to predict future inputs. A win then suffices to exhibit
-  a program. Only a condition covering every assignment settles the
-  entire comparison this way. Otherwise the game hides those testers.
-- If the outputs at one step never constrain another step, ask whether
-  every input window has a reply. All reads of earlier inputs are
-  available to that reply. The clocks divide the steps into stretches
-  with identical requirements. For example, on a word of width n,
-  `o4[t] * o1[-1] = i5[t-1]` can answer every future input exactly
-  when the multiplier is odd. The input already read
-  still applies to the update's first step.
-- **When a part can go.** Ask the player with the answers of that part.
-  If its first move misses the part, intersect the part with the whole
-  relation of winning moves at the current vertex. Only an empty
-  intersection rules out the part. For example, an offer `o1[-1] != 0`
-  separates zero from all nonzero words. If playing one or three would
-  prevent a future two, the nonzero part of a two-bit word can still
-  contain two. Preferring one and getting zero back says nothing about
-  whether two is possible.
-- A guessed answer has no such authority. Where the decision procedure
-  leaves a question open, separate the player's comparisons on those
-  outputs, the wishes and the zero tests of expressions in the offer
-  that depend only on the proposed outputs. For example, adding five
-  to a three-bit word makes zero at three. That can settle a masked
-  comparison for every future trace. Check a proposed move against the actual
-  offer. If its answer differs, the same outputs may win on another
-  edge. Ask the player again with the proposal and with the original
-  sample, each with its own answers. A later undecided search for a
-  better move leaves a confirmed move and its position available.
-  This includes a solver timeout during that search. The command's own
-  limits still apply. A step without any output to try keeps its report.
-  The remaining limitation for questions with no symbolic condition
-  is described in [the tau algebra](tau_algebra.md).
-- `moves_at` follows the inputs from a copy of the player's position,
-  including its history, layer and outstanding goals. The relation keeps
-  simultaneous outputs together. Independent players contribute one
-  relation each on the run's clock, with separate private bits. The
-  solver supplies a witness of the intersection. Fix its outputs named
-  in the part and let the player complete the move and follow the edge.
-  If another comparison comes to light, refine the part before using it.
-  Only the chosen move advances the player.
-- A preference counts as kept when the comparison succeeds on the
-  actual move. An undecided wish counts as unkept. Save the best move
-  and its place in the strategy. A further part needs a move that
-  improves the first wish where its answers differ. Starting with F
-  after the last wish, work backwards. A wish already kept must hold
-  together with an improvement later. A missed wish may hold itself
-  or leave an improvement later. Intersect the remaining parts with
-  this condition before asking the player again. For `o1=0,o1=1`,
-  once zero wins, the condition requires both equalities and no further
-  part needs a play. An uncertain bound leaves the search open.
-- The interpreter uses
-  `update_literal_at_step` both while choosing the move and when reading
-  the committed update. The reader lives only for that question. A window
-  in the strategy can omit a step that a proposed value reads, so it
-  cannot serve as a key for remembering the move.
-- A goal may read an earlier step. After o1 = 1,
-  `(F (o1[t] != o1[t-1])) && G (o1[t] = 0)` is met at the first step of
-  the update. A goal once met stays met.
-- The reader of a step precedes every lookup of a decision about a
-  free past. An ordinary lookback with a single witnessing path and
-  no past operator or run clock can use the free samples of a constant
-  when the run supplies no values for it. A history still unspecified
-  that needs a common prefix uses `after_any_run` on the set and its
-  complement respectively. Its trace holds the last steps of a run, as many as are read back
-  and one at least, and then the update, so the fixed steps and the clock of the update
-  are those of the trace, moved. An input that is read back is an output there, since
-  any value can have been played. What a past operator said at the last step of the run
-  is a bit played before the update, and the clock `run` is a counter that stays at its
-  largest value. A run that ends so is played beside the update. Two complements in
-  one intersection are broken on two inputs after one run. A run that suits the signs of
-  the past operators best is tried first, with its bits written as T and F and with each
-  complement asked on its own. Where it gives no program, what was played is the value of
-  hidden constants. A past operator that compares a step of the run with a
-  later step of the update has its bit at that later step. A program can choose the run
-  by it, so such a value can be 0 and count as not 0. Before all this the
-  update is asked after the shortest run, of as many steps as are read back and one at
-  least, whose past operators are read on the trace; what has a program there is not 0.
-  Where lookbacks alone read the run, a run that played 0 everywhere is asked first
-  (`has_program_after_zeros`). Its values are written into the text, so the update keeps
-  its own steps. This is the smaller question. Without a program there the shortest run is asked.
-  The membership diagram of the translated set gives one intersection at a time
-  (`emptiness_by_choices`). After a longer run the statements of one intersection
-  that read the clock are one game, whatever streams they have. The walk asks
-  first about the signs forced on every path. For example, `a & b & (c | d)`
-  is 0 where `a & b` is. When going through alternatives, ask the
-  shared requirements before the first full choice.
-  Several complements are one game on the
-  trace, with the states of them all, so they are left to the longer runs where no past
-  operator holds more goals than there are complements.
-- One bit tells what a past operator said only where it holds no statement about the
-  future, as `O (a && F b)` does. So for a longer run an update is written without that
-  first (`past_apart_from_future`): `O a && F O (b && O a)` says the same, and n goals
-  take n + 1 bits. `(G a) S b` is `b || G a && (a S b)`, and what comes again and again,
-  as in `O (a && G F b)`, says the same at every step and stands beside the operator.
-  `G` over what stays true once it is true, and `F` over what stays false once it is
-  false, are left out, so `G F G F b` is `G F b`; with a bit for each of its goals, n
-  nested goals have 2, 3, 5, 8, … cases.
-  `O (a U b)` is `O b || a U b`: an until that began in the run is met there, or it is
-  still owed, and then it holds now. `H (a1 U (a2 U … b))` for n untils one inside
-  another asks for one of them alone, the innermost that is owed: after a step with b it
-  is the first, and after another one the next whose `a` held there. So n + 1 bits say
-  which. At the first step of the update a past operator is not kept either. `a S b` is
-  `b || a && c` there, with c for what it said before.
-  The shortest run needs no bits, and the update stays as typed there. Over an until
-  beside another condition, with a disjunction over the future on the left of a since that
-  has a goal on its right, and where two disjunctions with several goals are joined, the
-  operator stays, as the other forms can be larger. Then it has a bit for each way in
-  which its goals can hold later, each with a copy of all n goals. Those are 2^n ways
-  where no goal says anything of another, and n + 1 for untils one inside another, as each
-  holds that is around one that does. So the one way that suits the value best is asked
-  first. That takes one copy, and where it gives a program the ways are not asked. A value
-  of n separate goals in such an operator that is 0 needs them all. What is asked at the
-  end of the run becomes a disjunctive form on the way to a game. So a disjunction for each
-  goal, as in `F b || O (b && O a)`, would be 2^n of them again.
-- A value that only looks back is asked from step 0 first, which is the smaller
-  question: where one trace decides it (`step_zero_tells`), it has a program after some
-  run if it has one there. Two complements in one intersection are broken on two traces,
-  which can begin with different steps from step 0 and have one run before them in an
-  update. It does not hold for the clock `run`, nor for every past operator: at step 0 no
-  step was played, and before an update one was at least. `{ sometimes [run < 1] }` has a
-  program from step 0 and none as an update. It holds for a past operator where the value
-  reads no input and no clock, and each stream at its own step alone: such a value says
-  the same when the first step is played twice (`first_step_can_come_twice`).
 - The candidate game and the choice of constants use the history kept by
   the run. The same ordered players supply statements, start steps and
   prior values. The first player of the right type supplies values from
@@ -585,57 +429,49 @@ An update written at step s holds from step s+1, which is its own step 0.
   the reads on the game clock. At the first step of the update
   `i2[-1]` and `i2[t-1]` name the same value. A past operator can
   read it too. The old rules can use zero where they allowed any
-  input. For the update `account_for_unread` and `first_steps_written_out`
-  require one program for every reading. A running rule can give way
-  at that step. On refusal `refuse_unread_input_` asks whether some
-  value could help. For a set expression `refuse_unread_set_` asks
-  this of the whole expression. Both name the input unless the answer
-  rules out every value.
+  input. An update is closed over every reading before it is planned
+  (`for_every_unread_set`), so one program has to do for all of them. A running
+  rule can give way at that step. On refusal `refuse_unread_input_` asks whether some
+  value could help. If so it closes the inputs one after the other and names the one with
+  which the last program goes. `run_history::forgot` keeps the steps at which a stream
+  had a value after the values are gone. So a step that skipped an input stays
+  one, and so does a step that had no output of that name.
 - **A discarded sample** has one unknown value per stream and run
   step as well. Revision refuses a dependence on its value.
-  `unplayed_steps::hangs_on` compares two assignments on the same
-  continuation. A discarded bit makes `o1[-2] = x` true for just
-  the x equal to the bit.
-- **A step before the run or before an output existed** has no sample.
-  When deciding whether to take the update, each written occurrence
-  of a comparison that needs the sample has a truth of its own there.
-  This truth is shared across the values of x, even in `o9[-2] = x`.
-  An entry of an output stream of functions is an output of its own. It is needed only
-  where the arguments select it. `where_it_misses` writes that as a
-  condition on them: `ex a o9[-2](a) != 0` is true if the run played
-  `o9[-2](0) = 1`, and open at a = 1 alone. An entry is selected where
+  `unplayed_steps::with_samples` puts one constant for the sample into every
+  text of the offer, and `hangs_on_a_sample` asks whether the set is the same for
+  another value of it ([the tau algebra](tau_algebra.md)). A discarded bit makes
+  `o1[-2] = x` true for just the x equal to the bit.
+- **A step before the run or before an output existed** has one unknown value
+  too, and is asked as a discarded sample is. `X || !X` over such a step is T,
+  and `ex x (o9[-1] = x <-> x = 0)` is `o9[-1] = 0`, however it is written. A
+  specification from step 0 has another rule, which looks at each comparison
+  ([time.md](time.md)). An update cannot follow that one: equal programs change
+  alike, and one set can be written with other comparisons.
+  An entry of an output stream of functions is an output of its own.
+  A star decides a comparison only where the arguments select a missing entry
+  (`comparison_steps::selected`): after `o9[-1](0) = 0` alone,
+  `o9[-1*](a) = 1` is `a != 0 || o9[-1](a) = 1`. `where_it_misses` writes that
+  as a condition on the arguments. An entry is selected where
   the meet of all arguments, each as it is or complemented, is not 0.
   Apply a function with 1 for each missing entry and 0 for the others
   to those arguments and test whether the result differs from 0. At `(x, x')` the
-  entries 00 and 11 stand under `x & x'` and are never needed. A `fex`
-  or `fall` in a term needs an entry if some value of its variable
-  selects it. A star decides the comparison under this condition too,
-  as far as no missing plain read is selected
-  (`comparison_steps::selected`): after `o9[-1](0) = 0` alone,
-  `o9[-1*](a) = 1` is `a != 0 || o9[-1](a) = 1`. A relation that
-  `separate_table_rows` split into its rows before gives the same answer.
-  Revision tests the comparisons as written before varying discarded
-  samples. `as_typed_` and `before_folding` retain even
-  `o9[t-1] = o9[t-1]`. A comparison missing one read stays open even
-  if another read could settle the simplified expression.
-  For the same reason a value that the run carries to `u` gets no
-  normal form where it can miss a read (`normalize_tau`). Over one bit
-  the normal form of `o9[t-1] != 1` is `o9[t-1] = 0`, which is another
-  comparison there, and the move chosen for the first would fail the
-  test of the second. The earlier [comparison of the values](tau_algebra.md)
-  shares the same test at the same date across all its operands.
-- **The whole offer counts.** A single specification is checked on
-  all continuations with the values already played in place. In a
-  union, meet or complement ask whether one program can belong to
-  the set for one choice of missing truths and lie outside it for
-  another. A union may cover every choice even if one side varies.
+  entries 00 and 11 stand under `x & x'` and are never selected. A `fex`
+  or `fall` in a term selects an entry if some value of its variable
+  does. A relation that `separate_table_rows` split into its rows before gives the
+  same answer.
+- **The whole offer counts.** `with_steps_before_` puts in what the steps before
+  say, the constants that the run has chosen among them. It asks one question of a
+  single specification and of a union, meet or complement: whether
+  one program can belong to the set for one value of the unknown samples and lie outside
+  it for another. A union may cover every value even if one side varies.
   The answer belongs to the whole offer. Checking its sides again
   after choosing one could reject an offer whose other side covers
   exactly the missing cases.
   See [the tau algebra](tau_algebra.md) for the separate questions
   of comparing the offer and taking it for all skipped inputs.
-- **Past operators** start with what the history supplies. A truth
-  not determined there has lower and upper bounds. Negation exchanges
+- **Past operators** of a running rule start with what the history supplies. A
+  truth not determined there has lower and upper bounds. Negation exchanges
   the bounds and negates them. A condition or a side of `<->` can
   enter with both signs. Its copies keep one truth per occurrence
   and step, including under quantifiers. A goal inside a past
@@ -648,37 +484,26 @@ An update written at step s holds from step s+1, which is its own step 0.
 ### Checking the start
 
 - `refused_by_clocks` checks the clocks before planning an update.
-  At the first step of an update starting at run step k, t is 0 and
-  run is k. For example, `G [run >= 2]` has no program starting at
-  step 1. `at_first_step` uses the previous truth h to read `a S b`
-  as `b || (a && h)` and `a T b` as `b && (a || h)`.
-- `first_open_read_` skips the general check when a clock or a
-  played value covers each missing read. Otherwise Tau can first
-  test agreement without counting every step. For example, in
-  `G a && G ([t >= 1000] || a || o9[t-1000] = 1)` the first rule
-  settles the second. A comparison involving a bound name on both
-  sides of a choice can require the full check.
+  At the first step of an update t is 0, and nothing stands before it, so
+  `at_first_step` reads `a S b` and `a T b` as `b`.
+- Each comparison is asked only at the steps at which the clocks around it let it
+  matter (`unplayed_steps::with_samples`).
+- All unknown samples are asked at once. Where the set hangs on them, halving finds
+  one to name in the refusal (`hangs_on_a_sample`). Where the clocks of a single
+  specification make it F for one value of a sample and not for another, a small
+  question asks whether the other text has a program (`clocks_change_with`), and
+  the whole set is not asked about.
+- A set that hangs on no sample is the same for each value, so it is taken with 0
+  for each of them. The set that is compared is the set that is planned, and `this[t]`
+  shows it.
+- The steps of a stretch of more than 16 steps before the run have one value for each stream
+  at first (`unplayed_steps::one_for_many`). A set that changes with it hangs on it, however far back
+  an update looks. If it does not change, each step gets a value of its own (`each_step`). Shorter
+  stretches and skipped inputs have one for each step at once.
 - Keep the truth of a missing comparison fixed while deciding the
-  written quantifier, including after a given history
-  (`fold_run_history::between`). After a step without o9,
-  `ex x:bv[1] ((o9[t] = x) <-> x = 0)` has a witness for either
-  truth at that step. Only after checking independence can the
-  planner substitute a representative (`with_some_values`,
-  `with_zero_for_missing`). `keep_past_ranges` preserves the
+  written quantifier, after a history that is given to a running rule
+  (`fold_run_history::between`). `keep_past_ranges` preserves the
   contribution of a prefix already read by a past operator.
-- The text belongs to `u` where the value of `u` is one rule that was offered. Where the
-  running rule states outright that `u` is a meet, the texts of all rules that it takes at this
-  step count, including a rule folded to T or F. In `u = i1 && o1 = i1 | i2` it takes i1
-  alone, whatever o1 makes of the two (`reads_met_in_update`). An output beside them that is 1
-  at the step takes nothing from the meet. The running rule is read with the values of the step,
-  so in `i3 = 0 ? u = i1 : u = i2` the update is the one that i3 picked. A past operator there,
-  as in `O (i3 = 1) ? u = i1 : u = i2`, has the truth that the steps played give it.
-- Only a complete source can replace the update. A rule and the meet
-  of that rule with a union can both fold to F. Reading the rule on
-  the run clock can restore a nonempty rule while the meet remains
-  empty. If a factor lacks a single text, keep the set operations and
-  read the quotations in place. A restored meet that goes straight
-  to the planner still needs the ordinary shift of forward references.
 - The run keeps 32 past steps by default (`revision-history-steps`). The
   boundary comes from `oldest_kept_step` at the step the update takes effect.
   A lookback of the running specification can keep a sample available
@@ -686,25 +511,16 @@ An update written at step s holds from step s+1, which is its own step 0.
   and to the running rule. Once it is gone, an update that depends on its
   value is refused. Past operators of the running specification are
   carried along as values and need no old steps, except those over a
-  future operator. So are those of the statements that it quotes, from step 0
-  on: `i1 <= { G (O (o2[t] = 1) -> o1[t] = 0) }` asks an offer about `o2 = 1`
-  at any step, whichever rules run by then (`quoted_past_operators`).
-  This includes calls in quotations and clocks such as `[run = 0]`
-  with a fixed origin. A local clock or a fixed subscript in the
-  quotation moves with the start of the offer. For those operators,
-  and for a quotation that arrives later, fold the available history.
-  A discarded sample that still matters rules out installation, while
-  equality and inclusion require agreement at every possible value
-  of that sample. Inequality negates the whole equality.
+  future operator.
+  A discarded sample that still matters rules out installation.
 - `last_step_spoken_of` finds the step after which a set says nothing more.
   For the complement a rule asks whether by then the inputs have
   differed from the prediction or a rule of the set has been broken.
   A hidden output remembers this without a separate clause for each
   intervening step. A test that needs a later fixed input waits for
   that step. A complement with no end stays a goal beside it.
-  First fold in what a past operator remembers of the steps played.
-  At the very start of the run, with no preceding step, since and
-  trigger need only their right operand. A test confined to the first
+  At the first step of the update since and trigger need only their right
+  operand. A test confined to the first
   step of the update leaves no later obligation. Asked at a later
   step, a past operator is a hidden output of the update, which
   remembers what it says (`past_as_outputs`): over the past alone, and with the steps
@@ -836,9 +652,7 @@ it leaves the revision number alone.
 ## What is missing
 
 - An input read only inside a quotation can be missed when the
-  value reaches `u` through another output. A comparison on several
-  steps can also tie two different tests of a missing output to one
-  bit. See [the known faults](../../CHANGELOG.md#known-faults).
+  value reaches `u` through another output. See [the known faults](../../CHANGELOG.md#known-faults).
 - A goal on separate outputs leaves the alternatives of a union open.
   When a goal shares an output with one side, a later update can lose
   that side. See [choices of an update](../../tests/repl/regressions/choices_of_an_update.txt).
