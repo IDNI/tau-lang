@@ -3058,7 +3058,9 @@ std::vector<std::pair<tref, size_t>> tau_constant_bodies(tref n,
 // its own (a stream value, a constant of an API call) keeps the types its
 // text gives, the declared streams of the session but those binding, for the
 // run's own check of the value to report a type other than the run's:
-// @p by_text gets the names of the streams with such a type. Gives the scope
+// @p by_text gets the names of the streams with such a type. It comes with the
+// streams that the run checks: where the text gives a declared one of them
+// another type, the text is typed without their declarations. Gives the scope
 // to type the command in, @p base with the types found, and every type by
 // name; nullopt on an error.
 template <NodeType node>
@@ -3232,7 +3234,13 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 		type_inference_options quiet = options;
 		quiet.use_defaults = false;
 		quiet.diagnostics = &scratch;
-		const tref text = infer(declared, quiet);
+		const auto checked = std::exchange(*by_text, {});
+		tref text = infer(declared, quiet);
+		if (!text && !checked.empty()) {
+			std::erase_if(declared, [&](const auto& kv) {
+				return checked.contains(get_var_name<node>(kv.first)); });
+			text = infer(declared, quiet);
+		}
 		again = !text;
 		if (text) types = types_of(text);
 		// Prefer a firm textual type. Only an open name also present in
@@ -3269,9 +3277,9 @@ std::optional<std::pair<subtree_map<node, size_t>, std::map<std::string,
 // The typing of a constant of type tau that is read on its own, a stream value or a
 // constant of an API call with the source @p src: by its text first and then by the
 // session (command_stream_types), for the run to check it against its own
-// types.
+// types. The run checks the streams that an @p input names.
 template <NodeType node>
-result<tau_stream_typing> typing_on_its_own(const std::string& src) {
+result<tau_stream_typing> typing_on_its_own(const std::string& src, bool input = false) {
 	using tau = tree<node>;
 	const tau_constant_traces_scope traces;
 	result<tau_stream_typing> r;
@@ -3279,7 +3287,10 @@ result<tau_stream_typing> typing_on_its_own(const std::string& src) {
 	const auto bodies = tau_constant_bodies<node>(nullptr, &src,
 		defs.get_definition_heads());
 	report rep;
-	std::set<std::string> by_text;
+	std::set<std::string> named, by_text;
+	if (!bodies.empty()) for (tref v : tau::get(bodies.front().first).select_all(
+			stream_occurrence<node>)) named.insert(get_var_name<node>(v));
+	if (input) by_text = named;
 	auto typed = command_stream_types<node>(nullptr, bodies,
 		defs.get_global_scope(), defs.get_definition_heads(),
 		{ .diagnostics = &rep }, &by_text);
@@ -3292,10 +3303,8 @@ result<tau_stream_typing> typing_on_its_own(const std::string& src) {
 	tau_stream_typing typing;
 	typing.on_its_own = true;
 	typing.types = std::move(typed->second);
-	if (!bodies.empty()) for (tref v : tau::get(bodies.front().first).select_all(
-			stream_occurrence<node>))
-		if (const auto& name = get_var_name<node>(v); by_text.contains(name))
-			typing.annotated.insert(name);
+	for (const auto& name : named)
+		if (by_text.contains(name)) typing.annotated.insert(name);
 	return r.with_value(std::move(typing));
 }
 

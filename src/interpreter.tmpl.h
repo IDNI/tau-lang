@@ -201,7 +201,7 @@ static std::optional<tau_stream_typing> typing_of_value(const std::string& line,
 			// `{ v }:tau` is the value v
 			auto braced = split_braced_constant(line);
 			auto typing = typing_on_its_own<node>(
-				braced ? braced->first : line);
+				braced ? braced->first : line, true);
 			if (typing.has_value()) return std::move(typing.value());
 		}
 	return std::nullopt;
