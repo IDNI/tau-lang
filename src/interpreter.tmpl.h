@@ -11756,7 +11756,7 @@ struct tau_supplies {
 		explicit end(tref v) : name(get_var_name<node>(v)), fixed(is_io_initial<node>(v)),
 			k(fixed ? get_io_time_point<node>(v) : get_io_var_shift<node>(v)) {}
 	};
-	struct edge { end from, to; bool changed; early_time_detail::step_set when; };
+	struct edge { end from, to; bool changed; early_time_detail::step_set when; tref equation; };
 	std::vector<edge> edges;
 
 	explicit tau_supplies(tref fm) {
@@ -11793,19 +11793,22 @@ struct tau_supplies {
 					return changed(n) || is_child<node, tau::io_var>(n); }))
 					for (tref v : tau::get(part).select_top(is_child<node, tau::io_var>))
 						if (tau::get(v).get_ba_type() == type)
-							edges.push_back({ end(v), end(dest), neg || changed(part), when });
+							edges.push_back({ end(v), end(dest), neg || changed(part), when, a });
 			}
 		}
 	}
 
 	std::map<point, bool> reached(const point& from, int_t first, int_t last, bool back) const {
 		std::map<point, bool> found{ { from, false } };
-		// If both ends are outputs an equation can be read either
-		// way. Walking it straight back cannot change the supplier.
-		std::vector<std::pair<point, point>> todo{ { from, from } };
+		// A complement read back through its own equation at the same step
+		// is undone, also after plain copies. Through another equation it
+		// counts. The last complement bars only its own equation, so two
+		// visits with different ones go every way there is.
+		std::vector<std::tuple<point, tref, bool>> todo{ { from, nullptr, false } };
+		std::map<std::pair<point, bool>, std::set<tref>> seen;
 		while (!todo.empty()) {
 			poll_limits();
-			const auto [p, previous] = todo.back();
+			const auto [p, last_change, changed] = todo.back();
 			todo.pop_back();
 			for (const auto& e : edges) {
 				const end& r = back ? e.to : e.from;
@@ -11816,12 +11819,14 @@ struct tau_supplies {
 				if (!r.fixed && !asked(p.second + r.k)) continue;
 				auto reach = [&](int_t s) {
 					if (s < first || s > last || (back ? s > p.second : s < p.second)) return;
-					if (s == previous.second && o.name == previous.first) return;
-					const bool changed = found.at(p) || e.changed;
-					const auto [it, fresh] = found.try_emplace({ o.name, s }, changed);
-					if (!fresh && (it->second || !changed)) return;
-					it->second = changed;
-					todo.emplace_back(it->first, p);
+					const bool here = s == p.second, altered = changed || e.changed;
+					if (here && e.changed && e.equation == last_change) return;
+					const tref by = !here ? nullptr : e.changed ? e.equation : last_change;
+					const point next{ o.name, s };
+					found[next] |= altered;
+					auto& in = seen[{ next, altered }];
+					if (in.size() < 2 && !in.contains(nullptr) && in.insert(by).second)
+						todo.emplace_back(next, by, altered);
 				};
 				if (o.fixed) reach(o.k);
 				else if (!r.fixed) reach(p.second + r.k - o.k);
