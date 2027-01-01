@@ -8378,7 +8378,8 @@ An input may span several lines. While it is incomplete, each further line
 starts with the continuation prompt `...>`, aligned with the end of the
 `tau>` prompt, with or without `--error-quits`: `test(n) := (n=0) -> 1`
 followed by `= n` defines `test(n) := (n = 0 -> 1 = n).` A command that a piped
-input leaves incomplete at its end is a syntax error like any other.
+input leaves incomplete at its end is a syntax error like any other. So is one
+before a line that cannot continue it, which is then a command of its own.
 
 An input may hold several commands, separated by `.` with a space before
 or after it, as in `f(x) := x. g(y) := y.`. A `.` with no space on either
