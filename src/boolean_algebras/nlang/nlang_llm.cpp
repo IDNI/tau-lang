@@ -90,7 +90,7 @@ std::string quoted(std::string_view text) {
 }
 
 // A JSON object written member by member. A count is written as an integer:
-// json::value holds a double, which prints 100000 as 1e+05.
+// a JSON number from a double would print 100000 as 1e+05.
 struct json_object {
 	std::string text = "{";
 	json_object& raw(std::string_view key, const std::string& value) {
@@ -112,15 +112,6 @@ std::string user_message(const std::string& prompt) {
 		.string("content", prompt).close() + ']';
 }
 
-const json::value* member(const json::value& v, std::string_view key) {
-	return v.is_object() ? v.find(key) : nullptr;
-}
-
-const std::string* string_member(const json::value& v, std::string_view key) {
-	const json::value* m = member(v, key);
-	return m && m->is_string() ? &m->as_string() : nullptr;
-}
-
 std::string no_answer(std::string* why, std::string reason) {
 	if (why) *why = std::move(reason);
 	return "";
@@ -128,47 +119,48 @@ std::string no_answer(std::string* why, std::string reason) {
 
 // Both providers report a failure as {"error":{"message":..}}; anthropic
 // also marks the object with "type":"error".
-std::optional<std::string> error_of(const json::value& reply) {
-	const json::value* err = member(reply, "error");
-	if (err && err->is_null()) err = nullptr;
-	const std::string* type = string_member(reply, "type");
+std::optional<std::string> error_of(tref reply) {
+	tref err = json::tree::get(reply).find("error");
+	if (err && json::tree::get(err).is_null()) err = nullptr;
+	const std::string* type = json::string_member(reply, "type");
 	if (!err && !(type && *type == "error")) return std::nullopt;
 	if (err) {
-		if (err->is_string()) return err->as_string();
-		if (const std::string* m = string_member(*err, "message"))
+		if (const auto& e = json::tree::get(err); e.is_string())
+			return e.get_string();
+		if (const std::string* m = json::string_member(err, "message"))
 			return *m;
 	}
 	return "the endpoint reported an error";
 }
 
-std::string extract_openai(const json::value& reply, std::string* why) {
-	const json::value* choices = member(reply, "choices");
-	if (!choices || !choices->is_array() || choices->size() == 0)
-		return no_answer(why, "the reply has no choices");
-	if (const std::string* stop = string_member((*choices)[0],
+std::string extract_openai(tref reply, std::string* why) {
+	const tref choices = json::tree::get(reply).find("choices");
+	const tref choice = choices && json::tree::get(choices).is_array()
+		? json::tree::get(choices).first() : nullptr;
+	if (!choice) return no_answer(why, "the reply has no choices");
+	if (const std::string* stop = json::string_member(choice,
 			"finish_reason");
 		stop && (*stop == "length" || *stop == "content_filter"))
 			return no_answer(why, "the reply stopped with " + *stop);
-	const json::value* message = member((*choices)[0], "message");
-	const std::string* content = message
-		? string_member(*message, "content") : nullptr;
+	const std::string* content = json::string_member(
+		json::tree::get(choice).find("message"), "content");
 	if (!content || content->empty())
 		return no_answer(why, "the reply has no message content");
 	return *content;
 }
 
-std::string extract_anthropic(const json::value& reply, std::string* why) {
-	if (const std::string* stop = string_member(reply, "stop_reason");
+std::string extract_anthropic(tref reply, std::string* why) {
+	if (const std::string* stop = json::string_member(reply, "stop_reason");
 		stop && (*stop == "refusal" || *stop == "max_tokens"
 			|| *stop == "model_context_window_exceeded"))
 			return no_answer(why, "the reply stopped with " + *stop);
-	const json::value* content = member(reply, "content");
-	if (!content || !content->is_array())
+	const tref content = json::tree::get(reply).find("content");
+	if (!content || !json::tree::get(content).is_array())
 		return no_answer(why, "the reply has no content blocks");
 	std::string text;
-	for (const json::value& block : *content) {
-		const std::string* type = string_member(block, "type");
-		const std::string* t = string_member(block, "text");
+	for (tref block : json::tree::get(content).children()) {
+		const std::string* type = json::string_member(block, "type");
+		const std::string* t = json::string_member(block, "text");
 		if (type && *type == "text" && t) text += *t;
 	}
 	if (text.empty()) return no_answer(why, "the reply has no text block");
@@ -261,11 +253,11 @@ llm_http_request llm_build_request(const llm_config& cfg,
 std::string llm_extract_text(llm_provider provider,
 	const std::string& response, std::string* why)
 {
-	auto parsed = json::parse(response);
+	const auto parsed = json::tree::get(std::string_view(response));
 	if (parsed.has_error() || !parsed.has_value())
 		return no_answer(why, "the reply is not JSON");
-	const json::value& reply = parsed.value();
-	if (!reply.is_object())
+	const tref reply = parsed.value();
+	if (!json::tree::get(reply).is_object())
 		return no_answer(why, "the reply is not a JSON object");
 	if (auto err = error_of(reply)) return no_answer(why, *err);
 	return provider == llm_provider::anthropic
@@ -276,9 +268,10 @@ bool llm_reply_cut_at_max_tokens(llm_provider provider,
 	const std::string& response)
 {
 	if (provider != llm_provider::anthropic) return false;
-	auto parsed = json::parse(response);
+	const auto parsed = json::tree::get(std::string_view(response));
 	if (parsed.has_error() || !parsed.has_value()) return false;
-	const std::string* stop = string_member(parsed.value(), "stop_reason");
+	const std::string* stop = json::string_member(parsed.value(),
+		"stop_reason");
 	return stop && *stop == "max_tokens";
 }
 

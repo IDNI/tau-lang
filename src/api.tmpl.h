@@ -42,8 +42,17 @@ result<void> tau_init() {
 	if (registered) return r;
 	std::vector<std::string> names{ "nat", "untyped", "bool" };
 	for (auto n : node::ba::type_names()) names.emplace_back(n);
+	// Said before the grammar is made, as each later change makes its tables
+	// anew. The search for prefixes changes no rule of this grammar, and
+	// the tables of a regular scan cost each start more than the scan saves.
+	auto& made_with = tau_parser_data::grammar_options();
+	made_with.negation_prefix = made_with.conjunct_prefix
+		= made_with.regular_scan = false;
+	auto& types = made_with.dynamic["type_name"];
+	types.insert(types.end(), names.begin(), names.end());
 	auto& g = tau_parser::instance().get_grammar();
-	TAU_TRY_VOID(g.add_dynamic("type_name", names));
+	if (g.opt().dynamic != made_with.dynamic)
+		TAU_TRY_VOID(g.add_dynamic("type_name", names));
 	registered = true;
 	// Plain text until a caller asks for colors: the interactive REPL,
 	// --color or set_colors.

@@ -29,7 +29,7 @@ std::string text_of(const report& rep) {
 // A specification whose text alone the parser reads for many seconds.
 std::string long_spec() {
 	std::string text = "always (x1 != y1";
-	for (int i = 2; i <= 320; ++i) text += " && x" + std::to_string(i)
+	for (int i = 2; i <= 1000; ++i) text += " && x" + std::to_string(i)
 		+ " != y" + std::to_string(i);
 	return text + ").";
 }
@@ -168,6 +168,19 @@ TEST_SUITE("the limits of one call") {
 		CHECK(!r.has_value());
 		CHECK(says(r.report(), cancelled_message));
 		CHECK(asked == 4);
+	}
+
+	// The answer came another way while the text was read. That is no limit,
+	// and nothing after it is bound by one.
+	TEST_CASE("a reading that is not needed any more reaches no limit") {
+		const call_limits limits{ .time = 600s };
+		call_limits_scope scope(limits);
+		limits_scope command;
+		int asked = 0;
+		const std::function<bool()> answered = [&] { return ++asked == 50; };
+		const question_answered_scope stop(answered);
+		CHECK_THROWS_AS((void)tree<node_t>::get(long_spec()), question_answered);
+		CHECK(limits_scope::reached() == limit_kind::none);
 	}
 
 	TEST_CASE("the wait on a child process sees the token") {

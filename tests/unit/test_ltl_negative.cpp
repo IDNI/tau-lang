@@ -991,6 +991,7 @@ TEST_SUITE("NEG-HINT: classify_parse_error produces actionable hints") {
 		CHECK(bv_type_for("70000") == "bv[32]");
 		CHECK(bv_type_for("99999999999999999999") == "bv[128]");
 		hint_at("x[t]:sbf :@= in console", hint::mentions, "`x:sbf := in ...`");
+		hint_at("x[t]:sbf @:= in console", hint::mentions, "`x:sbf := in ...`");
 		hint_at("x[t :@= in console ]", hint::says, "a stream is declared by its "
 			"name, without a step: `x := in ...`");
 		hint_at("x[t :@= in console", hint::says, "the '[' at 1:2 is not closed, "

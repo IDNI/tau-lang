@@ -25,6 +25,12 @@ bool flips(void (*set)(bool), bool (*get)()) {
 
 TEST_SUITE("Tau API - options by name") {
 
+	// The grammar is made once. What asks for it before tau_init makes it
+	// without the options given there, and each start pays for the scan.
+	TEST_CASE("the grammar is made with the options of the start") {
+		CHECK( !tau_parser::instance().get_grammar().opt().regular_scan );
+	}
+
 	TEST_CASE("set_option writes a flag and get_option reads it back") {
 		const bool saved = tau_api::get_ltl_compositional();
 		REQUIRE( tau_api::set_option("ltl-compositional", "true")

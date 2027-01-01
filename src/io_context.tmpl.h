@@ -218,7 +218,7 @@ inline std::optional<std::string> console_prompt_input_stream::get(size_t time_p
 	std::optional<std::string> result = named.take(name, time_point);
 	const bool given_before = result.has_value();
 	by_name = given_before;
-	bool shown = term::is_tty();
+	bool shown = term::is_tty(stdin);
 	if (given_before) std::cout << *result << "\n";
 	else while (true) {
 		// a kept value was typed at another place

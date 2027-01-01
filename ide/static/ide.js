@@ -555,8 +555,9 @@ const IDE = {
     this.evalReplCommand(text);
   },
 
-  // Ctrl+C with nothing selected: the server signals the REPL, which ends as
-  // it does on Ctrl+C in a terminal, so the next command starts a new one.
+  // Ctrl+C with nothing selected: the server signals the REPL. The command it
+  // runs ends and the session stays; at its prompt the REPL itself ends, and
+  // the next command starts a new one.
   replInterrupt() {
     const s = this.repl.session;
     if (!s || s.ws.readyState !== 1) return;

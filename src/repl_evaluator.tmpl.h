@@ -3600,10 +3600,7 @@ tref repl_evaluator<BAs...>::dispatch(const tt& command) {
 	};
 	switch (kind) {
 	case tau::clear_cmd:
-		if (r) r->clear();
-#ifdef TAU_PARSER_HAS_FTXUI
-		else if (r_ftx) r_ftx->clear();
-#endif
+		if (front) front->clear();
 		break;
 	case tau::help_cmd:           help_cmd(command); break;
 	case tau::version_cmd:        version_cmd(); break;
@@ -3902,11 +3899,8 @@ void repl_evaluator<BAs...>::reprompt() {
 	std::stringstream cs;
 	cs << std::string(width > 5 ? width - 5 : 0, ' ') << TC_PROMPT << "...>"
 		<< TC.CLEAR() << " ";
-	if (r) r->set_prompt(prompt), r->set_continuation_prompt(cs.str());
-#ifdef TAU_PARSER_HAS_FTXUI
-	if (r_ftx) r_ftx->set_prompt(prompt),
-		r_ftx->set_continuation_prompt(cs.str());
-#endif
+	if (front) front->set_prompt(prompt),
+		front->set_continuation_prompt(cs.str());
 }
 
 /** @internal @copydoc repl_evaluator::eval @endinternal */
@@ -3933,6 +3927,16 @@ result<int> repl_evaluator<BAs...>::eval_line(const std::string& src, bool given
 	rounding_mode_scope session_rounding(opt.rounding);
 	const scoped_value types{ value_type_defs<node>, &type_defs };
 	const scoped_value dynamic{ value_type_names, &names };
+	// Ctrl-C ends the command, or the step of a run, beside what ends it
+	// for the caller. An inner line finds the two put together.
+	if (const auto* given = limits_of_call(); given != &stoppable_) {
+		stoppable_ = given ? *given : call_limits{};
+		// two pointers: a copy allocates nothing
+		if (front) stoppable_.interrupted = [this, given] {
+			return front->stop_requested()
+				|| (given && given->interrupted && given->interrupted()); };
+	}
+	const call_limits_scope by_key(stoppable_);
 	clear_left_after_limit<node>();
 	incomplete_.clear();
 	auto finish_line = [&](int status, bool prompt = true) {
@@ -4086,7 +4090,9 @@ int repl_evaluator<BAs...>::eval_commands(const std::string& src) {
 			const std::string cmd = src.substr(b, e - b);
 			status = run_command(parse_cli(cmd), cmd, src, b, start, streams.before);
 		}
-		if (status == 1 || (error && opt.error_quits)) break;
+		// Ctrl-C leaves the rest of the line, too.
+		if (status == 1 || (error && opt.error_quits)
+			|| (front && front->stop_requested())) break;
 		expanding = clock::now();
 	}
 	return status;

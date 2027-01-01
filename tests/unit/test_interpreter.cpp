@@ -704,6 +704,59 @@ TEST_SUITE("repl input") {
 		definitions<node_t>::instance().clear();
 	}
 
+	// Ctrl-C in any shell, and a terminal that is closed.
+	TEST_CASE("a command ends when its shell asks to stop, and the session goes on") {
+		struct shell : idni::repl_front {
+			bool stop = false;
+			std::string prompt;
+			void set_prompt(const std::string& p) override { prompt = p; }
+			void clear() override {}
+			idni::diagnostics::result<idni::secret_bytes> ask_secret(
+				const std::string&) override { return {}; }
+			idni::diagnostics::result<bool> ask_yes_no(
+				const std::string&) override { return {}; }
+			bool stop_requested() override { return stop; }
+		} asked;
+		std::stringstream out, err;
+		repl_t re(quiet_options(), out, err);
+		re.front = &asked;
+		auto says = [&](const std::string& line, std::string_view answer) {
+			out.str("");
+			re.eval(line);
+			return out.str().contains(answer);
+		};
+		auto stopped = [&](const std::string& line) {
+			asked.stop = true, err.str("");
+			auto r = re.eval(line);
+			asked.stop = false;
+			CHECK( (r.has_value() && r.value() == 0) );
+			const std::string text = err.str();
+			const size_t at = text.find(cancelled_message);
+			CHECK( at == text.rfind(cancelled_message) );
+			return at != std::string::npos;
+		};
+		CHECK( stopped("sat G (o1[t]:sbf = 0).") );
+		CHECK( says("sat T.", ": T") );
+
+		// the step that a typed value starts, and under limits of the caller
+		call_limits ten_minutes;
+		ten_minutes.time = std::chrono::minutes(10);
+		for (bool limited : { false, true }) {
+			re.eval("run 3 steps G (o1[t]:sbf = i1[t]:sbf).");
+			re.eval("1");
+			CHECK( asked.prompt.contains("i1[1]") );
+			CHECK( (limited ? with_limits(ten_minutes, [&] { return stopped("0"); })
+				: stopped("0")) );
+			CHECK( !asked.prompt.contains("i1[") );
+			CHECK( says("sat T.", ": T") );
+		}
+
+		// the rest of the line goes too, a reset with it
+		re.eval("p(x) := x = 0.");
+		CHECK( stopped("sat G (o1[t]:sbf = 0). sat T. reset.") );
+		CHECK( says("sat p(0).", ": T") );
+	}
+
 	TEST_CASE("the first REPL line runs after a leading byte order mark") {
 		using repl_t = repl_evaluator<TAU_PACK_BASE_BAS>;
 		auto& defs = definitions<node_t>::instance();

@@ -69,10 +69,6 @@ struct after_question {
 template <typename... BAs>
 requires BAsPack<BAs...>
 struct repl_evaluator {
-	friend struct repl<repl_evaluator<BAs...>>;
-#ifdef TAU_PARSER_HAS_FTXUI
-	friend struct repl_ftxui<repl_evaluator<BAs...>>;
-#endif
 	using history_ref = std::optional<std::pair<htref, size_t>>;
 
 	using node = tau_lang::node<tau_ba<BAs...>, BAs...>;
@@ -188,6 +184,9 @@ struct repl_evaluator {
 	/// @brief The exit code of the session once it ended: 1 after a line
 	/// failed under `--error-quits`, 0 after a clean end.
 	int exit_code() const { return error && opt.error_quits ? 1 : 0; }
+
+	/// The shell that reads the commands, set by it; null otherwise.
+	repl_front* front = nullptr;
 
 #ifdef TAU_PARSER_HAS_FTXUI
 	/**
@@ -793,13 +792,6 @@ private:
 	htrefs type_defs;
 	/// Names the session's parses grow into type_name, spanning every line.
 	tau_dynamic_context names;
-	// TODO (MEDIUM) this dependency should be removed
-	/// The terminal frontend, set by the repl itself; null otherwise.
-	repl<repl_evaluator<BAs...>>* r = 0;
-#ifdef TAU_PARSER_HAS_FTXUI
-	/// The FTXUI frontend, set by it; null otherwise.
-	repl_ftxui<repl_evaluator<BAs...>>* r_ftx = nullptr;
-#endif
 	/// The current line failed: every error the evaluator prints sets it,
 	/// the const lookups' too. It colors the prompt and, with error_quits,
 	/// ends the REPL.
@@ -807,6 +799,8 @@ private:
 	/// Terminal colors, on when `opt.colors` is.
 	term::colors TC{};
 
+	/// The limits of the caller of eval(), with the key of @ref front.
+	call_limits stoppable_;
 	/// The stored `run` session; null when none.
 	std::unique_ptr<run_session> running;
 	/// What the next eval() call answers, while a `run` waits.

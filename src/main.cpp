@@ -54,6 +54,7 @@
 #include "typed_line_note.h"
 #include "tau_compile.h"
 #include "repl_history_file.h"
+#include "utility/repl_run.h"
 // a layered build instantiates the pack's templates in libTAU (-DTAU_PACK_SHARDS)
 #include "pack_extern.h"
 
@@ -675,24 +676,18 @@ int run_session(const parsed_args& pa, bool evaluate_given) {
 	const string history = typed ? ".tau_history" : "";
 	if (typed) trim_history_file(history, repl_history_max_entries);
 	welcome();
-	auto session = [&](auto&& console) {
-		re.reprompt();
-		const int rc = console.run();
-		// An incomplete piped command is an error. At a terminal
-		// the user can abandon one.
-		if (!rc && !typed) re.end_input();
-		return rc ? rc : re.exit_code();
-	};
-#ifdef TAU_PARSER_HAS_FTXUI
-	bool use_ftxui = !repo.get<bool>("legacy-repl");
-#ifdef TAU_WASM_NODE_CLI
-	// repl_ftxui runs interactive under Emscripten whatever stdin is, and
-	// waits forever after the first line of a piped stdin.
-	if (!typed) use_ftxui = false;
-#endif
-	if (use_ftxui) return session(repl_ftxui<decltype(re)>(re, "tau> ", history));
-#endif
-	return session(repl<decltype(re)>(re, "tau> ", history));
+	const auto ran = run_repl(re, repo.get<bool>("legacy-repl"),
+		{ .file = history });
+	re.front = nullptr; // it ended with run_repl
+	// The library refuses a pipe that ends inside a statement. Tau reads
+	// that statement itself and says what it lacks (end_input). At a
+	// terminal the user can abandon one.
+	const bool open = !typed && ran.report().first_error_code()
+		== idni::diagnostics::code::parse_error;
+	if (!open) ran.print_pending();
+	const int rc = open ? 0 : ran.has_value() ? ran.value() : 1;
+	if (!rc && !typed) re.end_input();
+	return rc ? rc : re.exit_code();
 }
 
 // TODO (MEDIUM) add command to read input file,...

@@ -1264,15 +1264,15 @@ struct syntax_at_stop {
 
 	std::string declaration() const {
 		// the declaration of a stream: `x[t] := in console`, `x := console`,
-		// `x := in file(data.txt)`
-		if (pair == ":=") {
-			const auto way = word_at(t, stop + 1);
+		// `x := in file(data.txt)`; the error stands at either sign of `:=`
+		const size_t sign = t.substr(stop, 2) == ":=" ? stop + 1 : stop;
+		if (sign && t.substr(sign - 1, 2) == ":=") {
+			const auto way = word_at(t, sign + 1);
 			size_t end = skip_space(t, begin);
 			const auto name = word(t, end);
 			if (one_of(way, { "in", "out" }) && !name.empty() && byte_at(t, end) == '[') {
 				const size_t close = t.find(']', end);
-				const auto declared = close < stop
-					? trimmed_to(t, stop - 1) : std::string_view{};
+				const auto declared = close < sign ? trimmed_to(t, sign - 1) : std::string_view{};
 				const size_t colon = declared.find(':', close);
 				const auto type = declared.substr(std::min(colon, declared.size()));
 				return (close == t.npos ? "the '[' at " + position(t, end)

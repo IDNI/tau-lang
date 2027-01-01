@@ -281,6 +281,6 @@ function(add_env_error_test test_name env)
 	string(SUBSTRING "${env}" 0 ${_eq} _var)
 	add_raw_repl_test(${test_name}
 		"out=$(${TAU_RUN} -e 'get time-limit' 2>&1); echo \"exit=$? $out\""
-		"exit=1 .*The option does not take the value of the environment variable \\(name=${_var} value="
+		"exit=1 .*The option does not take the value of the environment variable \\(name=${_var} option=[a-z0-9-]+ value="
 		NO_FAIL_REGEX ENV ${env} ${ARGN})
 endfunction()

@@ -156,8 +156,7 @@ public:
 	auto parse(Parser& parser, typename Parser::parse_options opts) {
 		if (!buf_) return parser.parse(text_.c_str(), text_.size(), opts);
 		buf_->bound_input(opts.max_length, opts.eof);
-		opts.max_length = 0;
-		opts.eof = std::char_traits<char>::eof();
+		opts.max_length = 0, opts.eof = std::char_traits<char>::eof();
 		return parser.parse(buf_->stream, opts);
 	}
 	/// Whether the parse stopped reading before the end of the text.
@@ -226,13 +225,13 @@ inline std::function<bool()> command_limits_due() {
 	return limits_due;
 }
 
-/// Answers the limit that stopped the reading of @p text (limit_reached),
-/// so that no caller reads the parse of a text cut short; nothing when the
-/// reading ended with the text.
+/// Throws what stopped the reading of @p text (limits_due), so that no caller
+/// reads the parse of a text cut short: the limit that was reached, else that
+/// the question is answered. Nothing when the reading ended with the text.
 inline void answer_stopped_reading(const limited_reading& text) {
 	if (!text.stopped()) return;
-	const limit_kind k = limits().reached;
-	reach_limit(k != limit_kind::none ? k : limit_kind::time);
+	if (limits().reached == limit_kind::none) throw question_answered{};
+	reach_limit(limits().reached);
 }
 
 } // namespace idni::tau_lang

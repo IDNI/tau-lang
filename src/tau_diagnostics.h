@@ -342,7 +342,7 @@ inline std::optional<int64_t> node_attr_value(const report& rep,
 
 /// @brief node_attr_value's result decoded as interned text.
 /// A text label -- name, value, type_name, path, expected -- stores an
-/// interned key; is_text_label decides which, never the sign of the value.
+/// interned key; the kind of the attribute decides which, never the sign of the value.
 /// The caller must pass a text label: the value is decoded unconditionally.
 /// @param rep The report owning @p n and its string table.
 /// @param n A node of @p rep.
@@ -563,7 +563,7 @@ void demote_errors_if(report& rep, F&& demoted) {
 		std::vector<diag::attr_in> extra;
 		for (size_t a = n.attr_off; a < n.attr_off + n.attr_cnt; ++a) {
 			const attr& at = attrs[a];
-			if (idni::parser_strings::is_text_label(at.key))
+			if (at.kind == diag::attr_kind::text)
 				extra.emplace_back(at.key, rep.str(
 					static_cast<idni::int_t>(at.value)));
 			else {
@@ -608,7 +608,7 @@ inline void append_node_alone(report& out, const report& rep, size_t i) {
 	std::vector<diag::attr_in> extra;
 	for (size_t a = n.attr_off; a < n.attr_off + n.attr_cnt; ++a) {
 		const attr& at = attrs[a];
-		if (idni::parser_strings::is_text_label(at.key))
+		if (at.kind == diag::attr_kind::text)
 			extra.emplace_back(at.key, rep.str(
 				static_cast<idni::int_t>(at.value)));
 		else {

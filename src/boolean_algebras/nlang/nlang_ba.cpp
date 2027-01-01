@@ -135,26 +135,18 @@ static std::string extract_balanced(const std::string& json, size_t start) {
 // {"op":"not","inner":N}, or {"op":"and"|"or","left":L,"right":R} with N,
 // L and R nodes; anything else (another op, a missing or non-object
 // operand) is malformed. Iterative, as the walks over a formula are.
-static nlang_ba::fptr formula_from_json(const json::value& root) {
+static nlang_ba::fptr formula_from_json(tref root) {
 	using F = nlang_ba::formula;
-	auto text = [](const json::value& v, const char* key)
-		-> const std::string*
-	{
-		const json::value* m = v.is_object() ? v.find(key) : nullptr;
-		return m && m->is_string() ? &m->as_string() : nullptr;
-	};
-	auto child = [](const json::value& v, const char* key)
-		-> const json::value*
-	{
-		const json::value* m = v.is_object() ? v.find(key) : nullptr;
-		return m && m->is_object() ? m : nullptr;
+	auto child = [](tref v, const char* key) -> tref {
+		const tref m = json::tree::get(v).find(key);
+		return m && json::tree::get(m).is_object() ? m : nullptr;
 	};
 	// A work item reads a node, or (once the formulas of its operands are
 	// on `done`) builds a negation, conjunction or disjunction.
 	enum class step { read, mk_not, mk_and, mk_or };
-	std::vector<std::pair<const json::value*, step>> todo;
+	std::vector<std::pair<tref, step>> todo;
 	std::vector<nlang_ba::fptr> done;
-	todo.emplace_back(&root, step::read);
+	todo.emplace_back(root, step::read);
 	while (!todo.empty()) {
 		const auto [v, s] = todo.back();
 		todo.pop_back();
@@ -174,21 +166,21 @@ static nlang_ba::fptr formula_from_json(const json::value& root) {
 		}
 		case step::read: break;
 		}
-		const std::string* op = text(*v, "op");
+		const std::string* op = json::string_member(v, "op");
 		if (!op) return nullptr;
 		if (*op == "atom") {
-			const std::string* t = text(*v, "text");
+			const std::string* t = json::string_member(v, "text");
 			if (!t || t->find_first_not_of(" \t\n\r") == std::string::npos)
 				return nullptr;
 			done.push_back(F::mk_atom(*t));
 		} else if (*op == "not") {
-			const json::value* inner = child(*v, "inner");
+			const tref inner = child(v, "inner");
 			if (!inner) return nullptr;
 			todo.emplace_back(nullptr, step::mk_not);
 			todo.emplace_back(inner, step::read);
 		} else if (*op == "and" || *op == "or") {
-			const json::value* left = child(*v, "left");
-			const json::value* right = child(*v, "right");
+			const tref left = child(v, "left");
+			const tref right = child(v, "right");
 			if (!left || !right) return nullptr;
 			todo.emplace_back(nullptr,
 				*op == "and" ? step::mk_and : step::mk_or);
@@ -222,7 +214,7 @@ nlang_ba::fptr llm_parse_decomposition(const std::string& response) {
 		const std::string object = extract_balanced(response, from);
 		if (object.empty()) { ++from; continue; }
 		from += object.size();
-		auto parsed = json::parse(object);
+		const auto parsed = json::tree::get(std::string_view(object));
 		if (parsed.has_error() || !parsed.has_value()) continue;
 		if (auto f = formula_from_json(parsed.value())) return f;
 	}

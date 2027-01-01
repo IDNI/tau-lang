@@ -349,14 +349,14 @@ TEST_SUITE("Tau API - runtime limits") {
 			reading_total(lengths, count - 1)) == 10ns );
 	}
 
-	// The parser stops reading at the limit: it takes 8 s and more on a
-	// fast core to read this conjunction of 320 disequalities, and the call
+	// The parser stops reading at the limit: it takes 6 s and more on a
+	// fast core to read this conjunction of 1000 disequalities, and the call
 	// answers the limit of 1 s within 3 s of it, what a loaded machine adds
 	// to the position the parser was reading.
 	TEST_CASE("the time limit stops the reading of a long formula") {
 		using clock = std::chrono::steady_clock;
 		std::string fm = "<:x1> != <:y1>";
-		for (size_t i = 2; i <= 320; ++i) fm += " && <:x"
+		for (size_t i = 2; i <= 1000; ++i) fm += " && <:x"
 			+ std::to_string(i) + "> != <:y" + std::to_string(i) + ">";
 		const size_t st = time_limit_param;
 		time_limit_param = 1;

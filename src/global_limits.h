@@ -174,7 +174,7 @@ struct call_limits {
 	/// true ends it as cancel does. For a host that must look for a signal
 	/// itself: no question is moved to a child process for it, so one a
 	/// solver works on ends first. Null when there is none.
-	bool (*interrupted)() = nullptr;
+	std::function<bool()> interrupted = nullptr;
 };
 
 /// The limits the calls of this thread are made with; null for the options.
@@ -262,7 +262,7 @@ struct command_limits {
 	// Bytes allowed above the two baselines, zero for unlimited.
 	uint64_t memory = 0, process_start = 0, accounted_start = 0;
 	const cancel_token* cancel = nullptr;
-	bool (*interrupted)() = nullptr;
+	std::function<bool()> interrupted = nullptr;
 
 	static command_limits of_command();
 	bool has_limit() const { return deadline || memory; }

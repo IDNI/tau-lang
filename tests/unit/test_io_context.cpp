@@ -872,7 +872,7 @@ TEST_SUITE("console_prompt_input_stream") {
 		cout_capture out;
 		console_prompt_input_stream s("v");
 		// a terminal shows the line that is typed itself
-		const bool typed = idni::term::is_tty();
+		const bool typed = idni::term::is_tty(stdin);
 		const std::string first = typed ? "v[0] := " : "v[0] := 1\n";
 		CHECK(s.get(0) == std::optional<std::string>("1"));
 		CHECK(out.str() == first);

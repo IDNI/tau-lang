@@ -689,8 +689,9 @@ async def ws_repl(ws: WebSocket):
                                 "run; the next command starts a new one"})
                     break
             elif msg.get("type") == "interrupt" and process.returncode is None:
-                # tau ends on SIGINT, as on Ctrl+C in a terminal; a child on
-                # Windows takes no SIGINT, so it is terminated there
+                # SIGINT ends the command that tau runs, and tau itself when
+                # none runs; a child on Windows takes no SIGINT, so it is
+                # terminated there
                 if os.name == "nt":
                     process.terminate()
                 else:

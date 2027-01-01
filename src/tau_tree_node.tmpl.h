@@ -117,7 +117,8 @@ const std::string& node<BAs...>::name() const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 const std::string& node<BAs...>::name(size_t nt) {
-	return tau_parser::instance().name(nt);
+	// From the table: a global node would make the grammar before tau_init.
+	return tau_parser_data::nts().get(nt);
 }
 
 /** @internal @copydoc node::get_nt @endinternal */
