@@ -20,7 +20,6 @@ readme_a_last_definition_used_by_first_statement
 # README: "Each statement says for itself when it holds: no `always` is added, and one that reads
 # a time `t` outside every temporal operator is refused and named, whatever the others say."
 readme_a_open_middle_statement_beside_false
-	open
 	right refused
 	right text o7
 	> sat { F. o7[t]:bv[1] = 0. G(o7[t]:bv[1] = 0). }:tau = 0
@@ -368,7 +367,6 @@ readme_a_historical_value_does_not_bind_the_next_step
 # README: "A formula typed alone, `subst`, `inst`, `select`, `subformulas` and `whatis` keep it as
 # you wrote it, so that a stream is replaced in what you wrote:"
 readme_a_substitution_preserves_the_historical_binder
-	open
 	right ends
 	right text ex [^\n]*o2
 	right no o1\[t\]
@@ -3820,7 +3818,6 @@ value_comparing_two_declared_types_is_asked_again
 # the other side of a comparison. With `o1` declared `sbf`, the input `G (o1[t] = {3}:bv[16])`
 # gives `o1:bv[16] in the input, o1:sbf in the run`." README 7570:
 input_typed_on_the_other_side_names_both_types
-	open
 	right text o1:bv\[16\] in the input, o1:sbf in the run
 	> o1 : sbf := out console
 	> i0:tau := in console
@@ -4591,13 +4588,14 @@ new_output_that_matters_after_a_one
 # i1[t-1]`), in a complement or in a symmetric difference." README 7397: "A refused update changes
 # nothing." Taken, the value would copy i5 to o5. README 7878, 7397:
 starred_lookback_in_a_value_that_u_takes_later_is_refused
-	open
 	right o5 0 0 0 0
+	right text a weak read before the current step
 	input i5 1 1 1 1
 	> i1:tau := in console
 	> i5:bv[1] := in file("i5")
 	> run 4 steps G (([t > 0] -> u[t] = i1[t-1]) && ([t = 0] -> u[t] = 0) && o5[t]:bv[1] = 0 && o6[t]:bv[1] = i5[t])
 	> G o5[t]:bv[1] = i5[t-1*]
+	> F
 	> F
 	> F
 	> F

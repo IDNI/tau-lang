@@ -2448,9 +2448,8 @@ the_inner_until_can_fail_at_zero
 	> o1[0]:bv[1] = i2[-1]:bv[1]
 
 # The copy reaches back to step 0, where o4 and o5 are not equal yet: the running text says so at
-# step 3 too, or it would have no program. Open: the clock of the equality is gone by then.
+# step 3 too, or it would have no program. Not met yet: the clock of the equality is gone by then.
 the_first_pair_is_itself_reached
-	open
 	right o5 0 1 1 0
 	right o4 1 1 1 0
 	right o7 x x x 1
@@ -2459,16 +2458,14 @@ the_first_pair_is_itself_reached
 # The same with a copy of the last step: at step 3 the running text asks o4 = o5 of step 0 too,
 # where the first pair is 1 and 0.
 keeping_the_copy_must_leave_room_for_its_first_pair
-	open
 	right o5 0 1 1 1
 	right o4 1 1 1 1
 	right o7 x x x 1
 	> run 4 steps G ((([t < 1] && o5[t]:bv[1] = 0 && o4[t]:bv[1] = 1) || ([t >= 1] && [t < 3] && o5[t]:bv[1] = 1) || ([t >= 3] && o5[t]:bv[1] = o5[t-1]:bv[1])) && ([t > 0] -> o4[t]:bv[1] = o5[t]:bv[1])) && G (o7[t]:bv[1] = 1 <-> (this[t]:tau != 0))
 
 # The two inclusions say that u is i0, so a time outside every temporal operator is refused as it is
-# beside `u[t] = i0[t]`. Open: the update is applied.
+# beside `u[t] = i0[t]`. Not met yet: the update is applied.
 two_inclusions_cannot_close_a_free_time
-	open
 	right o1 0 0
 	right text too open|outside a temporal operator
 	> i0:tau := in console

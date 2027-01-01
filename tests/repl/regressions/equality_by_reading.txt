@@ -705,6 +705,15 @@ folded_time
 	> o1[0]:bv[1] = 1 && o9[t-1]:bv[1] = o9[t-1]:bv[1]
 	> F
 
+# The same, without the reason: whatever is said of the time, the run is not changed.
+folded_time_changes_nothing
+	right o1 0 0
+	right no Updated specification
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> o1[0]:bv[1] = 1 && o9[t-1]:bv[1] = o9[t-1]:bv[1]
+	> F
+
 # At local zero the right operand is the whole test of since.
 # The inner release still ranges over the continuation.
 nested_release

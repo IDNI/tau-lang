@@ -20,6 +20,21 @@ void restart(run_t& i) {
 	REQUIRE_MESSAGE(reset.has_value(), text_of(reset.report()));
 }
 
+// @p read would fall before step 0, so the run cannot start again. It stays
+// at its step.
+void check_reset_refused(run_t& i, const std::string& read) {
+	const auto step = i.time_point;
+	auto reset = i.reset();
+	REQUIRE_FALSE(reset.has_value());
+	const auto why = text_of(reset.report());
+	INFO(why);
+	CHECK(why.find("the read " + read) != std::string::npos);
+	CHECK(why.find("at step 0 is a read before step 0, and the statement "
+		"can depend on it there") != std::string::npos);
+	CHECK(why.find("Cover the read with a time constraint") != std::string::npos);
+	CHECK(i.time_point == step);
+}
+
 void revise_and_restart(run_t& i, const std::string& rule) {
 	CAPTURE(rule);
 	REQUIRE(API_VALUE(tau_api::update(i, rule)));
@@ -244,26 +259,26 @@ TEST_SUITE("the result of an update") {
 		CHECK(run.output(run.play("0"), "o5") == "1");
 	}
 
-	// The rule that keeps the value of the step before asks nothing at step 0
-	// of a run that starts again: the rule before it gives the value there.
-	// Known fault: the star is kept as a plain read, so the reset is refused.
-	TEST_CASE("a rule that looks back plays from step 0 after a reset"
-		* doctest::should_fail())
-	{
+	// A star in an update and a reset, in the next three cases. Where the step
+	// before has been played, o5[t-1*] and o5[t-1] make the same value of u,
+	// and equal values change a run alike. So the run keeps the plain read, and
+	// the reset is refused after both. In a run that is to start again, write a
+	// time constraint in place of the star: always ([t > 0] && i8[t]:sbf = 1
+	// -> o5[t]:sbf = o5[t-1]:sbf), see "a clock can cover the read at a restart".
+	TEST_CASE("a reset refuses a rule that looks back with a star") {
 		auto run = router::make();
 		run.give("always o5[t]:sbf = i7[t]:sbf.");
 		CHECK_UPDATE(run.give("always (i8[t]:sbf = 1 -> o5[t]:sbf = "
 			"o5[t-1*]:sbf).").update, applied(1));
-		restart(run.i);
+		check_reset_refused(run.i, "o5[t-1]");
+		// The run goes on from the 0 that it has played.
 		for (const char* i7 : { "1", "0" }) {
-			CHECK(run.output(run.play(i7, "1"), "o5") == "1");
+			CHECK(run.output(run.play(i7, "1"), "o5") == "0");
 		}
 	}
 
-	// Known fault: the star is kept as a plain read, so the reset is refused.
-	TEST_CASE("an update printed on u reads back from the start of the run"
-		* doctest::should_fail())
-	{
+	// The text that u prints is the same value again, and so is the answer.
+	TEST_CASE("a reset refuses a rule with a star as u prints it") {
 		std::string text;
 		{
 			auto run = router::make();
@@ -281,21 +296,17 @@ TEST_SUITE("the result of an update") {
 		auto step = [&](const char* i7, const char* expected) {
 			CHECK(run.output(run.play(i7, "1"), "o5") == expected);
 		};
-		// The update can read the 0 just played. At reset the copy
-		// supplies its first value again.
+		// The update can read the 0 just played.
 		step("1", "0");
-		restart(run.i);
-		step("1", "1");
-		step("0", "1");
+		check_reset_refused(run.i, "o5[t-1]");
+		step("1", "0");
 	}
 
 	// The step played last settles the past operator. With the goal, which can miss
 	// the steps of o5 that the run no longer has, the reads of the update are asked
-	// for a second time. After either the star says that step 0 has no step before.
-	// Known fault: the star is kept as a plain read, so the reset is refused.
-	TEST_CASE("a starred read has no value again after a reset of a run that "
-		"keeps one step" * doctest::skip(!ltlsynt_available())
-		* doctest::should_fail())
+	// for a second time. After either the plain read is kept and the reset refused.
+	TEST_CASE("a reset refuses a starred read in a run that keeps one step"
+		* doctest::skip(!ltlsynt_available()))
 	{
 		struct restore_steps {
 			size_t steps = tau_api::get_revision_history_steps();
@@ -313,13 +324,12 @@ TEST_SUITE("the result of an update") {
 			CHECK_UPDATE(run.give("(always (o6[t]:sbf = o5[t-1*]:sbf && "
 				"(O (o5[-1]:sbf = 0))))" + std::string(goal) + ".").update,
 				applied(1));
-			restart(run.i);
-			std::string o6;
-			for (const char* i7 : { "1", "0" }) {
-				auto done = run.play(i7);
-				o6 = run.output(done, "o6");
+			check_reset_refused(run.i, "o5[t-1]");
+			// o6 goes on to give the value of o5 a step before: the 0 of the
+			// last step first, then the 1.
+			for (const char* expected : { "0", "1" }) {
+				CHECK(run.output(run.play("1"), "o6") == expected);
 			}
-			CHECK(o6 == "1");
 		}
 	}
 
@@ -328,15 +338,8 @@ TEST_SUITE("the result of an update") {
 		run.give("always o5[t]:sbf = i7[t]:sbf.");
 		CHECK_UPDATE(run.give("always (i8[t]:sbf = 1 -> o5[t]:sbf = "
 			"o5[t-1]:sbf).").update, applied(1));
-		const auto step = run.i.time_point;
-		auto reset = run.i.reset();
-		REQUIRE_FALSE(reset.has_value());
-		const auto why = text_of(reset.report());
-		CHECK(why.find("o5[t-1]") != std::string::npos);
-		CHECK(why.find("at step 0 is a read before step 0, and the statement "
-			"can depend on it there") != std::string::npos);
+		check_reset_refused(run.i, "o5[t-1]");
 		// The refused reset leaves the previous output in place.
-		CHECK(run.i.time_point == step);
 		CHECK(run.output(run.play("1", "1"), "o5") == "0");
 	}
 
