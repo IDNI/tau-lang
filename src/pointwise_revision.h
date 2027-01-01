@@ -387,8 +387,9 @@ tref pwr_asked_from(tref fm, int_t start, bool keep_guards = true) {
 		return now;
 	// A stage whose end is still to come keeps its beginning. An
 	// expired bounded stage cannot become a new first stage either.
-	trefs parts;
-	gather_top_conjuncts<node>(fm, parts);
+	trefs given, parts;
+	gather_top_conjuncts<node>(fm, given);
+	parts = given;
 	bool changed = false;
 	for (tref& p : parts) {
 		const tref left = tau::reget(rewriter::replace<node>(p, all));
@@ -403,7 +404,52 @@ tref pwr_asked_from(tref fm, int_t start, bool keep_guards = true) {
 			p = tau::_T();
 		else p = decide(p);
 	}
-	return changed ? build_wff_and<node>(parts) : fm;
+	if (!changed) return fm;
+
+	// A statement with its clocks can ask something else of an earlier step than from now
+	// on. One that shares a stream with it and was not asked that step stays as it was, or
+	// the two have no program together from step 0 on.
+	std::map<tref, std::map<int_t, tref>> said;
+	auto asked = [&](tref f, int_t step) {
+		auto& at = said[f];
+		if (at.empty()) for (int_t cut : constraint_stretches<node>({ f }, 0))
+			at.emplace(cut, nullptr);
+		auto& [from, there] = *std::prev(at.upper_bound(step));
+		if (!there) there = tau::reget(constraints_at<node>(f, from));
+		return there;
+	};
+	auto streams = [](tref f) {
+		std::set<std::string> names;
+		for (tref v : tau::get(f).select_top(is_child<node, tau::io_var>))
+			names.insert(get_var_name<node>(v));
+		return names;
+	};
+	std::map<int_t, std::set<std::string>> other;
+	auto note = [&](tref p) {
+		for (int_t c : cuts) if (c && c <= start) {
+			const tref there = asked(p, c - 1);
+			if (!tau::get(there).equals_T()
+				&& !tau::subtree_equals(there, asked(p, start)))
+					other[c - 1].merge(streams(p));
+		}
+	};
+	for (tref p : parts) note(p);
+	for (bool more = !other.empty(); more;) {
+		more = false;
+		for (size_t i = 0; i < parts.size(); ++i) {
+			tref& p = parts[i];
+			if (p == given[i] || tau::get(p).equals_T()) continue;
+			const auto mine = streams(p);
+			if (std::ranges::none_of(other, [&](const auto& x) {
+				return !tau::subtree_equals(asked(given[i], x.first), asked(p, x.first))
+					&& std::ranges::any_of(mine, [&](const auto& name) {
+						return x.second.contains(name); });
+			})) continue;
+			note(p = given[i]);
+			more = true;
+		}
+	}
+	return build_wff_and<node>(parts);
 }
 
 /**
