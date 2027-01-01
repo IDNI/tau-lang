@@ -2464,13 +2464,216 @@ keeping_the_copy_must_leave_room_for_its_first_pair
 	> run 4 steps G ((([t < 1] && o5[t]:bv[1] = 0 && o4[t]:bv[1] = 1) || ([t >= 1] && [t < 3] && o5[t]:bv[1] = 1) || ([t >= 3] && o5[t]:bv[1] = o5[t-1]:bv[1])) && ([t > 0] -> o4[t]:bv[1] = o5[t]:bv[1])) && G (o7[t]:bv[1] = 1 <-> (this[t]:tau != 0))
 
 # The two inclusions say that u is i0, so a time outside every temporal operator is refused as it is
-# beside `u[t] = i0[t]`. Not met yet: the update is applied.
+# beside `u[t] = i0[t]`.
 two_inclusions_cannot_close_a_free_time
 	right o1 0 0
 	right text too open|outside a temporal operator
 	> i0:tau := in console
 	> run 2 steps G ((u[t] & i0[t]') = 0 && (i0[t] & u[t]') = 0) && G (o1[t]:bv[1] = 0)
 	> o1[t]:bv[1] = 1
+	> F
+
+# The same through a stream that `u` copies, and by bounds in place of equations: each text says that u is i0, so
+# the time outside every temporal operator is refused.
+free_time_copied
+	right o1 0 0
+	right text too open|outside a temporal operator
+	> i0:tau := in console
+	> run 2 steps G (u[t] = i0[t]) && G (o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+
+free_time_through_one_equation
+	right o1 0 0
+	right text too open|outside a temporal operator
+	> i0:tau := in console
+	> run 2 steps G (u[t] = o7[t] && o7[t] = i0[t]) && G (o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+
+free_time_through_bounds
+	right o1 0 0
+	right text too open|outside a temporal operator
+	> i0:tau := in console
+	> run 2 steps G (u[t] = o7[t] && o7[t] <= i0[t] && i0[t] <= o7[t]) && G (o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+
+free_time_through_two_products
+	right o1 0 0
+	right text too open|outside a temporal operator
+	> i0:tau := in console
+	> run 2 steps G (u[t] = o7[t]:tau && (o7[t]:tau & i0[t]') = 0 && (i0[t] & o7[t]:tau') = 0) && G (o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+
+free_time_through_a_difference
+	right o1 0 0
+	right text too open|outside a temporal operator
+	> i0:tau := in console
+	> run 2 steps G (u[t] = o7[t]:tau && (o7[t]:tau ^ i0[t]) = 0) && G (o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+
+free_time_bounds_on_u_itself
+	right o1 0 0
+	right text too open|outside a temporal operator
+	> i0:tau := in console
+	> run 2 steps G (o7[t]:tau = i0[t] && u[t] <= o7[t]:tau && o7[t]:tau <= u[t]) && G (o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+
+free_time_through_two_complements
+	right o1 0 0
+	right text too open|outside a temporal operator
+	> i0:tau := in console
+	> run 2 steps G (u[t] = o7[t]' && o7[t] = i0[t]') && G (o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+
+free_time_through_two_streams_and_bounds
+	right o1 0 0
+	right text too open|outside a temporal operator
+	> i0:tau := in console
+	> run 2 steps G (u[t] = o7[t] && o7[t] = o8[t] && o8[t] <= i0[t] && i0[t] <= o8[t]) && G (o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+
+# Each of these leaves u no other value than the open rule, or one built from it.
+opposite_bounds_in_two_statements_copy_the_open_rule
+	right text too open|outside a temporal operator
+	right o1 0 0
+	> i0:tau := in console
+	> run 2 steps G (i0[t] <= u[t]) && G (u[t] <= i0[t]) && G (o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+
+equal_meet_and_join_copy_the_open_rule
+	right text too open|outside a temporal operator
+	right o1 0 0
+	> i0:tau := in console
+	> run 2 steps G ((i0[t] | u[t]) = (i0[t] & u[t])) && G (o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+
+two_shifted_bounds_do_not_take_the_newer_text
+	right text too open|outside a temporal operator
+	right o1 0 0 0 1
+	> i0:tau := in console
+	> run 4 steps G ([t > 0] -> ((u[t] & i0[t-1]') = 0 && (i0[t-1] & u[t]') = 0)) && G (o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> G (o1[t]:bv[1] = 1)
+	> F
+	> F
+
+subtracting_a_relay_leaves_the_open_offer
+	right text too open|outside a temporal operator
+	right o1 0 0
+	> i0:tau := in console
+	> i1:tau := in console
+	> run 2 steps G ((u[t] ^ o7[t]:tau) = (i0[t] ^ i1[t]) && o7[t] = i1[t] && o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+	> F
+	> F
+
+free_time_in_a_meet_with_a_constant
+	right o1 0 0
+	right text too open|outside a temporal operator
+	> i0:tau := in console
+	> run 2 steps G ((u[t] ^ (i0[t] & { G (o9[t]:bv[1] = 0) }:tau)) = 0) && G (o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+
+free_time_between_two_bounds
+	right o1 0 0
+	right text too open|outside a temporal operator
+	> i0:tau := in console
+	> run 2 steps G (u[t] <= i0[t] && i0[t] & { G (o9[t]:bv[1] = 0) }:tau <= u[t]) && G (o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+
+free_time_in_a_meet_a_step_later
+	right o1 0 0 0
+	right text too open|outside a temporal operator
+	> i0:tau := in console
+	> run 3 steps G ([t > 0] -> (u[t] ^ (i0[t-1] & { G (o9[t]:bv[1] = 0) }:tau)) = 0) && G (o1[t]:bv[1] = 0)
+	> o1[t]:bv[1] = 1
+	> F
+	> F
+
+# Here u is the closed rule. The open one is only compared with it, and is a value.
+two_inclusions_do_deliver_a_closed_rule
+	right o1 0 1
+	right no too open|outside a temporal operator
+	> i0:tau := in console
+	> run 2 steps G ((u[t] & i0[t]') = 0 && (i0[t] & u[t]') = 0) && G (o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1)
+	> F
+
+a_reversible_observer_cannot_offer_its_other_argument
+	right o1 0 1
+	right no too open|outside a temporal operator
+	> i0:tau := in console
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i0[t] && o7[t]:tau = (u[t] ^ i1[t]) && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1)
+	> o2[t]:bv[1] = 1
+	> F
+	> F
+
+an_inclusion_report_on_a_bit_cannot_deliver_the_other_input
+	right o1 0 1
+	right no too open|outside a temporal operator
+	> i0:tau := in console
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> u[t] <= i1[t]) && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1)
+	> o1[t]:bv[1] = 1
+	> F
+	> F
+
+a_partition_of_the_difference_supplies_no_text
+	right o1 0 1
+	right no too open|outside a temporal operator
+	> i0:tau := in console
+	> i1:tau := in console
+	> run 2 steps G (((u[t] ^ i0[t]) & i1[t]) = 0 && ((u[t] ^ i0[t]) & i1[t]') = 0 && o7[t]:tau = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1)
+	> o2[t]:bv[1] = 1
+	> F
+	> F
+
+a_later_pair_of_bounds_cannot_refuse_the_first_update
+	right o1 0 1
+	right no too open|outside a temporal operator
+	> i0:tau := in console
+	> i1:tau := in console
+	> run 2 steps G ([t = 0] -> u[t] = i0[t]) && G ([t > 0] -> (i1[t] <= u[t] && u[t] <= i1[t])) && G (o7[t]:tau = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1)
+	> o2[t]:bv[1] = 1
+	> F
+
+subtracting_a_relay_cannot_deliver_the_cancelled_offer
+	right o1 0 1
+	right no too open|outside a temporal operator
+	> i0:tau := in console
+	> i1:tau := in console
+	> run 2 steps G ((u[t] ^ o7[t]:tau) = (i0[t] ^ i1[t]) && o7[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1)
+	> o2[t]:bv[1] = 1
+	> F
+	> F
+
+two_inclusions_of_a_closed_rule_beside_an_open_one
+	right o1 0 1
+	right no too open|outside a temporal operator
+	> i0:tau := in console
+	> i1:tau := in console
+	> run 2 steps G (u[t] <= i0[t] && i0[t] <= u[t] && o7[t]:tau = (u[t] ^ i1[t]) && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1)
+	> o2[t]:bv[1] = 1
+	> F
 	> F
 
 # One program for both bits that i7 can have had: o5 = 0 breaks the equality on one path for each.
