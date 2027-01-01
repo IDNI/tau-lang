@@ -11238,8 +11238,32 @@ result<tref> interpreter<node>::update_specification(tref value) {
 	}
 	TAU_TRY(auto expr, program_set_of_term<node>(value));
 	// A meet of texts goes through the single-text planner, samples included.
-	if (tref meet = meet_of_literals<node>(nnf_program_set<node>(expr)))
-		return r.with_value(meet);
+	{
+		using set = program_set_expr<node>;
+		using kind = typename set::kind;
+		const set normal = nnf_program_set<node>(expr);
+		if (tref meet = meet_of_literals<node>(normal)) return r.with_value(meet);
+		// Before comparing two copies of a product or choosing its sides,
+		// ask what every choice requires. Keep each literal's own clock.
+		std::optional<set> required;
+		bool branches = false;
+		auto gather = [&](const auto& self, const set& x) -> void {
+			if (x.op == kind::intersection) {
+				for (const set& y : x.args) self(self, y);
+			} else if (x.op == kind::literal)
+				required = required ? set::intersection(std::move(*required), x) : x;
+			else branches |= x.op == kind::set_union || x.op == kind::symmetric_difference;
+		};
+		gather(gather, normal);
+		if (required && branches) {
+			const text_of_its_own_scope alone;
+			const tau_constant_traces_scope traces;
+			const inner_question_scope quiet;
+			const program_set_detail::floating_literals_scope floating;
+			const auto some = api<node>::program_set_realizable(*required);
+			if (some.has_value() && !some.value()) return r.with_value(nullptr);
+		}
+	}
 	TAU_TRY(auto read, with_steps_before_(expr));
 	if (read.on) {
 		refuse_missing_read_(r.report(), read.on->text, read.on->on);
