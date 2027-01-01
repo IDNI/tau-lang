@@ -278,6 +278,11 @@ if(EMSCRIPTEN)
 		target_link_options(${TAU_STATIC_LIB_NAME} INTERFACE -pthread)
 	endif()
 endif()
+# GCC's SLP pass can use a value before it is set (seen with 12.3 to 13.4),
+# so neither the library nor a program built from its headers runs it.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+	target_compile_options(${TAU_STATIC_LIB_NAME} PUBLIC -fno-tree-slp-vectorize)
+endif()
 if(TAU_ADDRESS_SANITIZER AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 	# The archive references the asan runtime, so an artifact must link it too.
 	target_compile_options(${TAU_STATIC_LIB_NAME} INTERFACE -fsanitize=address)
