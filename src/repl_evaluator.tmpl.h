@@ -895,7 +895,6 @@ template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::subst_cmd(const tt& n) {
 	// Each bracket works on the previous result. Its pairs act simultaneously.
-	const quantified_values_as_written_scope as_written;
 	const auto& t = current_->operators ? tau::get(current_->operators) : n.value_tree();
 	const substitution_terms<node> terms{ current_->operators
 		|| std::ranges::any_of(current_->entries,
@@ -1207,7 +1206,6 @@ trefs repl_evaluator<BAs...>::subformulas(tref fm) const {
 template <typename... BAs>
 requires BAsPack<BAs...>
 void repl_evaluator<BAs...>::subformulas_cmd(const tt& n) {
-	const quantified_values_as_written_scope as_written;
 	tref value = get_any(n[1].get());
 	if (!value) return;
 	size_t i = 0;
@@ -1224,8 +1222,6 @@ void repl_evaluator<BAs...>::subformulas_cmd(const tt& n) {
 template <typename... BAs>
 requires BAsPack<BAs...>
 tref repl_evaluator<BAs...>::select_cmd(const tt& n) {
-	// as subst reads it, which puts an edited selection back
-	const quantified_values_as_written_scope as_written;
 	const uint64_t pos = (n | tau::num).value_tree().get_num();
 	tref value = get_any(n[2].get());
 	if (!value) return nullptr;
@@ -1287,7 +1283,6 @@ tref repl_evaluator<BAs...>::whatis_cmd(const tt& n) {
 	// the formula is stored as it was given, for a later command to shift
 	// (also when its calls are expanded, nso_rr_apply)
 	defer_past_forward_shift_scope defer;
-	const quantified_values_as_written_scope as_written;
 	tref value = get_applied(arg);
 	if (!value) return nullptr;
 	const auto type = tau::get(value).get_type();
@@ -4138,6 +4133,12 @@ int repl_evaluator<BAs...>::run_command(parsed_cli parsed,
 	// A finite read warns once across parsing and evaluation, that of the
 	// entries included.
 	finite_trace_warned().clear();
+	// An edit or inspection needs the same quantifiers when reading
+	// the command as when replacing or showing part of its formula.
+	std::optional<quantified_values_as_written_scope> as_written;
+	if (parsed.kind == tau::subst_cmd || parsed.kind == tau::inst_cmd
+		|| parsed.kind == tau::select_cmd || parsed.kind == tau::subformulas_cmd
+		|| parsed.kind == tau::whatis_cmd) as_written.emplace();
 	std::string rewritten;
 	if (!expand_formula_history_refs(parsed, given, rewritten, false)) return 0;
 	if (!rewritten.empty()) {

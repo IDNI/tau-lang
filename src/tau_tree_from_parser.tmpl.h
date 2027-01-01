@@ -84,9 +84,8 @@ tref stored_fragments_under_always(tref fm, const std::vector<size_t>& positions
 	});
 }
 
-// Checks use the shifted form even for a structural command. Keeping a
-// value under once, for example, can introduce a refused weak lookback.
-// For the returned text shift only the reads the user actually wrote.
+// A formula entered alone is checked before it goes into history.
+// Store its quantifiers as written for later commands.
 template <NodeType node>
 result<tref> with_quantifiers_given_back(tref typed, tref checked) {
 	using tau = tree<node>;
@@ -95,9 +94,7 @@ result<tref> with_quantifiers_given_back(tref typed, tref checked) {
 	const auto& line = tau::get(typed);
 	for (size_t i = 0, n = line.children_size(); i < n; ++i) {
 		const auto& cmd = line[i];
-		if (!cmd.has_child() || !is<node>(cmd.first(), {
-			tau::history_store_cmd, tau::subst_cmd, tau::inst_cmd,
-			tau::select_cmd, tau::subformulas_cmd, tau::whatis_cmd })
+		if (!cmd.child_is(tau::history_store_cmd)
 			|| !cmd.find_top(is_quantifier_over_time<node>)) continue;
 		const defer_past_forward_shift_scope defer;
 		const start_reads_at_zero_scope zero;
@@ -1811,8 +1808,7 @@ result<tref> shift_and_check_input(tref unshifted,
 	if (!options.history_lookup || !tau::get(unshifted).is(tau::cli))
 		return r.with_value(fm);
 	TAU_TRY(tref shown, with_quantifiers_given_back<node>(unshifted, fm));
-	// A specification returned by whatis can itself refer to its
-	// definitions inside a constant.
+	// A stored formula can refer to its definitions inside a constant.
 	if constexpr (pack_has_tau_ba_v<node>) {
 		if (shown != fm) {
 			TAU_TRY(shown, expand_enclosing_definitions<node>(shown, options.context));
