@@ -551,7 +551,6 @@ constant_with_a_type_of_its_own_in_each_of_two_quotations
 
 # The refusal names both places. Today it names the two types alone.
 two_quotations_name_both_sources_of_a_constant_type_conflict
-	open
 	right refused
 	right text The constant <:c>.*has one type at this depth\. It is
 	right text :sbf in

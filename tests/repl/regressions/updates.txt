@@ -10531,7 +10531,6 @@ the_planner_complements_the_rule_at_its_actual_start
 # One step is kept. The update reads i2 two steps back, a step no longer kept, so
 # it is refused, although the running rule for o3 still holds that sample.
 push_union_reads_a_sample_still_needed_by_the_run
-	open
 	right o1 0 0 0 0
 	right text no update was performed
 	input i2 1 0 1 0

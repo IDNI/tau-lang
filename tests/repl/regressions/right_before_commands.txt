@@ -6,7 +6,6 @@
 # quantifier is replaced by T, and `all x T` is valid. The body keeps its bound
 # variable when the arithmetic mode changes.
 substitution_cannot_put_a_selected_body_back_after_overflow_off
-	open
 	right T
 	right no did not match
 	> all x:sbf x = 0
@@ -18,7 +17,6 @@ substitution_cannot_put_a_selected_body_back_after_overflow_off
 # The selected equation is the one on the bound x. The user's own b1 is another
 # variable, set to 0 by the second pair.
 substitution_of_a_selection_hits_the_free_b1_instead
-	open
 	right T
 	right no did not match
 	> all x:sbf (x = 0 && b1:sbf = 0)
@@ -30,7 +28,6 @@ substitution_of_a_selection_hits_the_free_b1_instead
 # The selected z is free outside its quantifier, and b1 is another name, so b1 can be 0
 # while x is 1.
 inst_makes_a_selected_variable_equal_to_its_printed_name
-	open
 	right ends
 	right text solution: \{
 	right no no solution
@@ -42,7 +39,6 @@ inst_makes_a_selected_variable_equal_to_its_printed_name
 # "a name read under `charvar off` stays one name in a formula": %1 and %2 are the same
 # equation on the one name ab.
 select_turns_one_name_into_a_product_on_rereading
-	open
 	right T
 	> set charvar off
 	> ab:sbf = 0
@@ -53,7 +49,6 @@ select_turns_one_name_into_a_product_on_rereading
 
 # The selected equation on the name a_b is a formula.
 whatis_loses_the_underscore_of_a_selection
-	open
 	right ends
 	right text node type: wff
 	> set charvar off
@@ -65,7 +60,6 @@ whatis_loses_the_underscore_of_a_selection
 
 # The first equation is on the one name ab, the second one becomes a = 0.
 inst_turns_a_solution_into_a_contradiction_on_rereading
-	open
 	right ends
 	right text ab := \{ 1 \}:sbf
 	right text a := \{ 0 \}:sbf
@@ -88,7 +82,6 @@ minimum_of_the_same_call_on_both_sides
 # "A call that no rule covers can remain as written", and there is no quantifier to
 # eliminate.
 qelim_keeps_the_index_that_no_rule_covers
-	open
 	right ends
 	right text %[0-9]+: [^\n]*p\[1\]\(\)
 	> p[0]() := T
@@ -97,7 +90,6 @@ qelim_keeps_the_index_that_no_rule_covers
 # The quantifier goes, the call that no rule covers stays, and the rule that comes later
 # makes it F.
 qelim_beside_a_call_off_the_diagonal
-	open
 	right F
 	> p[n,n]() := T
 	> qelim (ex x:sbf x = 0) && p[0,1]()
@@ -106,7 +98,6 @@ qelim_beside_a_call_off_the_diagonal
 
 # "`g[1,3](x)` is `g[2,0](x)`, which stays as it is."
 qelim_stops_at_the_uncovered_row_after_a_step
-	open
 	right ends
 	right text %[0-9]+: [^\n]*g\[2, *0\]\(0
 	> g[0,0](x:sbf) := T
@@ -117,7 +108,6 @@ qelim_stops_at_the_uncovered_row_after_a_step
 # "An equation can remove the quantifier before this is needed": x is 0, and p[1](0)
 # stays until its rule is there.
 qelim_can_put_the_witness_in_an_uncovered_call
-	open
 	right T
 	right text %1: [^\n]*p\[1\]\(
 	> p[0](x:sbf) := F
@@ -128,7 +118,6 @@ qelim_can_put_the_witness_in_an_uncovered_call
 # "pnf refuses a formula with both a quantifier and a temporal operator with an error
 # that says so", also where a divisor can be 0.
 pnf_forgets_the_temporal_refusal_when_a_divisor_can_vanish
-	open
 	right refused
 	right text both a quantifier and a temporal operator
 	right no %[0-9]+:
@@ -156,7 +145,6 @@ whatis_of_a_saved_nlang_term_also_warns
 # The rounds go round with period two from step 0 on, and the value at step 0 is T. The
 # second start agrees with the first.
 first_walks_back_a_billion_steps_to_the_same_phase
-	open
 	right T
 	flags --memory-limit 256
 	> p[0]() := T
@@ -198,7 +186,6 @@ normalize_pastes_a_bare_call_into_the_new_alphabet
 
 # The term is z at x = 0 and y at x = 1, so its test against 0 is a disjunction of two.
 onf_ignores_the_other_conjunct_beside_always
-	open
 	right ends
 	right text %[0-9]+: [^\n]*\|\|
 	> onf x ((x:sbf & y | x' & z) != 0 && G (o1[t]:sbf = 0))
@@ -206,7 +193,6 @@ onf_ignores_the_other_conjunct_beside_always
 # Equal pairs copy the round before, and every other pair goes in one step to an equal
 # one. So T is the fixed point on all pairs.
 a_single_step_onto_the_diagonal_lists_every_pair
-	open
 	right T
 	flags --memory-limit 256
 	> p[0](x:bv[32],y:bv[32]) := T

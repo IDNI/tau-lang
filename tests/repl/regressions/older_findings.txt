@@ -41,7 +41,6 @@ starred_read_and_one_from_the_next_step_on_are_two_updates
 # README, Goals. Two readings. The goal is met at step 1, so the older rule holds from there on (What stays, 2).
 # Or `the first step at which it can be whatever the inputs` is step 3 for every input, and o1 is 1 there once more.
 goal_met_early_for_this_input_is_not_met_again
-	open
 	input i1 0 0 0 0 0 0
 	right o1 0 1 0 0 0 0
 	> i0:tau := in console

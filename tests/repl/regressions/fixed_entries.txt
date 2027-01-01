@@ -70,7 +70,6 @@ preference_in_a_run_of_a_union
 
 # The first coordinate a can be 0 if b is 1.
 recurrence_before_second_coordinate
-	open
 	right text a *:= *(\{ *)?0
 	right text b *:= *(\{ *)?1
 	> p[0](x:bv[1]) := x = x
@@ -529,7 +528,6 @@ unrelated_recurrence
 
 # The diagonal is never called.
 unselected_diagonal
-	open
 	right T
 	> foo(x,y) := x
 	> p[n,n]() := foo(0) = 0
@@ -538,7 +536,6 @@ unselected_diagonal
 
 # In widened arithmetic the count is 6 so 1 shifted left gives 64.
 sum_inside_shift_count
-	open
 	flags --bv-widening true
 	right T
 	> sat ex x:bv[4] (x << (({1}:bv[4] + {1}:bv[4]) | {4}:bv[4]) != 0)
@@ -1202,7 +1199,6 @@ call_commits_default_with_witness
 
 # On a single line an earlier command fixes the width throughout.
 definition_changes_beside_typed_stream
-	open
 	right text %[0-9]+: T.*%[0-9]+: F
 	> sat G o1[t]:bv[1] = 0. p() := G o1[t] = 0. p() := T. sat G (o1[t] != 0 && o1[t] != 1)
 

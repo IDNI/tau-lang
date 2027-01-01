@@ -28,10 +28,9 @@ function(reserved_case name cmd stream)
 endfunction()
 
 # free_case(<name> <command> <answer> [REQUIRES ...]): README does not reserve
-# the name, so the command is answered. Tau still refuses it: a known fault.
+# the name, so the command is answered. This version refuses it.
 function(free_case name cmd answer)
 	add_repl_test(reserved_engine_streams-${name} "${cmd}" "${answer}" ${ARGN})
-	tau_repl_open(reserved_engine_streams-${name})
 endfunction()
 
 # --- declarations ------------------------------------------------------------

@@ -432,7 +432,6 @@ a_fixed_reply_can_prove_the_preferred_word
 # A multiplier modulo 2^32 reaches every input exactly when it is odd. After a past that ends
 # with an odd word the offer has a program, so it is not 0 and o1 has to be even.
 the_delayed_input_can_exclude_odd_words_but_keep_two
-	open
 	right o1 0
 	right o9 0
 	> i0:tau := in console

@@ -5,7 +5,6 @@
 # equals the bare 0 given as second argument. The sum is a bv[2], so the first head
 # takes the call ("The other arguments must still fit their parameters"), and x != y is false.
 a_sum_beside_zero_cannot_make_zero_a_pair
-	open
 	right F
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[2], y:bv[2]) := x != y
@@ -16,7 +15,6 @@ a_sum_beside_zero_cannot_make_zero_a_pair
 # off the sum 3 + 1 has three bits and is 4, so only the three-bit head fits it,
 # and 4 differs from 0.
 the_carry_in_an_argument_decides_whether_zero_is_a_pair
-	open
 	right T
 	> overflow off
 	> type P = {a:sbf, b:sbf}
@@ -27,7 +25,6 @@ the_carry_in_an_argument_decides_whether_zero_is_a_pair
 # README: "A call is short for its body". c() is the two-bit value 2, so only the head
 # that takes two bv[2] arguments fits, and 2 differs from the bare 0.
 the_result_of_another_call_decides_the_shape_of_zero
-	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> c():bv[2] := {2}:bv[2]
@@ -39,7 +36,6 @@ the_result_of_another_call_decides_the_shape_of_zero
 # context". z is bound as a two-bit word, so z' is 3, the call takes the head
 # with two bv[2], and 3 differs from 0.
 the_complement_of_a_bound_word_beside_a_possible_pair
-	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[2], y:bv[2]) := x != y
@@ -50,7 +46,6 @@ the_complement_of_a_bound_word_beside_a_possible_pair
 # two-bit constant. The first fixes it at 2, so the call fits the head with two
 # bv[2] arguments, and 2 differs from 0.
 a_second_occurrence_of_a_constant_decides_the_shape_of_zero
-	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[2], y:bv[2]) := x != y
@@ -61,7 +56,6 @@ a_second_occurrence_of_a_constant_decides_the_shape_of_zero
 # bv[2] stream, so o1[0] can be 2 and only the head with two bv[2] arguments fits it.
 # The output o1[0] = 2 then differs from 0.
 the_type_of_a_declared_word_decides_the_shape_of_zero
-	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> o1:bv[2] := out console
@@ -73,7 +67,6 @@ the_type_of_a_declared_word_decides_the_shape_of_zero
 # sbf arguments fixes x of the second head at sbf. The two-bit 2 of the next call
 # therefore cannot go there and takes the first head, where 2 differs from 0.
 a_previous_call_rules_out_the_tuple_head
-	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[2], y:bv[2]) := x != y
@@ -85,7 +78,6 @@ a_previous_call_rules_out_the_tuple_head
 # writes holds for the others". The last rule has x of type sbf from row 0, so
 # only the ordinary head accepts the two-bit 2, and 2 differs from 0.
 a_middle_row_cannot_forget_the_first_rows_scalar_type
-	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[2], y:bv[2]) := x != y
@@ -97,7 +89,6 @@ a_middle_row_cannot_forget_the_first_rows_scalar_type
 # for its body". The first conjunct makes z the two-bit 2, so p passes a bv[2] to k.
 # Only the first head fits, and 2 differs from 0.
 a_forwarded_parameter_gets_its_type_after_tuple_expansion
-	open
 	right T
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[2], y:bv[2]) := x != y
@@ -241,7 +232,6 @@ the_else_variable_named_like_an_algebra_needs_no_space
 # The colon before z separates the two parts of the conditional; it does not make
 # `< y : z >` a constant. x and z are bytes and z = 2 is above 1.
 a_comparison_on_each_side_of_the_separator_is_no_constant
-	open
 	right T
 	> type U8 = bv[8]
 	> sat F ? x:U8 < y : z > {1}:U8
@@ -276,7 +266,6 @@ the_greatest_solution_still_has_the_word_after_the_colon
 # low two bits of 6, which is 2, so the sum is a bv[2] and the first head takes the
 # call. The sum is nonzero for x = 0, the least possible x.
 the_least_solution_depends_on_a_cast_inside_the_first_argument
-	open
 	right text x(:bv\[2\])? := \{ 0 \}:bv\[2\]
 	> type P = {a:sbf, b:sbf}
 	> k(x:bv[2], y:bv[2]) := x != y
@@ -287,7 +276,6 @@ the_least_solution_depends_on_a_cast_inside_the_first_argument
 # `(bv) a` is that of a, so the cast has two bits and the bare 1 is the two-bit 3,
 # which differs from 2. The head with two bv[2] arguments is the one that fits.
 a_cast_without_a_width_cannot_turn_the_other_argument_into_a_tuple
-	open
 	right T
 	> overflow off
 	> type P = {a:sbf, b:sbf}
@@ -468,7 +456,6 @@ a_cast_in_a_function_of_the_command_gives_the_type_of_its_result
 # README: each command of a line is "read and typed as if it stood on a line of its own".
 # The x of the first command is a bv[2] and is 2, whatever type the x of the second has.
 a_word_does_not_take_the_type_of_its_name_in_the_next_command
-	open
 	right T
 	right text %[0-9]+: T.*%[0-9]+: T
 	> type P = {a:sbf, b:sbf}
