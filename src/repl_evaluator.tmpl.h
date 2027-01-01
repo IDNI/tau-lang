@@ -3179,6 +3179,7 @@ requires BAsPack<BAs...>
 typename repl_evaluator<BAs...>::parsed_cli
 repl_evaluator<BAs...>::parse_cli(const std::string& filt)
 {
+	const size_t continued = std::exchange(continued_, 0);
 	// The line is read as typed, each byte of it: '#' comments are left to
 	// the grammar, which tells them from the `#` of a {#b...} constant, and
 	// a byte no rule takes, a control byte say, is reported where it is.
@@ -3221,6 +3222,13 @@ repl_evaluator<BAs...>::parse_cli(const std::string& filt)
 			}
 		}
 		if (!whole_input_ && pe.at_eof()) return {}; // wait for another line
+		// refused at its first character, the line continues nothing
+		if (continued
+			&& filt.find_first_not_of(" \t\r\n", continued) == pe.loc)
+		{
+			continued_ = filt.npos;
+			return {};
+		}
 		msg = unmarked_error(msg, filt, pe.loc);
 		// Keep declaration order for ties between suggested type names.
 		std::vector<std::string> declared;
@@ -3938,7 +3946,23 @@ result<int> repl_evaluator<BAs...>::eval_line(const std::string& src, bool given
 	}
 	const call_limits_scope by_key(stoppable_);
 	clear_left_after_limit<node>();
-	incomplete_.clear();
+	const std::string answered = std::exchange(answered_, {});
+	if (!run_abort_ && !answered.empty() && src.starts_with(answered)) {
+		auto r = eval(src.substr(answered.size()));
+		if (r.has_value() && r.value() == 2) answered_ = answered + answered_;
+		return r;
+	}
+	const std::string unfinished = std::exchange(incomplete_, {});
+	// The line behind src[0, end) does not continue it. Refuse the unfinished
+	// text once, then skip it on continuations.
+	auto end_unfinished = [&](size_t end) {
+		const bool asked = pending.has_value();
+		auto r = eval_whole(src.substr(0, end));
+		if (!r.has_value() || r.value() != 0 || (asked && !pending)) return r;
+		r = eval(src.substr(end + 1));
+		if (r.has_value() && r.value() == 2) answered_ = src.substr(0, end + 1);
+		return r;
+	};
 	auto finish_line = [&](int status, bool prompt = true) {
 		if (status == 2) {
 			incomplete_ = src;
@@ -3951,29 +3975,20 @@ result<int> repl_evaluator<BAs...>::eval_line(const std::string& src, bool given
 	};
 	if (!pending) {
 		error = false;
-		return finish_line(eval_commands(src));
+		if (!unfinished.empty() && src.starts_with(unfinished + "\n"))
+			continued_ = unfinished.size() + 1;
+		const int status = eval_commands(src);
+		return std::exchange(continued_, 0) == src.npos
+			? end_unfinished(unfinished.size()) : finish_line(status);
 	}
 
 	// A named line starts a new value even after an unfinished one.
-	// Refuse the unfinished value once, then skip it on continuations.
-	const std::string answered = std::exchange(answered_, {});
-	if (!run_abort_ && !answered.empty() && src.starts_with(answered)) {
-		auto r = eval(src.substr(answered.size()));
-		if (r.has_value() && r.value() == 2) answered_ = answered + answered_;
-		return r;
-	}
 	const size_t end = run_abort_ ? std::string::npos : src.rfind('\n');
 	if (end != std::string::npos) {
 		const std::string last = src.substr(end + 1);
 		if (auto line = read_named_input_line(last);
 			line && console_input_type(line->stream))
-		{
-			auto r = eval_whole(src.substr(0, end));
-			if (!pending || !r.has_value() || r.value() != 0) return r;
-			r = eval(last);
-			if (r.has_value() && r.value() == 2) answered_ = src.substr(0, end + 1);
-			return r;
-		}
+				return end_unfinished(end);
 	}
 	// A script can supply a step's inputs in any order.
 	const bool value_prompt = pending->kind == pending_request::stream_value;

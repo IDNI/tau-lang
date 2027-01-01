@@ -831,9 +831,11 @@ private:
 	// The text of the command or value the last eval() found incomplete, which
 	// the next line continues; end_input() evaluates it when none comes.
 	std::string incomplete_;
-	// The front of the text a run waits to have finished that is answered
-	// already: the unfinished value a line with a name ended. The next line
-	// comes with all of it again.
+	// Where the line behind an incomplete text begins, or 0. npos when that
+	// line cannot continue the text, which parse_cli() finds.
+	size_t continued_ = 0;
+	// The front of an unfinished text that is answered already: what the line
+	// behind it did not continue. The next line comes with all of it again.
 	std::string answered_;
 	/// The line given last as an input value of a run.
 	std::string answer_;

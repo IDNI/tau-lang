@@ -49,6 +49,16 @@ add_multiline_repl_test(cli-issue16_continuation_prompt_legacy
 add_multiline_repl_test(cli-issue16_continuation_prompt_ftxui
 	"\\.\\.\\.>[^ ]* = n.*test\\(n\\) := \\(n = 0 -> 1 = n\\)"
 	STDIN "test(n) := (n=0) -> 1\\n= n\\nq\\n" NO_X)
+# A line that is refused at its first character continues nothing: the text
+# before it ended too early, and the line is a command of its own, which may
+# take further lines.
+add_multiline_repl_test(cli-line_behind_an_unfinished_text_is_a_command
+	"Unexpected end of file at 1:18 .*%1: T"
+	NO_FAIL_REGEX STDIN "i1 := in file(\"p\"\\nsat T\\nq\\n")
+add_multiline_repl_test(cli-lines_behind_an_unfinished_text_are_a_command
+	"Unexpected end of file at 1:18 .*%1: F"
+	FAIL_REGEX "Unexpected end of file[^~]*Unexpected"
+	STDIN "i1 := in file(\"p\"\\nsat T &&\\nF\\nq\\n" NO_X)
 # After a history entry the prompt is "[ %1 ] tau> " (12 wide), so "...> " is
 # indented by 7 to end where the prompt ends; a devel build adds "debug " to the
 # prompt and 6 to the indent.
