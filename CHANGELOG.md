@@ -10,10 +10,10 @@ give it a different meaning.
 
 ### Known faults
 
-132 questions of the tests are known faults of this version: Tau answers them otherwise than expected, or does not answer. They are marked `open`, in C++ `should_fail`, and named here. 128 of them are among the 12,453 questions in [tests/repl/regressions](tests/repl/regressions).
+133 questions of the tests are known faults of this version: Tau answers them otherwise than expected, or does not answer. They are marked `open`, in C++ `should_fail`, and named here. 129 of them are among the 12,457 questions in [tests/repl/regressions](tests/repl/regressions).
 
 <details>
-<summary>The 132 questions by name</summary>
+<summary>The 133 questions by name</summary>
 
 - [choices_of_an_update.txt](tests/repl/regressions/choices_of_an_update.txt): `the_other_side_beside_a_goal_on_its_own_output`
 - [closed_parts.txt](tests/repl/regressions/closed_parts.txt): `a_program_chooses_four_times_over_fixed_steps`, `a_program_chooses_five_times_over_fixed_steps`
@@ -50,7 +50,7 @@ give it a different meaning.
 - [test_repl-revision_pointwise.cmake](tests/repl/commands/test_repl-revision_pointwise.cmake): `revision_pointwise-complement_update_breaks_on_any_first_input`
 - [test_repl-second_order.cmake](tests/repl/commands/test_repl-second_order.cmake): `second_order-free_in_a_definition_and_beside`
 - [equality_by_reading.txt](tests/repl/regressions/equality_by_reading.txt): `star_two_written_rows`
-- [updates_by_reading.txt](tests/repl/regressions/updates_by_reading.txt): `two_bit_field_suffixes`, `one_start_three_lifetimes`, `xor_outside_by_reading`, `union_at_thirty_two`, `same_guard_two_jobs`, `a_complement_with_a_set_beside_a_word_holds_two_sets`, `one_break_without_named_input`, `always_sbf`, `always_wide`, `kept_word_of_a_complement`
+- [updates_by_reading.txt](tests/repl/regressions/updates_by_reading.txt): `two_bit_field_suffixes`, `one_start_three_lifetimes`, `xor_outside_by_reading`, `union_at_thirty_two`, `same_guard_two_jobs`, `a_complement_with_a_set_beside_a_word_holds_two_sets`, `one_break_without_named_input`, `always_sbf`, `always_wide`, `kept_word_of_a_complement`, `eight_unions_over_one_skipped_word`
 - [what_readme_says_of_time.txt](tests/repl/regressions/what_readme_says_of_time.txt): `readme_a_unscoped_time_in_an_ordinary_console_value`, `readme_a_warn_about_past_conjunct_beside_future`, `readme_a_self_check_names_this_in_a_program_set`, `readme_a_capture_beside_a_guarded_lookback`, `readme_a_never_true_guard_in_a_predicate`, `readme_a_quantified_product_with_parameter_in_one_eventuality`, `readme_a_every_interval_union_can_recur_in_pairs`, `a_typed_word_touching_parentheses_gives_itself`, `a_constant_in_braces_touching_zero_is_applied`, `a_condition_on_a_free_function_preceded_by_ex_f`, `a_sum_with_a_quotient_of_zero_has_a_carry_bit`, `explicit_guards_the_operand_of_a_past_operator`, `update_that_depends_on_a_discarded_value_names_it`, `core_writes_the_start_of_a_lookback_as_a_guard`
 
 </details>
@@ -115,6 +115,7 @@ give it a different meaning.
 - `preview` can answer for the step before when an input of the running specification comes from a file, and says then that a value is not known yet (`preview_uses_the_file_row_of_the_step_asking_for_an_update` in [right_before_time.txt](tests/repl/regressions/right_before_time.txt)).
 - An update is not decided when each value of a wide skipped input counts by itself, as for a program that needs another path for each value (`one_program_can_cover_every_unread_word_on_separate_paths` in [updates.txt](tests/repl/regressions/updates.txt)). The run goes on with the rules it had.
 - An update that asks something of a wide skipped input at every step, in a complement or in a union, can take too long (`always_wide` in [updates_by_reading.txt](tests/repl/regressions/updates_by_reading.txt)).
+- An update that is a meet of unions over the same skipped input takes longer with each union, and is not decided with eight of them (`eight_unions_over_one_skipped_word` there). The run goes on with the rules it had.
 - Once steps are over, `this[t]` can say something else about them than the run was asked. Beside a rule that looks back a time constraint that is over can stay, as in `[t > 0] -> o2[t]:bv[1] = 1` (`same_guard_two_jobs` there). The run itself plays what it was asked.
 - Tau can use a helper output `o__split<n>` where an output that the value reads would do, as in `solve x:tau != 0 && x < { G (u[t] != 0) }:tau`.
 - In a specification file, a line that begins with `-` and goes on the subtraction of the line above is read as a statement of its own, and the file is refused with `Multiple main formulas`. Put the `-` at the end of the line above.

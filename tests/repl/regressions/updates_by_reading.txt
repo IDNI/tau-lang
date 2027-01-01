@@ -2717,3 +2717,15 @@ goal_with_a_past_operator_that_the_first_step_of_the_update_meets
 	> G (o1[t]:bv[1] = 1) && F ([t < 1] && (O ([t = 0] && o9[t]:bv[1] = 1) <-> [t = 0]))
 	> F
 	> F
+
+# Each union chooses a side of its own by the same skipped word, one mask for each.
+eight_unions_over_one_skipped_word
+	open
+	slow
+	right o1 0 1
+	right o9 x 1
+	right no update was not decided|no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { o1[0]:bv[1] = 1 }:tau & ({ o20[0]:bv[4] = (i2[-1]:bv[4] & {1}:bv[4]) }:tau | { o20[0]:bv[4] != (i2[-1]:bv[4] & {1}:bv[4]) && o2[0]:bv[1] = 1 }:tau) & ({ o20[0]:bv[4] = (i2[-1]:bv[4] & {2}:bv[4]) }:tau | { o20[0]:bv[4] != (i2[-1]:bv[4] & {2}:bv[4]) && o3[0]:bv[1] = 1 }:tau) & ({ o20[0]:bv[4] = (i2[-1]:bv[4] & {3}:bv[4]) }:tau | { o20[0]:bv[4] != (i2[-1]:bv[4] & {3}:bv[4]) && o4[0]:bv[1] = 1 }:tau) & ({ o20[0]:bv[4] = (i2[-1]:bv[4] & {4}:bv[4]) }:tau | { o20[0]:bv[4] != (i2[-1]:bv[4] & {4}:bv[4]) && o5[0]:bv[1] = 1 }:tau) & ({ o20[0]:bv[4] = (i2[-1]:bv[4] & {5}:bv[4]) }:tau | { o20[0]:bv[4] != (i2[-1]:bv[4] & {5}:bv[4]) && o6[0]:bv[1] = 1 }:tau) & ({ o20[0]:bv[4] = (i2[-1]:bv[4] & {6}:bv[4]) }:tau | { o20[0]:bv[4] != (i2[-1]:bv[4] & {6}:bv[4]) && o7[0]:bv[1] = 1 }:tau) & ({ o20[0]:bv[4] = (i2[-1]:bv[4] & {7}:bv[4]) }:tau | { o20[0]:bv[4] != (i2[-1]:bv[4] & {7}:bv[4]) && o8[0]:bv[1] = 1 }:tau) & ({ o20[0]:bv[4] = (i2[-1]:bv[4] & {8}:bv[4]) }:tau | { o20[0]:bv[4] != (i2[-1]:bv[4] & {8}:bv[4]) && o9[0]:bv[1] = 1 }:tau)
+	> F
