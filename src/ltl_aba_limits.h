@@ -16,6 +16,7 @@
 #include "logging.h"
 #include "read_env.h"
 #include "scoped_value.h"
+#include "tau_diagnostics.h"
 #include "utility/tree_types.h"
 #include <algorithm>
 #include <array>
@@ -702,6 +703,9 @@ inline thread_local bool tau_constant_shift = false;
 /// delayed to `o1[t] = i1[t-1]`, would read the step before the update. A
 /// start the constraints cannot keep is not refused.
 inline thread_local bool tau_value_shift = false;
+/// Where the reading of a typed value leaves the refusal of a time t outside every temporal
+/// operator. Such a value is a value still, and is refused where it is taken as an update.
+inline thread_local report* free_time_of_value = nullptr;
 
 /// False while a constant of type tau or a stream value is parsed: the
 /// semantic operators -, &&& and ||| combine whole specifications at the

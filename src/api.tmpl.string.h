@@ -935,7 +935,6 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					 {label::time_point, sa.time_point}});
 			};
 			TAU_TRY(tref c, i.read_value(step_input, input_value, type_id, reject));
-			i.record_offered_rule(sa.name, i.time_point, input_value, c);
 			values[step_input] = c;
 		}
 		TAU_LOG_DEBUG << "Input values of the step at time point "

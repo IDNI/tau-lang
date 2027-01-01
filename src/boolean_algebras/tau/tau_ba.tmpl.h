@@ -149,6 +149,14 @@ template <NodeType node> tref close_over_constants(tref f, bool exists);
 // The refusal of a time t outside every temporal operator (api.tmpl.h).
 template <NodeType node> result<bool> check_spec_time(tref input);
 
+template <NodeType node>
+result<bool> note_free_time(tref input) {
+	auto bound = check_spec_time<node>(input);
+	if (report_has_code(bound.report(), code::invalid_argument))
+		*free_time_of_value = std::move(bound).report();
+	return result<bool>{}.with_value(true);
+}
+
 // The set expression of a set of programs (program_set.h). A set built by
 // `~`, `|`, `+`, or by `&` with such an operand, keeps the expression it
 // came from beside the Boolean combination of its formulas in its main;
@@ -2422,10 +2430,11 @@ result<typename node<tau_ba<BAs...>, BAs...>::constant_with_type>
 	tau_constant_shift_scope constant_shift(!as_value);
 	tau_spec<node> s;
 	s.no_implicit_always_warning();
-	// A value typed for a stream is checked where it is taken as an update.
-	// A constant can read the past of the step it is used at, so its
-	// statements do not start at step 0.
+	// Asked before a comparison folds and takes its read away. A constant
+	// can read the past of the step it is used at, so its statements do
+	// not start at step 0.
 	if (!as_value) s.check_spec_time(check_spec_time<node>, false);
+	else if (free_time_of_value) s.check_spec_time(note_free_time<node>, false);
 	if (tau_stream_typing_in_force && tau_stream_typing_in_force->keep_value_syntax)
 		s.keep_as_written();
 	if (!s.parse(src)) {

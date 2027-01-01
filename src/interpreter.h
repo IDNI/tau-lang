@@ -711,6 +711,7 @@ struct run_step {
 		std::string stream;
 		int_t step;
 		htref value;
+		report free_time = {}; ///< why it is no update, asked of its text
 	};
 	/// Only offers still in reach of the specification.
 	std::vector<offered_rule> offered_rules;
@@ -1071,9 +1072,9 @@ public:
 	 */
 	result<step_result> step(const assignment<node>& values);
 
-	/// @p typed is the text of @p value as it was typed, before a comparison was folded.
+	/// @p line is the text of @p value as it was typed, before a comparison was folded.
 	void record_offered_rule(const std::string& stream, int_t step,
-		const std::string& line, tref value);
+		const std::string& line, tref value, report&& free_time);
 
 	/// When u is zero, find a rule it could have carried, or null.
 	tref rule_not_carried() const;

@@ -292,8 +292,6 @@ result<assignment<node>> interpreter<node>::read(
 			it->second->reject(stream_pos(time_step));
 			return r;
 		}
-		record_offered_rule(failed_read_stream,
-			get_io_time_point<node>(tau::trim(var)), line, *parsed);
 		value[var] = *parsed;
 	}
 
@@ -322,7 +320,9 @@ result<tref> interpreter<node>::read_value(tref var, const std::string& line,
 	// of names if it is later applied as an update.
 	const tref written = stream ? input_text_as_written<node>(line, type) : nullptr;
 	auto typing = typing_of_value<node>(line, type);
+	report free_time;
 	auto cnst = r.merge_take([&] {
+		const scoped_value noted(free_time_of_value, &free_time);
 		const tau_stream_typing_scope as_typed(
 			typing ? &*typing : tau_stream_typing_in_force);
 		return ba_constants<node>::get_input(line,
@@ -384,11 +384,13 @@ result<tref> interpreter<node>::read_value(tref var, const std::string& line,
 		auto& text = input_readings_[tau::geth(wrapped_const)].text;
 		if (!text) text = tau::geth(main ? tau::trim(main) : written);
 	}
+	record_offered_rule(get_var_name<node>(var), get_io_time_point<node>(tau::trim(var)),
+		line, wrapped_const, std::move(free_time));
 	return r.with_value(wrapped_const);
 }
 
 template <NodeType node>
-trefs update_source_rules(interpreter<node>& i, tref spec);
+trefs update_source_rules(interpreter<node>& i, tref spec, bool compared = false);
 
 /** @internal @copydoc interpreter::write @endinternal */
 template <NodeType node>
@@ -3155,7 +3157,7 @@ static tref told_of_every_trace(tref value, const auto& for_update) {
 // helpers of the update stream).
 template <NodeType node>
 std::set<std::pair<std::string, int_t>> update_carrying_reads(
-	tref fm, int_t at);
+	tref fm, int_t at, bool compared = false);
 
 // Whether the rule that the stream @p name gets at step @p at is what `u` takes at that step and at
 // no later one (defined beside update_carrying_reads).
@@ -10021,7 +10023,7 @@ result<std::vector<lost_statement<node>>> interpreter<node>::lost_statements_(
 
 template <NodeType node>
 void interpreter<node>::record_offered_rule(const std::string& stream,
-	int_t step, const std::string& line, tref value)
+	int_t step, const std::string& line, tref value, report&& free_time)
 {
 	using tau = tree<node>;
 	// a later step reads no step older than these
@@ -10035,7 +10037,7 @@ void interpreter<node>::record_offered_rule(const std::string& stream,
 	const tref main = unpack_tau_constant<node>(value);
 	if (line.find('[') == std::string::npos && !(main
 		&& tau::get(main).find_top(is_child<node, tau::io_var>))) return;
-	offered_rules.push_back({ stream, step, tau::geth(value) });
+	offered_rules.push_back({ stream, step, tau::geth(value), std::move(free_time) });
 }
 
 template <NodeType node>
@@ -11759,7 +11761,9 @@ struct tau_supplies {
 	struct edge { end from, to; bool changed; early_time_detail::step_set when; tref equation; };
 	std::vector<edge> edges;
 
-	explicit tau_supplies(tref fm) {
+	// With @p compared an output also hangs on every other sample of a comparison: two
+	// bounds give it its value as an equation does.
+	explicit tau_supplies(tref fm, bool compared = false) {
 		using namespace early_time_detail;
 		const size_t type = get_ba_type_id<node>(tau_type<node>());
 		subtree_map<node, step_set> asked;
@@ -11776,6 +11780,14 @@ struct tau_supplies {
 		auto skip = [](tref, size_t) {};
 		early_time_detail::walk<node>(fm, step_set{ { { 0, 0 } } }, false, skip, enter, false);
 		for (const auto& [a, when] : asked) {
+			if (compared) {
+				const trefs reads = tau::get(a).select_top([&](tref n) {
+					return is_child<node, tau::io_var>(n) && tau::get(n).get_ba_type() == type; });
+				for (tref o : reads) if (tau::get(o).is_output_variable())
+					for (tref v : reads) if (v != o)
+						edges.push_back({ end(v), end(o), false, when, a });
+				continue;
+			}
 			if (!tau::get(a).child_is(tau::bf_eq)) continue;
 			const auto& eq = tau::get(a)[0];
 			for (size_t j : { 0u, 1u }) {
@@ -11887,10 +11899,10 @@ static bool reaches_update_at_its_step(tref fm, const std::string& name, int_t a
 
 // Read the same equations backwards for the rules the update can come from.
 template <NodeType node>
-std::set<std::pair<std::string, int_t>> update_carrying_reads(tref fm, int_t at) {
+std::set<std::pair<std::string, int_t>> update_carrying_reads(tref fm, int_t at, bool compared) {
 	std::set<std::pair<std::string, int_t>> points;
 	if (fm && at >= 0)
-		for (const auto& x : tau_supplies<node>(fm).reached({ "u", at }, 0, at, true))
+		for (const auto& x : tau_supplies<node>(fm, compared).reached({ "u", at }, 0, at, true))
 			points.insert(x.first);
 	return points;
 }
@@ -11904,10 +11916,10 @@ std::set<std::pair<std::string, int_t>> update_carrying_reads(tref fm, int_t at)
 // it no longer holds is read from the run's history; one the run no longer
 // keeps either (revision_history_steps) is not read.
 template <NodeType node>
-trefs update_source_rules(interpreter<node>& i, tref spec) {
+trefs update_source_rules(interpreter<node>& i, tref spec, bool compared) {
 	using tau = tree<node>;
 	const size_t tau_id = get_ba_type_id<node>(tau_type<node>());
-	const auto reads = update_carrying_reads<node>(spec, i.time_point - 1);
+	const auto reads = update_carrying_reads<node>(spec, i.time_point - 1, compared);
 	std::set<std::pair<std::string, int_t>> found;
 	trefs rules;
 	for (const auto& [var, val] : i.memory) {
@@ -11961,29 +11973,43 @@ std::vector<std::string> implicit_always_update_warnings(interpreter<node>& i,
 	return lines;
 }
 
-// The refusal of an update that a run reads from the update stream u when a
-// rule it came from reads a time t outside every temporal operator: a
-// revision is a specification, no implicit always is read into one, and
-// api::update refuses such a revision with this error (check_spec_time). The
-// value of u reaches update() normalized into an always, so the rules of type
-// tau that the inputs u read carry are checked as written, as
-// implicit_always_update_warnings reads them. Only the input values u read
-// under @p spec, the specification the step ran, are checked
-// (update_source_rules): a rule on another input of the step, or on the same
-// input at a step u did not read, is a value, and refuses nothing. Of
-// several refusals, the first in the order of the rules' text, whatever the
-// order of the memory. Holds true when nothing is refused.
+// The refusal of the update @p update, the value of u, when a rule it came from
+// reads a time t outside every temporal operator: a revision is a
+// specification, no implicit always is read into one, and api::update refuses
+// such a revision with this error (check_spec_time). The value of u reaches
+// update() normalized into an always, so the rules of the inputs are asked as
+// they were typed. Only inputs that u reads under @p spec, the specification
+// the step ran, can refuse it: first those an equation hands on, then those
+// that stand in a comparison with it. There u can also have the set of a rule
+// that is closed, whatever else it is compared with. Of several refusals, the
+// first in the order of the rules' text, whatever the order of the memory.
+// Holds true when nothing is refused.
 template <NodeType node>
-result<bool> update_time_refusal(interpreter<node>& i, tref spec) {
-	std::map<std::string, tref> refused;
-	for (tref rule : update_source_rules<node>(i, spec))
-		if (check_spec_time<node>(rule).has_error())
-			refused.emplace(TAU_TO_STR(rule), rule);
-	if (refused.empty()) {
-		result<bool> r;
-		return r.with_value(true);
+result<bool> update_time_refusal(interpreter<node>& i, tref spec, tref update) {
+	using tau = tree<node>;
+	result<bool> r;
+	for (const bool compared : { false, true }) {
+		const auto reads = update_carrying_reads<node>(spec, i.time_point - 1, compared);
+		std::map<std::string, report> refused;
+		trefs closed;
+		for (const auto& o : i.offered_rules) if (reads.contains({ o.stream, o.step })) {
+			const tref value = o.value->get(), rule = unpack_tau_constant<node>(value);
+			if (o.free_time.has_error())
+				refused.emplace(TAU_TO_STR((rule ? rule : value)), o.free_time);
+			else closed.push_back(value);
+		}
+		// a rule that came by more steps than an offer is kept for
+		for (tref rule : update_source_rules<node>(i, spec, compared))
+			if (auto bound = check_spec_time<node>(rule); bound.has_error())
+				refused.emplace(TAU_TO_STR(rule), std::move(bound).report());
+		if (refused.empty() || (compared && std::ranges::any_of(closed, [&](tref value) {
+			const auto other = is_update_value_zero<node>(tau::build_bf_xor(value, update));
+			return other.has_value() && other.value();
+		}))) continue;
+		r.append(std::move(refused.begin()->second));
+		return r;
 	}
-	return check_spec_time<node>(refused.begin()->second);
+	return r.with_value(true);
 }
 
 // B5 diagnostic: a rule arriving on a tau-typed input stream while the
@@ -12239,7 +12265,9 @@ void interpreter<node>::update_after_step(const assignment<node>& output,
 		LOG_DEBUG << "Output u carries a spec update: " << LOG_FM(rule);
 	}
 	auto refused = work_on_update(*this, began, [&] {
-		return update_time_refusal<node>(*this, current_spec_fm()); });
+		return update_time_refusal<node>(*this, current_spec_fm(), output.at(
+			build_out_var_at_n<node>("u", time_point - 1,
+				get_ba_type_id<node>(tau_type<node>())))); });
 	if (refused.has_error()) {
 		if (dropped()) return;
 		if constexpr (!prompt)
