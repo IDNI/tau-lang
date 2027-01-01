@@ -5198,15 +5198,16 @@ static tref asked_from_step(tref fm, const int_t from);
 // they have none.
 struct compared_texts { tref a, b, past; };
 
-// @p a and @p b, two texts of always statements, written so that a decision over
-// traces compares them at every step from @p from on, where a revision takes
+// @p a and @p b, two texts of always statements and goals, written so that a decision
+// over traces compares them at every step from @p from on, where a revision takes
 // effect, and after every past, also one the run does not reach. `o1[t] = o1[t-1]`
 // follows from `o1[t] = 1` along each trace, but after a past with o1 = 0 it asks
 // for another value; taken for the same, it was lost to an update that set o1 = 0
 // for one step.
 //
 // Both are asked from a step on that a switch chooses, an output of its own that
-// stays on once it is: the steps before it are any past. Both also move onto a
+// stays on once it is: the steps before it are any past. None of them meets a goal,
+// so beside a goal the switch does come. Both also move onto a
 // clock of their own, on which @p from is the first step with all the steps they
 // look back to before it: written as `[t < from]`, a late start would take a flag at
 // each step up to it. That clock has to hold every step that is read before @p from,
@@ -5237,18 +5238,27 @@ static compared_texts compared_after_every_past(tref a, tref b,
 	};
 	if (same_at_every_step(a) && same_at_every_step(b))
 		return { a, b, nullptr };
-	auto each_always = [](tref fm, const auto& change) {
+	bool has_goal = false;
+	auto each_statement = [&](tref fm, const auto& change, const auto& of_goal) {
 		subtree_map<node, tref> changed;
-		for (tref aw : tau::get(fm).select_top(
-			is_child<node, tau::wff_always>))
-				changed.emplace(aw, tau::build_wff_always(
-					change(tau::trim2(aw))));
+		for (tref s : tau::get(fm).select_top([](tref n) {
+			return tau::get(n).child_is(tau::wff_always)
+				|| tau::get(n).child_is(tau::wff_sometimes); }))
+		{
+			const bool goal = tau::get(s).child_is(tau::wff_sometimes);
+			has_goal |= goal;
+			changed.emplace(s, goal
+				? tau::build_wff_sometimes(of_goal(tau::trim2(s)))
+				: tau::build_wff_always(change(tau::trim2(s))));
+		}
 		return changed.empty() ? fm
 			: rewriter::replace<node>(fm, changed);
 	};
 	auto at_their_step = [&](tref body) {
 		return pwr_fixed_at_their_step<node>(body, from); };
-	a = each_always(a, at_their_step), b = each_always(b, at_their_step);
+	auto as_it_is = [](tref body) { return body; };
+	a = each_statement(a, at_their_step, as_it_is);
+	b = each_statement(b, at_their_step, as_it_is);
 	trefs io_vars = reads(a);
 	const trefs of_b = reads(b);
 	io_vars.insert(io_vars.end(), of_b.begin(), of_b.end());
@@ -5290,17 +5300,23 @@ static compared_texts compared_after_every_past(tref a, tref b,
 		return tau::build_wff_or(tau::build_wff_neg(
 			is_on(0, relative_time_variable<node>(body))), body);
 	};
+	auto while_on = [&](tref body) {
+		return tau::build_wff_and(
+			is_on(0, relative_time_variable<node>(body)), body);
+	};
 	auto on_own_clock = [&](tref fm) {
 		if (!moved.empty()) fm = rewriter::replace<node>(fm, moved);
 		fm = shift_time_constraints<node>(fm, start - from);
-		return asked_from_step<node>(each_always(fm, once_on), start);
+		return asked_from_step<node>(each_statement(fm, once_on, while_on), start);
 	};
-	tref stays_on = tau::build_wff_always(tau::build_wff_or(
+	tref past = tau::build_wff_always(tau::build_wff_or(
 		tau::build_wff_ctn_lteq(tau::get(tau::ctnvar, std::string("t")),
 			tau::get_num(static_cast<size_t>(start))),
 		tau::build_wff_or(tau::build_wff_neg(is_on(1, "t")),
 			is_on(0, "t"))));
-	return { on_own_clock(a), on_own_clock(b), stays_on };
+	if (has_goal) past = tau::build_wff_and(past,
+		tau::build_wff_sometimes(is_on(0, "t")));
+	return { on_own_clock(a), on_own_clock(b), past };
 }
 
 // @p f at step @p t: each io variable read through a shift back from it, and
