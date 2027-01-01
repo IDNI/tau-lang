@@ -1550,7 +1550,7 @@ for each part.
 | The arena selected by the direct route, with the formula's own states, with flags stored as bits, or with the worst inputs | `ltl_game_own`, `ltl_game_bits`, `ltl_game_worst_inputs` |
 | A stronger statement won or a weaker statement lost in place of the original game | `ltl_game_stronger`, `ltl_game_weaker` |
 | Games that supplied moves on codes or on formula regions, including formulas that keep their quantifiers | `ltl_moves_codes`, `ltl_moves_formulas` |
-| The order of the comparisons in the tables, as the formula reads them or with those of one part close together | `ltl_order_as_read`, `ltl_order_by_parts` |
+| The order of the comparisons in the tables, as the formula reads them, with those of one part close together, or so with those that most parts read first | `ltl_order_as_read`, `ltl_order_by_parts`, `ltl_order_shared_first` |
 | A stronger statement that ends every wait at once, won in place of a formula with many waits | `ltl_waits_end_at_once` |
 | A rule whose steps do not depend on each other, played one step at a time or by its game | `ltl_steps_alone`, `ltl_steps_by_game` |
 
@@ -7643,6 +7643,8 @@ It does this also on steps where the specification has not changed. With
 `o1[0]:bv[1] = 1 && G(o3[t] = this[t])`, `this[0]` still holds the constraint on `o1[0]`, which
 step 0 has to meet, and from step 1 on it does not: the run played `o1[0]` as 1, which makes the
 constraint `T`.
+A rule for one step keeps both its guards until that step is over: `[t = 1] -> o1[t] = 1` stands in
+`this[1]` as `o1[t] = 1 || [t > 1] || [t < 1]`, which asks nothing of `o1[0]`.
 
 What the past operators of a running rule remember goes into the text when an update is taken, also
 for a rule that the update leaves alone. When `this[t]` is compared or given back to `u`, they begin
