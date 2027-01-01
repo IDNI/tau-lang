@@ -7877,8 +7877,8 @@ and `always o1[t-1]:bv[1] = 1` are refused. Both require `o1[s] = 1`.
 
 By default the run keeps the last 32 steps for updates. Set
 `revision-history-steps` before playing them, for example to 40 for a
-longer history or to 0 for all steps. An update that needs a value
-no longer kept is refused.
+longer history or to 0 for all steps. An update is refused where the set of
+its programs depends on a value that is no longer kept.
 
 * **An input the run skipped** has one unknown value at that step. That is a
   choice of this version: before, a comparison with it was false.
@@ -8175,7 +8175,7 @@ over the variable:
 |-------------------------------|----------------------------------------------------------------------------------------|
 | -w, --spec-size-warn          | warn when an updated specification exceeds this many characters (default 0; 0 = off) |
 |     --revision-by-rule        | an update takes the place of the rules of the outputs it speaks of, and the rules of the others hold on, in a specification that defines its outputs one after the other (off by default) |
-|     --revision-history-steps  | played steps kept for revisions (default 32, 0 keeps all). An update that needs an older value is refused |
+|     --revision-history-steps  | played steps kept for revisions (default 32, 0 keeps all). An update that depends on an older value is refused |
 | -Z, --pwr-semantic            | DEPRECATED, no effect: the default fast-mode pointwise revision revises (off by default) |
 | -t, --step-definitional-propagation | propagate the constants a step formula determines before its paths are enumerated, one path instead of 2^k for k guards reading them (on by default) |
 | -p, --block-max-splits        | no effect (default 0) |
