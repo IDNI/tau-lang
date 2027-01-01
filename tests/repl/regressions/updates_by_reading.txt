@@ -2686,3 +2686,34 @@ the_complement_has_a_path_for_each_skipped_bit
 	> run 2 steps G (i1[t]:bv[1] = 0 ? u[t] = 0 : u[t] = i0[t]) && G (o1[t]:bv[1] = 0)
 	> { o5[0]:bv[1] = (i7[-1]:bv[1] ^ i1[0]:bv[1]) }:tau' & { o1[0]:bv[1] = 1 }:tau
 	> F
+
+# A goal of an update is asked from the step on at which the update takes effect. At a
+# step before it both sides of `<->` are false, which met the goal, and it was lost.
+goal_that_only_a_step_before_the_update_would_meet
+	right no Updated specification
+	right o1 0 0 0 0
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && F ([t < 1] && (O ([t = 2] && o9[t]:bv[1] = 1) <-> [t = 0]))
+	> F
+	> F
+
+goal_that_only_a_step_before_the_update_would_meet_written_out
+	right no Updated specification
+	right o1 0 0 0 0
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && F ([t < 1] && (!(O ([t = 1] && o9[t]:bv[1] = 0)) || [t = 0]) && ([t != 0] || O ([t = 1] && o9[t]:bv[1] = 0)))
+	> F
+	> F
+
+goal_with_a_past_operator_that_the_first_step_of_the_update_meets
+	right o1 0 0 1 1
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && F ([t < 1] && (O ([t = 0] && o9[t]:bv[1] = 1) <-> [t = 0]))
+	> F
+	> F
