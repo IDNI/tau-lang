@@ -243,10 +243,6 @@ struct run_history {
 		return value(get_var_name<node>(v), read.get_ba_type(),
 			read.is_input_variable(), step);
 	}
-	bool has_stream(const std::string& name) const {
-		const auto it = columns.lower_bound({ name, 0, false });
-		return it != columns.end() && std::get<0>(it->first) == name;
-	}
 	void record(const std::string& name, size_t tid, bool input,
 		int_t step, tref v)
 	{
@@ -268,6 +264,12 @@ struct run_history {
 		for (auto it = columns.begin(); it != columns.end();) {
 			auto& c = it->second;
 			while (!c.at.empty() && c.first < step) {
+				if (c.at.front()) {
+					auto& had = forgotten[std::get<0>(it->first)];
+					if (had.empty() || had.back().second != c.first)
+						had.emplace_back(c.first, c.first);
+					++had.back().second;
+				}
 				release(c.at.front());
 				c.at.pop_front();
 				++c.first;
@@ -275,6 +277,13 @@ struct run_history {
 			if (c.at.empty()) it = columns.erase(it);
 			else ++it;
 		}
+	}
+	/// Whether the stream @p name had a value at @p step that is forgotten. At the other
+	/// steps without a value an input was skipped and an output was not there.
+	bool forgot(const std::string& name, int_t step) const {
+		const auto it = forgotten.find(name);
+		return it != forgotten.end() && std::ranges::any_of(it->second,
+			[step](const auto& x) { return x.first <= step && step < x.second; });
 	}
 	/// Undo the suffix starting at @p step.
 	void forget_from(int_t step) {
@@ -297,7 +306,7 @@ struct run_history {
 	size_t kept_values() const { return index.size(); }
 	void clear() {
 		columns.clear(); values.clear(); free_ids.clear();
-		index.clear(); kept_from_ = 0; given = false;
+		index.clear(); forgotten.clear(); kept_from_ = 0; given = false;
 	}
 private:
 	struct column {
@@ -337,6 +346,8 @@ private:
 		free_ids.push_back(id);
 	}
 	std::map<std::tuple<std::string, size_t, bool>, column> columns;
+	/// The stretches [from, to) of forgotten steps at which a stream had a value.
+	std::map<std::string, std::vector<std::pair<int_t, int_t>>> forgotten;
 	std::vector<slot> values;
 	std::vector<uint32_t> free_ids;
 	std::unordered_map<tref, uint32_t> index;
@@ -349,9 +360,6 @@ struct carried_past {
 	/// -1 for unknown, with the reason in failure.
 	int value = -1;
 	std::string failure;
-	/// The value where it is one for every value of the inputs that a step did not
-	/// read, else -1. `value` is the one with 0 for them.
-	int certain = -1;
 };
 
 template <NodeType node>
@@ -631,15 +639,9 @@ struct run_revision {
 	struct pending_compilation {
 		htref update, term;
 		std::vector<std::string> hidden;
-		/// Whether its reads of steps nobody played change no membership.
-		bool covered = false;
-		/// The set as it was given, where the update has the programs of it that fit
-		/// every value of an input that its step did not read.
+		/// The offer as it was given, where it reads an input that its step did not read.
 		htref over_unread;
 	} pending_;
-	/// The update last read from `u` or a text, and what it was typed as
-	/// (interpreter::keep_update_text).
-	std::pair<htref, htrefs> update_text_;
 
 	/// A compiled term can stand for its clauses in `this` only while
 	/// the revision keeps them whole, including the visible ones.
@@ -653,12 +655,15 @@ struct run_revision {
 	/// Keyed by the compilation's prefix (w_ps for the run, w_psup<n>_
 	/// for an update). Each term counts its steps from its own start.
 	std::map<std::string, written_term> written_terms_;
-	/// Only the last revision's candidate can reopen its hidden choices.
-	/// A later revision reads them at the values already chosen.
+	/// The game chose private constants for some statements. The rule leaves them
+	/// open: `this` shows it so, and a revision that can keep it chooses again.
+	/// Once a hidden stream of the statements was played the choice is fixed.
 	struct written_choice {
 		htref played, written;
-		bool missing = false; // the player no longer contains the candidate
-	} choices_written_;
+		htref told;     // what the steps before from say of the constants
+		int_t from = 0; // the first step that plays it
+	};
+	std::vector<written_choice> choices_written_;
 	/// The player takes the first way. Display and revision need every way.
 	std::vector<rule_ways> open_ways_;
 	/// Order of output streams where a specification is split by them.
@@ -678,9 +683,6 @@ struct run_revision {
 	/// Always read inputs that an update quoted in the spec may later
 	/// need at a negative position.
 	std::set<std::string> quoted_inputs_;
-	/// The past operators of the statements that the spec quotes: an update can be
-	/// asked about them when the steps they read are dropped.
-	std::vector<htref> quoted_past_;
 	/// A winning strategy assumes these choices. Steps and later
 	/// revisions must use the same values, keyed as the solver gave them.
 	std::vector<std::pair<htref, htref>> constants_;
@@ -709,24 +711,18 @@ struct run_step {
 		std::string stream;
 		int_t step;
 		htref value;
-		htref typed; ///< the text as typed, null where there is none
 	};
 	/// Only offers still in reach of the specification.
 	std::vector<offered_rule> offered_rules;
+	/// The run dropped the steps before this one, but for those that a rule still looked back
+	/// to. It never goes down.
+	int_t dropped_before_ = 0;
 	/// Distinct (value, text) pairs in arrival order. A delayed update
 	/// can still need the symbol order after its offer has expired.
 	std::vector<std::pair<htref, htref>> run_input_texts_;
 	/// Committed stream values (inputs read and outputs chosen), keyed by
 	/// io var at a time point; pruned to what a future step can read.
 	assignment<node> memory;
-	/// Cache carried tau values only beside the same specification.
-	assignment<node> carried_;
-	tref carried_beside_ = nullptr;
-	/// The rule asks about a carried value beyond handing it to u.
-	bool compares_updates_ = false;
-	/// The last step had no move agreeing with its own comparisons.
-	/// Revision still has to ask the offer about the move actually played.
-	bool compared_with_outputs_open_ = false;
 	run_history<node> history_;
 	/// Past operator, start and whether it belongs to an alternative.
 	/// Keep the operator alive alongside its value.
@@ -844,12 +840,9 @@ struct interpreter : live_registry<interpreter<node>>, private run_fixed<node>,
 	using run_call::last_update;
 	using typename run_step<node>::offered_rule;
 	using run_step<node>::offered_rules;
+	using run_step<node>::dropped_before_;
 	using run_step<node>::run_input_texts_;
 	using run_step<node>::memory;
-	using run_step<node>::carried_;
-	using run_step<node>::carried_beside_;
-	using run_step<node>::compares_updates_;
-	using run_step<node>::compared_with_outputs_open_;
 	using run_step<node>::history_;
 	using run_step<node>::past_carry_;
 	using run_step<node>::time_point;
@@ -862,7 +855,6 @@ private:
 	using run_revision<node>::spec_revision_;
 	using run_revision<node>::update_compiles_;
 	using run_revision<node>::pending_;
-	using run_revision<node>::update_text_;
 	using run_revision<node>::written_terms_;
 	using run_revision<node>::choices_written_;
 	using run_revision<node>::open_ways_;
@@ -871,7 +863,6 @@ private:
 	using run_revision<node>::first_steps_until_;
 	using run_revision<node>::lookback;
 	using run_revision<node>::quoted_inputs_;
-	using run_revision<node>::quoted_past_;
 	using run_revision<node>::constants_;
 	using run_revision<node>::constant_order_;
 	using run_revision<node>::quoted_spec_;
@@ -1082,20 +1073,7 @@ public:
 
 	/// @p typed is the text of @p value as it was typed, before a comparison was folded.
 	void record_offered_rule(const std::string& stream, int_t step,
-		const std::string& line, tref value, const htref& typed = {});
-
-	/// @brief The texts of which `u` made @p update at the step just taken, as they were
-	/// typed: the rule it took from an input, or each part of the meet it took, which say
-	/// it together. A literal can also carry its own source in @p carried.
-	/// Return no texts if any factor needed to reconstruct the update is missing.
-	trefs texts_as_typed(tref update, tref carried = nullptr);
-
-	/// @brief Keep @p texts, which say @p update together, for the plan of that update: its
-	/// reads of steps nobody played are asked for and decided as they were typed.
-	void keep_update_text(tref update, const trefs& texts) {
-		update_text_ = { tree<node>::geth(update), {} };
-		for (tref text : texts) update_text_.second.push_back(tree<node>::geth(text));
-	}
+		const std::string& line, tref value);
 
 	/// When u is zero, find a rule it could have carried, or null.
 	tref rule_not_carried() const;
@@ -1121,25 +1099,6 @@ public:
 	/// Only a committed update keeps the new streams. Return null for
 	/// a non-tau value and report compilation errors (docs/design/revision.md).
 	result<tref> update_specification(tref value);
-
-	/// Whether the running rules give way to the update @p part no further than to
-	/// @p whole, of whose programs it has some: those found for all values of the
-	/// inputs @p unread tells. The whole lies in its reading at any one value, so
-	/// it is enough that each way to meet one such reading takes from the rules
-	/// all that a way to meet the part takes. False also where that is not known.
-	bool takes_no_more_(const program_set_expr<node>& part,
-		const program_set_expr<node>& whole, const std::function<bool(tref)>& unread);
-
-	/// One literal of the update starting after the proposed or completed
-	/// move. A null result leaves a read for the missing-history check.
-	tref update_literal_at_step(tref fm, const std::function<tref(tref)>& current = {},
-		bool* needs_history = nullptr) const;
-
-	/// Resolve negative positions in a union or complement from history.
-	/// A literal that is empty or universal for every missing value still
-	/// gives 0 or 1. The whole set shares the inputs its steps did not read.
-	/// Warn and return null for another missing fixed step.
-	result<tref> with_steps_before(tref value, bool covered = false);
 
 	/// Until an input is needed the copy can predict the same steps without
 	/// I/O. Search at most @p within steps on that detached copy.
@@ -1305,9 +1264,9 @@ public:
 	step_missing missing_in_update_at(int_t start, bool dropped = true,
 		const trefs* reading = nullptr) const;
 
-	/// When false only fixed reads such as x[-k] reach before the update.
-	/// Keep _update_lookback_reads_run in test_repl-revision_pointwise.cmake in sync.
-	static constexpr bool update_lookback_reads_run = true;
+	/// Whether @p update, taken now, reads a sample before it that nobody knows: one of a
+	/// step that never was, an input that its step skipped, or one that the run forgot.
+	bool reads_unknown_sample(tref update) const;
 
 	/// Check missing steps for a starred read in an input taken directly by u.
 	step_missing missing_in_update_from(tref var, const std::string& text,
@@ -1409,10 +1368,19 @@ private:
 	static result<interpreter> play(tref spec, const io_context<node>& ctx);
 
 	void drop_pending_hidden_streams();
-	/// Restore the last candidate's symbolic choices.
-	tref with_choices_written(tref fm) const;
-	/// Intersect the visible clauses with the intact source terms on their
-	/// own clocks, taking the union over hidden bits. Mixing terms in one
+	/// @p fm with the choices of its plans open, with @p again those that a new
+	/// plan can make once more.
+	tref with_choices_written(tref fm, bool again = false) const;
+	using typename run_revision<node>::written_choice;
+	std::vector<written_choice> clauses_with_choices(tref fm, const assignment<node>& visible,
+		const assignment<node>& chosen, tref told) const;
+	tref with_steps_played(tref fm, bool ran = false) const;
+	tref played_until_now(tref fm, bool ran) const;
+	tref as_it_stands(tref fm) const;
+	/// The single statements of a specification, each as it stands at this step.
+	trefs standing_statements(tref fm) const;
+	/// Intersect the visible clauses with the source terms, on the clock of the
+	/// run and with what was played, taking the union over hidden bits. Mixing terms in one
 	/// clause, dropping clauses or fixing a prediction can invalidate that
 	/// substitution. Return null with a public reason if the projection is
 	/// unknown, or an empty reason if packing failed.
@@ -1473,7 +1441,7 @@ private:
 		/// Held choices followed by the new ones.
 		std::vector<std::pair<htref, htref>> constants;
 		io_context<node> ctx;
-		typename run_revision<node>::written_choice choices;
+		std::vector<typename run_revision<node>::written_choice> choices;
 		/// The accepted candidate before choosing any new user constants.
 		htref before_choices;
 		std::vector<rule_ways> ways;
@@ -1504,6 +1472,7 @@ private:
 	/// Preserve untouched rules alongside the ones the update defines.
 	tref written_rules_after(const update_plan& plan) const;
 	void keep_written_terms(tref planned, const update_plan& plan);
+	void keep_choices(tref planned, const update_plan& plan);
 	htref quoted_after(tref planned, const update_plan& plan) const;
 	std::optional<rules_given_way> change_of(
 		const typename update_plan::revised_part& part, tref& body, tref& by) const;
@@ -1512,7 +1481,8 @@ private:
 	std::string update_cost_text(const update_plan& plan) const;
 	/// Type and check the update once. Both division readings use the
 	/// same chosen constants. Only the stronger one can be committed.
-	result<update_plan> plan_update(tref update, bool verdict_only);
+	/// On a loss, @p over_unread names the text before closing the skipped inputs.
+	result<update_plan> plan_update(tref update, bool verdict_only, tref& over_unread);
 	/// Plan one update. Only a preview asks for losses, only update commits.
 	result<bool> check_update_(tref update, bool apply,
 		std::vector<lost_statement<node>>* lost = nullptr);
@@ -1602,54 +1572,34 @@ private:
 
 	std::set<std::string> stream_names_() const;
 
-	/// Give independent missing comparisons a representative truth.
-	/// With @p test_only just test coverage for a game or a set literal.
-	tref decide_missing_reads_(tref update, bool test_only = true);
+	/// Whether the clocks of @p update, a part of a game or of a set, and the values played
+	/// settle each read of a step that has no value.
+	bool settles_missing_reads_(tref update) const;
 
 	/// @brief The first read of the update @p own, on its own clock, that leaves a part of
 	/// it open at a step, where @p missing says which steps have no value.
 	zero_value first_open_read_(tref own, const step_missing& missing) const;
 
-	/// @brief What the next update finds at the steps before it. While
-	/// choosing a move, @p current supplies the step still to be played.
-	unplayed_steps<node> steps_before_(
-		const std::function<tref(tref)>& current = {}) const;
+	/// @brief What the next update finds at the steps before it.
+	unplayed_steps<node> steps_before_() const;
 
-	/// The missing comparison or discarded value on which the whole
-	/// update hangs. Return its checked reading in @p decided when it
-	/// needs to be put into the text before normalization. With @p settled no missing
-	/// comparison matters, as the set that @p text was compiled from was asked.
-	std::optional<typename unplayed_steps<node>::open_read> hangs_on_unplayed_(
-		tref text, tref* decided = nullptr, bool settled = false) const;
+	struct update_from_here;
 
-	/// @brief The update @p update as it was typed (keep_update_text), with its calls
-	/// written out and its stars decided; nullptr where there is no such text. The
-	/// formula to install can have lost a comparison that was typed.
-	result<tref> as_typed_(tref update, htref literal = {});
-
-	/// Refuse the update @p update, which hangs on the read @p on.
-	void refuse_unplayed_(report& to, tref update,
-		const typename unplayed_steps<node>::open_read& on);
+	/// @brief The set @p update, each text of it asked from its first step on
+	/// (unplayed_steps::at_first_step), with what the steps before it say, or the sample
+	/// that nobody knows on which it hangs.
+	result<update_from_here> with_steps_before_(const program_set_expr<node>& update) const;
 
 	/// First usable step for a relative read, zero for a fixed position.
 	int_t first_step_with_value_(tref v) const;
 
-	void refuse_missing_read_(report& to, tref update, tref read,
-		int_t step, bool dropped);
-	/// Refuse @p update, as no output fits each value of the input that @p read reads.
-	/// Where it has no program for any value of it, the input is not named.
-	void refuse_unread_input_(report& to, tref update, tref read);
-	/// The same for the value @p set. False where no value of an input would help.
-	bool refuse_unread_set_(report& to, tref set);
+	/// Refuse the update @p update, which hangs on the read @p on.
+	void refuse_missing_read_(report& to, tref update,
+		const typename unplayed_steps<node>::open_read& on);
+	/// Refuse @p offer, a text or a term, as no program fits each value of an input that its
+	/// step did not read. False where it has none for any value either.
+	bool refuse_unread_input_(report& to, tref offer);
 	void name_unread_input_(report& to, tref update, tref read);
-
-	/// Defer to revision for values that can reach u. Find carriers lazily.
-	tref carried_update(tref var, tref value,
-		std::optional<std::set<std::string>>& carriers) const;
-
-	/// Play from this vertex with each comparison of a carried value
-	/// constrained by the outputs of the same move where possible.
-	result<std::optional<solution<node>>> choose_update_move_();
 
 	/// Both callers have opened whole_or_nothing. Only the stream
 	/// reader has already looked for the specification input.
@@ -1690,13 +1640,10 @@ private:
 	std::vector<part_read> parts_read_by_revision();
 
 	/// Combine retained steps with carried values. An alternative may read
-	/// something the player never needed. With @p of_update so may the formula: an
-	/// input that its step did not read stays in it, and it gets no carried value
-	/// that hangs on such an input.
+	/// something the player never needed.
 	fold_run_history<node> history_reader(int_t anchor, int_t start,
 		int_t oldest, std::function<tref(tref, int_t)> guess,
-		bool open_way, bool of_update = false,
-		const std::function<tref(tref, int_t)>& sample = {}) const;
+		bool open_way) const;
 
 	/// Carry S and T while all reads are available and no other temporal
 	/// operators occur inside. Only then can a later revision reuse the
@@ -1707,8 +1654,7 @@ private:
 	/// beyond the steps kept. A way that the run does not play is ruled out
 	/// silently where a past operator of it needs a step without a value.
 	/// A failure of the LTL computation is passed on.
-	enum class past_of { running, update, open_way };
-	result<tref> read_history(tref fm, int_t anchor, past_of what);
+	result<tref> read_history(tref fm, int_t anchor, bool open_way = false);
 
 	/// A chosen constant can simplify away the last use of a live stream.
 	void keep_run_streams(subtree_map<node, size_t>& outs,
@@ -1818,16 +1764,9 @@ private:
 template <NodeType node>
 tref unpack_tau_constant(tref constant);
 
-/**
- * @brief An unrealizable program set is zero. For a comparison made
- * by @p run use the completed move. Leave unread values and an offer
- * compared with the outputs still open to revision.
- * @tparam node Tree node type.
- * @param value The committed value of u, possibly wrapped.
- * @return `true` when @p value is 0.
- */
+/// Ask the original value at its own step zero. An undecided test has no verdict.
 template <NodeType node>
-bool is_update_value_zero(tref value, const interpreter<node>* run = nullptr);
+result<bool> is_update_value_zero(tref value);
 
 /**
  * @brief Give @p work the update's share of the limits. A failure or

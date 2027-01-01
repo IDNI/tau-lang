@@ -1,11 +1,10 @@
-# The onces start with the update, where the clock of the run has passed 0.
-# So the first twelve never hold. The last one holds at the first step, where o1 is 0.
-# The update must write 1 from step 1 on.
+# The onces start with the update, and o1 stays 0. So the first twelve never hold. The last one
+# holds at the first step. The update must write 1 from step 1 on.
 twelve_open_past_values_need_no_product
 	right o2 x 1 1
 	> i0 : tau := in console
 	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 0)
-	> G (o2[t]:bv[1] = 1 <-> (O ([run = 0] && F ([t = 0] && o1[t]:bv[1] = 1)) || O ([run = 0] && F ([t = 1] && o1[t]:bv[1] = 1)) || O ([run = 0] && F ([t = 2] && o1[t]:bv[1] = 1)) || O ([run = 0] && F ([t = 3] && o1[t]:bv[1] = 1)) || O ([run = 0] && F ([t = 4] && o1[t]:bv[1] = 1)) || O ([run = 0] && F ([t = 5] && o1[t]:bv[1] = 1)) || O ([run = 0] && F ([t = 6] && o1[t]:bv[1] = 1)) || O ([run = 0] && F ([t = 7] && o1[t]:bv[1] = 1)) || O ([run = 0] && F ([t = 8] && o1[t]:bv[1] = 1)) || O ([run = 0] && F ([t = 9] && o1[t]:bv[1] = 1)) || O ([run = 0] && F ([t = 10] && o1[t]:bv[1] = 1)) || O ([run = 0] && F ([t = 11] && o1[t]:bv[1] = 1)) || O (o1[t]:bv[1] = 0)))
+	> G (o2[t]:bv[1] = 1 <-> (O ([t = 0] && F ([t = 0] && o1[t]:bv[1] = 1)) || O ([t = 0] && F ([t = 1] && o1[t]:bv[1] = 1)) || O ([t = 0] && F ([t = 2] && o1[t]:bv[1] = 1)) || O ([t = 0] && F ([t = 3] && o1[t]:bv[1] = 1)) || O ([t = 0] && F ([t = 4] && o1[t]:bv[1] = 1)) || O ([t = 0] && F ([t = 5] && o1[t]:bv[1] = 1)) || O ([t = 0] && F ([t = 6] && o1[t]:bv[1] = 1)) || O ([t = 0] && F ([t = 7] && o1[t]:bv[1] = 1)) || O ([t = 0] && F ([t = 8] && o1[t]:bv[1] = 1)) || O ([t = 0] && F ([t = 9] && o1[t]:bv[1] = 1)) || O ([t = 0] && F ([t = 10] && o1[t]:bv[1] = 1)) || O ([t = 0] && F ([t = 11] && o1[t]:bv[1] = 1)) || O (o1[t]:bv[1] = 0)))
 	> F
 	> F
 
@@ -29,15 +28,15 @@ twelve_once_rules_in_a_ring_keep_the_recorded_zeros
 	> F
 	> F
 
-# Both onces start with the update, where the clock of the run has passed 0. So neither ever holds.
+# Both onces ask about the first step of the update, where the run still writes o1 = 1. So the first
+# one holds from there on and the second one never.
 open_past_values_keep_the_update_step
-	open
 	right o1 0 1 0 0
-	right o2 x 0 0 0
+	right o2 x 1 1 1
 	right o3 x 0 0 0
 	> i0 : tau := in console
 	> run 4 steps G (u[t]:tau = i0[t]:tau) && G (o1[t]:bv[1] = 1 <-> [t = 1])
-	> G ((o2[t]:bv[1] = 1 <-> O ([run = 0] && F (o1[t]:bv[1] = 1))) && (o3[t]:bv[1] = 1 <-> O ([run = 0] && G (o1[t]:bv[1] = 0))))
+	> G ((o2[t]:bv[1] = 1 <-> O ([t = 0] && F (o1[t]:bv[1] = 1))) && (o3[t]:bv[1] = 1 <-> O ([t = 0] && G (o1[t]:bv[1] = 0))))
 	> F
 	> F
 	> F

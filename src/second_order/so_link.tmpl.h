@@ -818,7 +818,7 @@ struct linker : function_syntax<node> {
 				tau::get(io.value, parts), e.typed));
 			if (e.bits) row = this->bit_row(row);
 			return at(row, {}, {});
-		}, stream_choice);
+		});
 		// The fixed address bits give factors of one. Keep each such
 		// factor until inference has checked its written type.
 		for (tref x : z) {

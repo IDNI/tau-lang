@@ -549,8 +549,10 @@ template <NodeType node>
 result<std::optional<tref>> fixpoint_route_constants(tref fm);
 
 /**
- * @brief The values of the uninterpreted constants of @p fm for which the
- * system wins the game of @p fm: a formula over the constants alone.
+ * @brief Values of the uninterpreted constants of @p fm for which the
+ * system wins the game of @p fm: a formula over the constants alone, from
+ * which one winning assignment is chosen. Only a proved loss gives `F`. Never
+ * complement the formula to infer a loss: it need not hold every winning value.
  *
  * A constant is a symbol of the signature, one value for the whole run,
  * chosen before step 0 (README "Variables and uninterpreted constants").
@@ -565,11 +567,6 @@ result<std::optional<tref>> fixpoint_route_constants(tref fm);
  * @return The condition, `F` when the game is lost for every value, or
  * nullptr when the data game over formulas does not decide @p fm.
  */
-template <NodeType node>
-result<tref> ltl_constants_condition(tref fm);
-
-/// A sufficient region for choosing one winning assignment. Only a
-/// proved loss returns F. Never complement this region to infer a loss.
 template <NodeType node>
 result<tref> ltl_constant_witness(tref fm);
 
@@ -677,41 +674,6 @@ tref formula_for_pipeline(tref fm);
  */
 template <NodeType node>
 tref rewrite_past_over_future(tref fm, bool at_start);
-
-/**
- * @brief Write @p fm so that no past operator holds a future one, as far as
- * the rules reach. It has the same value at every step.
- *
- * What a past operator holds is known at its step then, and one bit
- * remembers it. With `F χ` or `G χ` inside, that bit depends on the steps to
- * come. For χ over the past, and W for `φ S a`:
- * - `O (a && F χ && …)` is `O a && F O (χ && O a) && …`, one more operator for
- *   each goal, where a case for each set of goals that hold later would make
- *   2^n for n goals. For `φ S` in place of `O`, `F O (…)` becomes
- *   `F (χ || φ S (χ && W))`;
- * - `φ S (a && G χ)` is `G χ && ((φ && χ) S (a && χ))`;
- * - `φ S (a && λ)` is `λ && φ S a` for a λ with one value at every step, as
- *   `G F χ` has;
- * - `φ S (a || b)` is `φ S a || φ S b`;
- * - `φ S (a U χ)` is `(a U χ) || φ S χ`, and so for a weak until;
- * - `φ S (a && (b R c))` is `φ S (b && W) || (W && (b R c))` with W for
- *   `(φ && c) S (a && c)`, and n releases one inside another take a past
- *   operator each and one more;
- * - `φ S a` with a φ over the future is `O a && !(!a S (!a && !φ))`;
- * - `φ S ψ` with both over the future is `ψ || φ && ((a && χ) S ψ)` for the φ
- *   `a && G χ && λ` with a λ that stays false once it is false, as `F χ` does.
- *
- * An operator stays as it is over an until with a condition or another goal
- * beside it, over a release with another goal beside it, with another φ over the
- * future beside such a ψ, and where two disjunctions over the future are joined
- * that hold more than one future operator: the forms without it can be larger
- * than what they replace.
- * @tparam node Tree node type.
- * @param fm Formula to write so.
- * @return The formula, @p fm itself when no past operator holds a future one.
- */
-template <NodeType node>
-tref past_apart_from_future(tref fm);
 
 /**
  * @brief The parts of a conjunction that share no output, for

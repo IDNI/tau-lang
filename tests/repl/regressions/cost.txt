@@ -1763,7 +1763,6 @@ an_update_visits_every_copy_of_a_missing_read
 # H starts with the update, so it asks the untils from there on, where a program can meet them. That the
 # run had none of o3 to o15 before does not matter.
 history_of_twelve_untils_reads_a_step_without_their_streams
-	open
 	flags --time-limit 5
 	right o1 0 1
 	right no no update was performed
@@ -1853,15 +1852,15 @@ squares_of_fourteen_bits_have_a_root
 	right T
 	> sat all x:bv[14] ex y:bv[14] (y * y = x * x)
 
-# realizable ... after is read as an update, so [run = 0] is the step the values were given for, where
-# the new o9 has none. x is 0, each condition takes its first side, and the innermost is decided by
-# o9[t] = x alone: refused, and it names the value.
+# realizable ... after is read as an update. At its first step o9 has no value one step before. x is
+# 0, each condition takes its first side, and the innermost is decided by o9[t-1] = x alone:
+# refused, and it names the value.
 answer_that_hangs_on_a_value_not_given_below_nested_conditions
 	flags --time-limit 5 --memory-limit 256
 	right refused
 	right text whose value was not given
 	right no time limit reached|memory limit reached
-	> realizable O ([run = 0] && (ex x:bv[2] (x = 0 && (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? ((o9[t]:bv[2] = x) ? x = 0 : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1)))) after o1[0]:bv[1] = 0
+	> realizable O ([t = 0] && (ex x:bv[2] (x = 0 && (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? (x = 0 ? ((o9[t-1]:bv[2] = x) ? x = 0 : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1) : x = 1)))) after o1[0]:bv[1] = 0
 
 # bv-solve-timeout bounds one bitvector question, and G (T || x) is G T, so the answer is T at once,
 # without a question about the product.

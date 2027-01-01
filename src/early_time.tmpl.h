@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include <unordered_map>
 #include <utility>
 
 #include "early_time.h"
@@ -68,6 +69,22 @@ inline step_set complement(const step_set& x) {
 	return r;
 }
 
+// The steps that those of @p from lead to, step by step, up or down. Each step on the way is
+// in @p on: with @p leaving all but the last one, else all but the first one.
+inline step_set lead_to(const step_set& from, const step_set& on, bool up, bool leaving) {
+	step_set all = from;
+	for (auto [a, b] : on.iv) {
+		if (up != leaving) { if (a) --a; }
+		else if (b != early_time_never) ++b;
+		const step_set met = intersect(from, { { { a, b } } });
+		if (met.iv.empty()) continue;
+		if (up) a = met.min();
+		else b = met.iv.back().second;
+		all = unite(all, { { { a, b } } });
+	}
+	return all;
+}
+
 // ── trees ──────────────────────────────────────────────────────────────────
 
 using tau_lang::op_of;
@@ -126,21 +143,61 @@ std::pair<step_set, step_set> truth_steps(tref w) {
 	return asked_of_the_step<node, truth_step_sets<node>>(w);
 }
 
+// The same with the clocks below temporal operators. With @p played, a past operator can
+// have been settled before step 0.
+template <NodeType node, bool played>
+struct temporal_truth_step_sets : truth_step_sets<node> {
+	using typename truth_step_sets<node>::value;
+	static constexpr bool enters_temporal = true;
+
+	// The steps of @p x from which it holds as far as the operator looks.
+	static step_set throughout(const step_set& x, bool past) {
+		if (x.iv.empty() || (!past && ltl_finite_semantics())) return x;
+		const auto& end = past ? x.iv.front() : x.iv.back();
+		return (past ? end.first == 0 : end.second == early_time_never)
+			? step_set{ { end } } : step_set::none();
+	}
+	// `a U b` and `a S b` are true where a step of b is come to through steps of a, and
+	// false where one without both is come to through steps without b, or none of b is come
+	// to. `a R b` is `!(!a U !b)`, `G b` is `!(T U !b)`.
+	static value temporal(size_t nt, size_t operands, const auto& of) {
+		const bool past = is_past_op(nt), negated = keeps_going(nt, operands - 1);
+		const bool weak = nt == tau_parser::wff_weak_until;
+		value a{ step_set::all(), step_set::none() }, b = of(operands - 1);
+		if (operands > 1) {
+			a = of(0);
+			if (negated) std::swap(a.first, a.second);
+		}
+		if (negated) std::swap(b.first, b.second);
+		value is{ lead_to(b.first, a.first, past, false),
+			lead_to(intersect(a.second, b.second), b.second, past, false) };
+		if (weak || (past && played)) is.first = unite(is.first, throughout(a.first, past));
+		if (!weak) is.second = unite(is.second, throughout(b.second, past));
+		if (negated) std::swap(is.first, is.second);
+		return is;
+	}
+};
+
 // The steps of @p C at which the truth of operand @p i of @p op matters. An operand of
 // `a && b` counts where the other one can be true, one of `a || b` where it can be false;
 // `a -> b` is `!a || b`. A branch of a conditional counts where the condition can choose it.
+// @p truth gives the steps at which a part can be true and those at which it can be false.
 template <NodeType node>
-step_set matters_at(const tree<node>& op, size_t i, const step_set& C) {
+step_set matters_at(const tree<node>& op, size_t i, const step_set& C, const auto& truth) {
 	using tau = tree<node>;
 	const auto nt = op.value.nt;
 	if (op.is(tau::wff_conditional)) {
 		if (i == 0) return C;
-		const auto [yes, no] = truth_steps<node>(op.first());
+		const auto [yes, no] = truth(op.first());
 		return intersect(C, i == 1 ? yes : no);
 	}
 	if (!is_connective(nt) || op.children_size() != 2 || operand_way(nt, 0) == 0) return C;
-	const auto [yes, no] = truth_steps<node>(op.child(1 - i));
+	const auto [yes, no] = truth(op.child(1 - i));
 	return intersect(C, op.is(tau::wff_and) == (operand_way(nt, 1 - i) > 0) ? yes : no);
+}
+template <NodeType node>
+step_set matters_at(const tree<node>& op, size_t i, const step_set& C) {
+	return matters_at<node>(op, i, C, truth_steps<node>);
 }
 
 // Return k for `x[t-k]`, zero for other offsets and hidden program-set
@@ -159,6 +216,13 @@ inline size_t past_start(size_t operand, bool played = false) {
 	return operand == 0 && !played ? 1 : 0;
 }
 
+// The steps at which operand @p i of the temporal operator @p op leaves it unsettled.
+template <NodeType node>
+step_set goes_on(const tree<node>& op, size_t i, const auto& truth) {
+	const auto [yes, no] = truth(op.child(i));
+	return keeps_going(op.value.nt, i) ? yes : no;
+}
+
 // Calls f(io_var, first step) on each read under n, n asked at the steps C.
 // With stop_at_past, the operands of past operators are not entered. enter(w,
 // C) says for each wff w, asked at the steps C, whether to go on below it. With
@@ -166,7 +230,7 @@ inline size_t past_start(size_t operand, bool played = false) {
 // or a trigger is asked at step 0 too.
 template <NodeType node, typename F, typename E>
 void walk(tref n, const step_set& C, bool stop_at_past, F& f, E& enter,
-	bool played)
+	bool played, const auto& truth)
 {
 	using tau = tree<node>;
 	const auto& t = tau::get(n);
@@ -174,7 +238,7 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f, E& enter,
 	if (t.is(tau::ba_constant) || t.is(tau::history)
 		|| t.is(tau::constraint)) return;
 	auto go = [&](tref c, const step_set& steps) {
-		walk<node>(c, steps, stop_at_past, f, enter, played); };
+		walk<node>(c, steps, stop_at_past, f, enter, played, truth); };
 	if (!t.is(tau::wff)) {
 		for (tref c : t.children()) go(c, C);
 		return;
@@ -184,25 +248,37 @@ void walk(tref n, const step_set& C, bool stop_at_past, F& f, E& enter,
 	tref o = op_of<node>(n);
 	if (!o || is_semantic_operator<node>(o)) return;
 	const auto& op = tau::get(o);
-	if (is_future_op(op.value.nt)) {
-		// A future operator can ask both operands from the first step on.
-		step_set later;
-		if (!C.iv.empty()) later.add(C.min(), early_time_never);
-		for (tref c : op.children()) go(c, later);
-		return;
-	}
-	if (is_past_op(op.value.nt)) {
-		if (stop_at_past) return;
-		// [t = 0] -> (a S b) asks only b, at 0.
-		for (size_t i = 0; i < op.children_size(); ++i) {
-			step_set earlier;
-			if (!C.iv.empty()) earlier.add(past_start(i, played), C.iv.back().second);
-			go(op.child(i), earlier);
-		}
+	if (is_temporal_op(op.value.nt)) {
+		const bool past = is_past_op(op.value.nt);
+		if (stop_at_past && past) return;
+		// From each step at which it is asked it goes on, or back, until an operand
+		// settles it. The last operand is asked at all these steps, the other one where
+		// the last leaves the operator open.
+		const size_t last = op.children_size() - 1;
+		const step_set open = goes_on<node>(op, last, truth);
+		const step_set asked = lead_to(C, last
+			? intersect(open, goes_on<node>(op, 0, truth)) : open, !past, true);
+		const size_t from = past ? past_start(0, played) : 0;
+		if (last) go(op.child(0),
+			intersect(intersect(asked, open), { { { from, early_time_never } } }));
+		go(op.child(last), asked);
 		return;
 	}
 	for (size_t i = 0; i < op.children_size(); ++i)
-		go(op.child(i), matters_at<node>(op, i, C));
+		go(op.child(i), matters_at<node>(op, i, C, truth));
+}
+template <NodeType node, typename F, typename E>
+void walk(tref n, const step_set& C, bool stop_at_past, F& f, E& enter,
+	bool played)
+{
+	// A part has the same two sets wherever the walk meets it.
+	std::unordered_map<tref, std::pair<step_set, step_set>> done;
+	using since_played = temporal_truth_step_sets<node, true>;
+	using from_the_start = temporal_truth_step_sets<node, false>;
+	auto truth = [&](tref w) {
+		return played ? asked_of_the_step<node, since_played>(w, done)
+			: asked_of_the_step<node, from_the_start>(w, done); };
+	walk<node>(n, C, stop_at_past, f, enter, played, truth);
 }
 
 // Of every read, even a covered one. No sets of steps are needed to find it.

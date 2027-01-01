@@ -33,12 +33,10 @@ reading_two_written_calls_are_not_one_call_at_x
 	> run 1 steps G (u[t] = i1[t] && o9[t]:bf<bv[1]>[1->1](0) = 1 && (u[t] = 1 <-> o3[t]:bv[1] = 1))
 	> ex x:bv[1] (x' & o9[-1]:bf<bv[1]>[1->1](0) | x & o9[-1]:bf<bv[1]>[1->1](1)) = 1
 
-# README, Steps without a value. "Tau refuses the update if the choice
-# matters." With the missing comparison true the new rule can play 1,
-# with it false the rule has no program. Keep the old 0.
+# The entry at 0 was played as 1, so x = 0 meets the comparison whatever the entry at 1 was.
 reading_wrapping_two_calls_in_a_choice_can_admit_an_update
-	right text no update was performed
-	right o1 0 0
+	right o1 0 1
+	right no no update was performed
 	> i1:tau := in console
 	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 1)
 	> G (o1[t]:bv[1] = 1) && (ex x:bv[1] (x' & o9[-1]:bf<bv[1]>[1->1](0) | x & o9[-1]:bf<bv[1]>[1->1](1)) = 1)

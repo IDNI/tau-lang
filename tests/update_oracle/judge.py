@@ -30,10 +30,6 @@ class Reader(Parser):
     bound = False
 
     def prefix(self):
-        clock = re.match(r'\s*\[\s*run\s*(<=|>=|!=|=|<|>)\s*(\d+)\s*\]', self.s[self.i:])
-        if clock:
-            self.i += clock.end()
-            return ('run', clock[1], int(clock[2]))
         if self.peek()[1] in ('ex', 'all'):
             quant = self.take()[1]
             self.take('x')
@@ -74,13 +70,17 @@ def statements(f):
     if any(g[0] in FUTURE for g in parts(body)):
         raise Unread('nested future operator')
     # README: "its time t must stand under a temporal operator".
-    if f[0] not in FUTURE + PAST and any(g[0] in ('t', 'con', 'run') for g in parts(f)):
+    if f[0] not in FUTURE + PAST and any(g[0] in ('t', 'con') for g in parts(f)):
         raise Unread('free time')
     # README: "There is no implicit always."
     return f if f[0] in FUTURE else ('initial', f)
 
 
 class Update(Judge):
+    # Whether each written comparison has a truth of its own at a step that never was
+    # (Specification), or that step one unknown value.
+    own_truths = False
+
     def __init__(self, text, past, definitions=(), *, keep=32):
         # README: "Tau writes out a call before checking an argument that reads back."
         # One-argument predicates applied to a stream read, with no recursive calls.
@@ -131,12 +131,12 @@ class Update(Judge):
         self.window = max(self.lags.values(), default=0)
         # Once the earliest relative read is in the update and the last
         # clock threshold is past, the exact date can no longer matter.
-        clocks = [g[2] for g in nodes if g[0] in ('con', 'run')]
+        clocks = [g[2] for g in nodes if g[0] == 'con']
         self.cap = self.delay + max(1, -min(offsets) + int(self.keep_zero),
                                     1 + max(clocks, default=0))
         if self.cap > 16 or len(self.names) > 4 or len(past) > 64:
             raise Undecided('outside the small trace budget')
-        # README: "its step 0", "run counts from the start of the run",
+        # README: "its step 0",
         # "o1[-1] is the value of the step that wrote the update."
         self.past = dict(enumerate(past, -len(past)))
         self.warm = self.oldest_seen() if any(g[0] in PAST for g in nodes) else 0
@@ -144,15 +144,24 @@ class Update(Judge):
         # steps, with 0 of every step. A key absent
         # from a row never existed. A present key names ONE sample, even
         # when several comparisons, offsets or past operators ask for it.
-        self.hidden = {(t, name) for t, row in self.past.items() for name, bit in row.items()
-                       if bit is None or (keep and t < -keep)}
+        self.skipped = {(t, name) for t, row in self.past.items() for name, bit in row.items()
+                        if bit is None}
+        gone = {(t, name) for t, row in self.past.items() for name in row
+                if keep and t < -keep} - self.skipped
         needed = set()
         for _, name, (base, offset), star in reads:
-            if not star:
-                dates = range(self.warm + offset, 0) if base == 't' else (offset,)
-                needed.update((t, name) for t in dates if t < 0)
-        self.gaps = any(name not in self.past.get(t, {}) for t, name in needed)
-        hidden = sorted(self.hidden & needed)
+            dates = range(self.warm + offset, 0) if base == 't' else (offset,)
+            needed.update((t, name) for t in dates if t < 0
+                          and (not star or (t, name) in gone))
+        self.never = {(t, name) for t, name in needed if name not in self.past.get(t, {})}
+        self.gaps = bool(self.never) and self.own_truths
+        # README: "A step before the run or before an output existed has one unknown
+        # value as well, and is treated as a discarded sample is."
+        if not self.own_truths:
+            for t, name in self.never:
+                self.past[t] = dict(self.past.get(t, {}), **{name: 0})
+            gone |= self.never
+        hidden = sorted((self.skipped | gone) & needed)
         if len(hidden) > 8:
             raise Undecided('too many unknown samples')
         self.unread = [key for key in hidden if self.past[key[0]][key[1]] is None]
@@ -187,10 +196,11 @@ class Update(Judge):
             if read[0] == 'io':
                 _, name, (base, offset), star = read
                 step = (t if base == 't' else 0) + offset
-                if name not in trace.get(step, {}) or (star and (step, name) in self.hidden):
+                if name not in trace.get(step, {}) or (
+                        star and (step, name) in self.skipped | self.never):
                     missing.append(star)
-        # README: each written comparison is true or false there on its
-        # own. Even x=x and x&0=0. The parser constructs
+        # README, of a specification: each written comparison is true or false there
+        # on its own. Even x=x and x&0=0. The parser constructs
         # a distinct tuple for each occurrence, kept alive by self.f.
         if False in missing:
             return id(f)
@@ -214,8 +224,8 @@ class Update(Judge):
                     return choices[key]
                 a, b = (self.term(x, trace, t, ('bv', 1)) for x in f[2:])
                 return (a == b) == (f[1] == '=')
-            if op in ('run', 'con'):
-                return tc_holds(f[1], t + (len(self.past) if op == 'run' else 0), f[2])
+            if op == 'con':
+                return tc_holds(f[1], t, f[2])
             if op == 'quant':
                 answers = []
                 for bit in (0, 1):
@@ -291,19 +301,13 @@ class Update(Judge):
         """Whether the value has a program after some past, as a comparison asks.
 
         README, Comparing updates. What a run has played is not asked. Past operators
-        begin at step 0, each sample read before it is one unknown bit, and the clock
-        `run` can have counted any number of steps.
+        begin at step 0, and each sample read before it is one unknown bit.
         """
         dates = {(t + f[2][1] if f[2][0] == 't' else f[2][1], f[1])
                  for f in parts(self.f) if f[0] == 'io' for t in range(self.window + 1)}
         before = sorted(key for key in dates if key[0] < 0)
         rows = {t: {} for t in range(min((t for t, _ in before), default=0), 0)}
-        # Beyond the last number that `run` is compared with its count no longer matters.
-        for n in range(2 + max((f[2] for f in parts(self.f) if f[0] == 'run'), default=-1)):
-            self.past = dict.fromkeys(range(-n, 0), {})
-            if any(self.game([past], 0, ())[0] == TAKEN for past in self.completions(rows, before)):
-                return True
-        return False
+        return any(self.game([past], 0, ())[0] == TAKEN for past in self.completions(rows, before))
 
     def depends(self, past, alternate):
         # README: refused where a choice of these values changes its truth
@@ -385,6 +389,12 @@ class Update(Judge):
             forced.append(dict(sorted(common)))
             reachable = {w for _, w in plays}
         return TAKEN, forced
+
+
+class Specification(Update):
+    """A text from step 0. README, Missing reads: a comparison that reads a step before
+    step 0 is true or false there on its own, at each place where it is written."""
+    own_truths = True
 
 
 class SeesPlayed(Update):

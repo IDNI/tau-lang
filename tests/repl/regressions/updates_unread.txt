@@ -297,7 +297,7 @@ unread_clock_unread_01
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 1 && (([t = 1]) -> o2[t]:bv[1] = i2[t]:bv[1]))
 	> F
-	> G (o1[t]:bv[1] = 0) && G ([run >= 2] -> (o3[t]:bv[1] = 0 <-> i2[t-2]:bv[1] = 1))
+	> G (o1[t]:bv[1] = 0) && G ([0 <= t] -> (o3[t]:bv[1] = 0 <-> i2[t-2]:bv[1] = 1))
 	> F
 	> F
 
@@ -344,13 +344,12 @@ unread_clock_taken_02
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && (([t = 1]) -> o2[t]:bv[1] = i2[t]:bv[1]))
 	> F
-	> G (o1[t]:bv[1] = 1) && G ([run >= 3] -> (o3[t]:bv[1] = 0 <-> i2[t-2]:bv[1] = 0))
+	> G (o1[t]:bv[1] = 1) && G ([1 <= t] -> (o3[t]:bv[1] = 0 <-> i2[t-2]:bv[1] = 0))
 	> F
 	> F
 
 # The once does not see the row before the update. The lookback reads it.
 unread_once_from_step_0_01
-	open
 	input i2 1 0 0
 	right text no update was performed
 	right text i2
@@ -358,13 +357,12 @@ unread_once_from_step_0_01
 	> i2:bv[1] := in file("i2")
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
-	> G (o1[t]:bv[1] = 1) && G ([t = 0] -> (o3[t]:bv[1] = 1 <-> (O ([run = 0] && i2[t]:bv[1] = 0) || i2[t-1]:bv[1] = 1)))
+	> G (o1[t]:bv[1] = 1) && G ([t = 0] -> (o3[t]:bv[1] = 1 <-> (O ([t < 1] && i2[t]:bv[1] = 0) || i2[t-1]:bv[1] = 1)))
 	> F
 	> F
 
 # The once does not see the row before the update. The lookback reads it.
 unread_once_from_step_0_02
-	open
 	input i2 1 0 1 1
 	right text no update was performed
 	right text i2
@@ -373,7 +371,7 @@ unread_once_from_step_0_02
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> F
-	> G (o1[t]:bv[1] = 1) && G ([t = 0] -> (o3[t]:bv[1] = 1 <-> (O ([run = 1] && i2[t]:bv[1] = 1) || i2[t-1]:bv[1] = 0)))
+	> G (o1[t]:bv[1] = 1) && G ([t = 0] -> (o3[t]:bv[1] = 1 <-> (O ([t < 1] && i2[t]:bv[1] = 1) || i2[t-1]:bv[1] = 0)))
 	> F
 	> F
 
@@ -387,7 +385,7 @@ unread_once_from_step_0_03
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 1)
 	> F
-	> G (o1[t]:bv[1] = 0) && G ([t = 0] -> (o3[t]:bv[1] = 0 <-> (O ([run = 1] && i2[t]:bv[1] = 1) || i2[t-1]:bv[1] = 1)))
+	> G (o1[t]:bv[1] = 0) && G ([t = 0] -> (o3[t]:bv[1] = 0 <-> (O ([t < 1] && i2[t]:bv[1] = 1) || i2[t-1]:bv[1] = 1)))
 	> F
 	> F
 
@@ -401,13 +399,12 @@ unread_once_from_step_0_04
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 1)
 	> F
-	> G (o1[t]:bv[1] = 0) && G ([t = 0] -> (o3[t]:bv[1] = 0 <-> (O ([run = 1] && i2[t]:bv[1] = 0) || i2[t-1]:bv[1] = 0)))
+	> G (o1[t]:bv[1] = 0) && G ([t = 0] -> (o3[t]:bv[1] = 0 <-> (O ([t < 1] && i2[t]:bv[1] = 0) || i2[t-1]:bv[1] = 0)))
 	> F
 	> F
 
 # The once begins with the first new input, so the unread row does not matter.
 unread_once_now_from_step_0_01
-	open
 	input i2 1 0 0
 	right no no update was performed|the rule was not applied
 	right o1 0 1 1
@@ -450,7 +447,6 @@ unread_once_now_from_step_0_03
 
 # The once begins with the first new input, so the unread row does not matter.
 unread_once_now_from_step_0_04
-	open
 	input i2 0 0 1
 	right no no update was performed|the rule was not applied
 	right o1 1 0 0
@@ -464,7 +460,6 @@ unread_once_now_from_step_0_04
 
 # One next output answers the inputs from step 0 of the update on.
 unread_ahead_from_step_0_01
-	open
 	input i2 1 0 1 0 1
 	right no no update was performed|the rule was not applied
 	right o1 0 0 0 1 1
@@ -480,7 +475,6 @@ unread_ahead_from_step_0_01
 
 # One next output answers the inputs from step 0 of the update on.
 unread_ahead_from_step_0_02
-	open
 	input i2 0 0 1
 	right no no update was performed|the rule was not applied
 	right o1 1 0 0
@@ -538,7 +532,6 @@ unread_historically_from_step_0_01
 
 # The history begins with the first new input, so the unread row does not matter.
 unread_historically_from_step_0_02
-	open
 	input i2 1 0 1 1
 	right no no update was performed|the rule was not applied
 	right o1 0 0 1 1
@@ -553,7 +546,6 @@ unread_historically_from_step_0_02
 
 # The history begins with the first new input, so the unread row does not matter.
 unread_historically_from_step_0_03
-	open
 	input i2 0 1 0 1 0
 	right no no update was performed|the rule was not applied
 	right o1 0 0 0 1 1
@@ -595,7 +587,6 @@ unread_since_from_step_0_01
 
 # The since has no witness before step 0 of the update.
 unread_since_from_step_0_02
-	open
 	input i2 0 1 0
 	right no no update was performed|the rule was not applied
 	right o1 0 1 1
@@ -624,7 +615,6 @@ unread_since_from_step_0_03
 
 # The since has no witness before step 0 of the update.
 unread_since_from_step_0_04
-	open
 	input i2 0 1 1 1 1
 	right no no update was performed|the rule was not applied
 	right o1 0 0 0 1 1
@@ -751,7 +741,7 @@ unread_quantifier_unread_02
 	> F
 	> F
 
-# Unless the two input tests cover both bits, a never-played comparison can decide.
+# Unless the two input tests cover both bits, a sample that never was can decide.
 unread_new_taken_01
 	input i2 1 1 0
 	right no no update was performed|the rule was not applied
@@ -763,7 +753,7 @@ unread_new_taken_01
 	> F
 	> F
 
-# Unless the two input tests cover both bits, a never-played comparison can decide.
+# Unless the two input tests cover both bits, a sample that never was can decide.
 unread_new_taken_02
 	input i2 1 0 0 1 0
 	right no no update was performed|the rule was not applied
@@ -777,7 +767,7 @@ unread_new_taken_02
 	> F
 	> F
 
-# Unless the two input tests cover both bits, a never-played comparison can decide.
+# Unless the two input tests cover both bits, a sample that never was can decide.
 unread_new_history_01
 	input i2 1 0 0 1
 	right text no update was performed
@@ -791,7 +781,7 @@ unread_new_history_01
 	> F
 	> F
 
-# Unless the two input tests cover both bits, a never-played comparison can decide.
+# Unless the two input tests cover both bits, a sample that never was can decide.
 unread_new_history_02
 	input i2 1 1 0 0 0
 	right text no update was performed

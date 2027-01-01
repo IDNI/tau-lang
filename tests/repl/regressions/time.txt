@@ -198,10 +198,15 @@ choice_of_a_constant_for_an_input_played_before_the_goal
 	right T
 	> realizable F ([t = 0] && i1[t-1]:bv[1] = <:c>:bv[1]) after i1[0]:bv[1] = 1
 
-# The 0 at step 0 witnesses once, and the 1 at step 1 is the last input.
+# The once begins at the first step of its own, where the input can be 1.
 goal_that_reads_a_played_input_and_an_earlier_one_through_once
-	right T
+	right F
 	> realizable F ([t = 0] && i1[t-1]:bv[1] = 1 && O (i1[t]:bv[1] = 0)) after i1[0]:bv[1] = 0 && i1[1]:bv[1] = 1
+
+# The 0 at step 0 witnesses once, and the 1 at step 1 is the last input.
+goal_that_reads_a_played_input_and_names_an_earlier_one_under_once
+	right T
+	> realizable F ([t = 0] && i1[t-1]:bv[1] = 1 && O (i1[t-2]:bv[1] = 0)) after i1[0]:bv[1] = 0 && i1[1]:bv[1] = 1
 
 # The next step is 33. Every value given after `after` counts, and the
 # guard makes step 0 the only input read.
@@ -3515,7 +3520,7 @@ two_goals_after_one_step
 	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
-	> G ([run = 1] && o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
+	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0 && o7[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
 
 # One goal that says the same at every step, in one disjunction.
 one_steady_goal_beside_a_value
@@ -3535,7 +3540,6 @@ two_goals_with_the_steady_one_beside_the_once
 
 # Control: the once starts with the value, where o5 and o6 are 0. So i1 is 0, whatever o7 is.
 two_goals_that_the_first_step_does_not_meet
-	open
 	flags --time-limit 20 --memory-limit 1024
 	right o1 1
 	> i1:tau := in console
@@ -3550,35 +3554,34 @@ goals_in_turn_below_a_once_over_a_long_chain_of_always_eventually
 	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
-	> G ([run >= 2] && o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F G F G F G F G F G F G F G F G F G F G F G F G F G F G F G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
+	> G (o5[t]:bv[1] = 0) && H (o6[t]:bv[1] = 0) && O ((F (o5[t]:bv[1] = 1) || o6[t]:bv[1] = 1) && (G F G F G F G F G F G F G F G F G F G F G F G F G F G F G F G F (o5[t]:bv[1] = 1) || o7[t]:bv[1] = 1))
 
-# After a past of one step the clock run is 1, so [run >= 1] holds in each of these
-# and the rest of the text decides whether the value has a program. It has one: o1 = 0.
+# In each of these the text decides whether the value has a program. It has one: o1 = 0.
 four_rules_turns_beside_an_invariant_inside_since_with_the_first_step
 	right o1 0
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
-	> (G [run >= 1]) && ((G (o2[t]:bv[1] = 1)) S ([t = 0] && (G F (o3[t]:bv[3] = 0)) && (all x:bv[3] F (o3[t]:bv[3] = x))))
+	> ((G (o2[t]:bv[1] = 1)) S ([t = 0] && (G F (o3[t]:bv[3] = 0)) && (all x:bv[3] F (o3[t]:bv[3] = x))))
 
 goals_of_width_1_beside_a_clock_of_two_with_the_first_step
 	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
-	> (G [run >= 1]) && (O (o2[t]:bv[1] = 1)) && (all x:bv[1] F (O (o3[t]:bv[1] != x && (O (o2[t]:bv[1] = 1)))))
+	> (O (o2[t]:bv[1] = 1)) && (all x:bv[1] F (O (o3[t]:bv[1] != x && (O (o2[t]:bv[1] = 1)))))
 	> F
 
 apart_once_with_a_future_for_each_word_after_two_steps_with_the_first_step
 	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
-	> (G [run >= 1]) && (O (o2[t]:bv[1] = 1)) && (all x:bv[4] ((F (o3[t]:bv[4] != x)) || (O (o3[t]:bv[4] != x && (O (o2[t]:bv[1] = 1))))))
+	> (O (o2[t]:bv[1] = 1)) && (all x:bv[4] ((F (o3[t]:bv[4] != x)) || (O (o3[t]:bv[4] != x && (O (o2[t]:bv[1] = 1))))))
 	> F
 
 goal_in_the_past_only_the_clock_with_the_first_step
 	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
-	> always (o2[t]:bv[1] = 0 && ([run >= 1]))
+	> always (o2[t]:bv[1] = 0)
 	> F
 
 # i3 is 1 at every other step, so sometimes i3 = 1 holds at each step, and o2 is (i3 = 1) since

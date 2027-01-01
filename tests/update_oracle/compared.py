@@ -32,53 +32,6 @@ from update_oracle.sets import BITS, CONSOLE, FILE, I, O, literal
 
 OUT = Path(__file__).resolve().parents[1] / 'repl/regressions/compared_judged.txt'
 SEED = 30122026
-# Questions whose right answer the program does not give yet, by the end of their name.
-OPEN = (
-    'except_step_1_h_direct',
-    'except_step_1_h_mirror',
-    'subset_step_1_s_unread_direct',
-    'subset_step_1_s_complement_mirror',
-    'equal_step_1_o_direct',
-    'equal_step_1_o_mirror',
-    'subset_always_1_o_unread_direct',
-    'subset_always_1_o_complement_mirror',
-    'subset_step_2_o_unread_direct',
-    'subset_step_2_o_complement_mirror',
-    'subset_always_2_h_unread_direct',
-    'subset_always_2_h_complement_mirror',
-    'equal_always_2_s_direct',
-    'equal_always_2_s_mirror',
-    'subset_step_3_h_unread_direct',
-    'subset_step_3_h_complement_mirror',
-    'equal_step_3_s_direct',
-    'equal_step_3_s_mirror',
-    'union_always_3_h_direct',
-    'union_always_3_h_mirror',
-    'xor_always_3_o_direct',
-    'xor_always_3_o_mirror',
-    'subset_always_3_s_unread_direct',
-    'subset_always_3_s_complement_mirror',
-    'missing_step_meet_2_direct',
-    'missing_step_meet_2_mirror',
-    'missing_step_equal_4_direct',
-    'missing_step_equal_4_mirror',
-    'missing_always_meet_2_direct',
-    'missing_always_meet_2_mirror',
-    'missing_always_equal_4_direct',
-    'missing_always_equal_4_mirror',
-    'quoted_step_subset_3_mirror',
-    'quoted_step_equal_4_direct',
-    'quoted_step_equal_4_mirror',
-    'quoted_always_subset_3_mirror',
-    'quoted_always_equal_4_direct',
-    'quoted_always_equal_4_mirror',
-    'dropped_apart_direct',
-    'dropped_apart_mirror',
-    'dropped_apart_before_the_run_direct',
-    'dropped_apart_before_the_run_mirror',
-    'unread_apart_direct',
-    'unread_apart_mirror',
-)
 WORDS = tuple(product(BITS, repeat=3))
 PROGRAMS = frozenset(range(1, 1 << len(WORDS)))
 # A word mask determines all programs realizing that column.
@@ -93,11 +46,12 @@ OTHER = 'i3:tau := in console'
 
 def members(col, rows):
     """Run the independent update judge's clock on each representative."""
-    mask = 0
-    for i, word in enumerate(WORDS):
-        if member(col, rows, tuple(dict(o1=b, i2=0, o2=0, o9=0) for b in word)):
-            mask |= 1 << i
-    return MEMBERS[mask]
+    def mask(other):
+        return sum(member(col, rows, tuple(dict(o1=b, i2=other, o2=other, o9=other) for b in word)) << i
+                   for i, word in enumerate(WORDS))
+    # No guard asks a new row of another stream.
+    assert mask(0) == mask(1)
+    return MEMBERS[mask(0)]
 
 
 def columns(texts, past, definitions, dropped):
@@ -114,21 +68,16 @@ def pasts(cols):
 
     README, Comparing updates. What a run has played is not asked. Past operators begin at
     step 0. Each sample that a value reads before it is one unknown bit, the same in all of
-    them. The clock `run` can have counted any number of steps, and does so in `cols`.
+    them.
     """
     before = sorted({(t + g[2][1] if g[2][0] == 't' else g[2][1], g[1])
                      for col in cols for g in parts(col.f) if g[0] == 'io' for t in range(3)})
     before = [key for key in before if key[0] < 0]
-    # Beyond the last number that `run` is compared with, its count no longer matters.
-    last = max([-1] + [g[2] for col in cols for g in parts(col.f) if g[0] == 'run'])
-    for n in range(last + 2):
-        for col in cols:
-            col.past = dict.fromkeys(range(-n, 0))
-        for bits in product(BITS, repeat=len(before)):
-            trace = {t: {} for t in range(-4, 0)}
-            for (t, name), bit in zip(before, bits):
-                trace[t][name] = bit
-            yield trace
+    for bits in product(BITS, repeat=len(before)):
+        trace = {t: {} for t in range(-4, 0)}
+        for (t, name), bit in zip(before, bits):
+            trace[t][name] = bit
+        yield trace
 
 
 def member(col, past, word):
@@ -137,10 +86,7 @@ def member(col, past, word):
     trace = past | {t: dict(row) for t, row in enumerate(word)}
     flags = col.blank
     for t in range(len(word)):
-        keys = {id(f): col.comparison(f, trace, t) for f in col.atoms}
-        # Nothing is missing: each sample before step 0 has a value.
-        assert all(k is None for k in keys.values())
-        flags = col.tick(flags, trace, t, keys, {})
+        flags = col.tick(flags, trace, t, {id(f): None for f in col.atoms}, {})
     return flags[0]
 
 
@@ -199,15 +145,16 @@ def guards(n, p, temporal, moving, flip):
     connective = ' || ' if temporal == 'O' else ' && '
     fixed = connective.join(f'i2[{"t" if moving else ""}-{k}]:bv[1] = {p ^ (n-k == flip)}'
                              for k in range(n, 0, -1))
-    test = f'lit({I})'
+    # At its own steps 0 to n-1 the past operator reads the same n rows.
+    test = f'lit(i2[t-{n}]:bv[1])'
     if flip is not None:
         # A nonconstant word distinguishes independent dates from one
         # guessed bit reused for the entire input stream.
-        test = f'([run != {flip}] <-> {test})'
+        test = f'([t != {flip}] <-> {test})'
     scan = {
-        'O': f'O ([run < {n}] && {test})',
-        'H': f'H ([run >= {n}] || {test})',
-        'S': f'([run >= {n}] || {test}) S ([run = 0] && {test})',
+        'O': f'O ([t < {n}] && {test})',
+        'H': f'H ([t >= {n}] || {test})',
+        'S': f'([t >= {n}] || {test}) S ([t = 0] && {test})',
     }[temporal]
     return f'({fixed})', f'({scan})', (f'lit(x:bv[1]) := x = {p}',)
 
@@ -276,9 +223,9 @@ def draws(rng):
                     row['o2'] = b if t == 0 else 1-b
             defs = ()
             if kind == 'quoted':
-                test = f'{O} = {b ^ int(j == 0)}'
-                pred = (f'O ([run = 0] && {test})', f'H ([run > 0] || {test})',
-                        f'([run > 0]) S ([run = 0] && {test})')[j % 3]
+                test = f'o2[t-{n+1}]:bv[1] = {b ^ int(j == 0)}'
+                pred = (f'O ([t = 0] && {test})', f'H ([t > 0] || {test})',
+                        f'([t > 0]) S ([t = 0] && {test})')[j % 3]
                 # The session definition expands inside the standing quote.
                 defs = (f'recall() := {pred}',)
                 z = 'recall()'
@@ -287,9 +234,9 @@ def draws(rng):
                 if j in (0, 3):
                     z = f'({z} || o2[-{n+1}]:bv[1] != {b})'
             else:
-                z = f'O ([run = 0] && o9[t]:bv[1] = {b})'
+                z = f'O ([t = 0] && o9[t-1]:bv[1] = {b})'
                 if j in (1, 3):
-                    z = f'({z} || O ([run = 0] && o9[t]:bv[1] != {b}))'
+                    z = f'({z} || O ([t = 0] && o9[t-1]:bv[1] != {b}))'
             if op == '<=':
                 guard = z if kind == 'quoted' else f'({z}) || {c}'
                 left, right = f'{c} -> {q}', f'({guard}) -> {q}'
@@ -320,15 +267,15 @@ def draws(rng):
         q, defs = f'{OUTBIT} = {b}', ()
         if kind == 'dropped':
             past = [dict(o2=b), dict(o2=1-b)]
-            c, d = f'o2[-2]:bv[1] = {p}', f'O ([run = 0] && {O} = {p})'
+            c, d = f'o2[-2]:bv[1] = {p}', f'O ([t = 0] && o2[t-2]:bv[1] = {p})'
         else:
             past = [dict(i2=None) for _ in range(2)]
             c, d, defs = guards(2, p, 'SH'[before], date == 0, rng.randrange(2))
         left, right = f'{c} && {q}', f'!({d}) && {q}'
         if kind == 'missing':
-            left = f'O ([run = 0] && o9[t]:bv[1] = {b}) && {left}'
+            left = f'O ([t = 0] && o9[t-1]:bv[1] = {b}) && {left}'
         if before:
-            right = f'O ([run = 0] && o1[t-1]:bv[1] = {p}) && {right}'
+            right = f'O ([t = 0] && o1[t-1]:bv[1] = {p}) && {right}'
         label = f'{kind}_apart' + ('_before_the_run' if before else '')
         yield label, '&', date, b, past, defs, (rule(left, date), rule(right, date)), kind
 
@@ -381,7 +328,8 @@ def twins(draw, rng):
     label, op, date, b, past, definitions, texts, kind = draw
     n, old = len(past), 1-b
     past = [dict(row, o1=old) for row in past]
-    dropped = [(-n, 'o2')] if kind == 'dropped' else []
+    # A step that never was is one unknown bit, as a discarded one is.
+    dropped = {'dropped': [(-n, 'o2')], 'missing': [(-1, 'o9')]}.get(kind, [])
     # Only the judge expands this zero-argument call. The actual question
     # keeps the definition and the quotation in the running specification.
     quoted = kind == 'quoted'
@@ -397,21 +345,20 @@ def twins(draw, rng):
         setup.append(OTHER)
     running = [f'{OUTBIT} = {old}']
     if kind in ('quoted', 'dropped'):
-        setup.insert(0, f'set revision-history-steps {n-1}')
+        setup.insert(0, f'set revision-history-steps {n - (kind == "dropped")}')
         running.append(f'([t = 0] ? {O} = {b} : {O} = {1-b})')
     first = 'u[t]' if compare and date is None else 'i1[t]'
     sources = [first, literal(texts[1]) if quoted else 'i3[t]']
     offered = [texts[0]] if quoted else texts
     idle = ['F'] * len(offered)
     fact = {
-        'unread': 'The fixed or shifted reads name unread rows of i2. The past operator begins after them.',
+        'unread': 'The fixed reads and the past operator ask the same unread rows of i2.',
         'complement': 'A program can miss both uniform replies on different paths.',
-        'missing': 'The past operator reads o9 where `run` is 0.' if compare
-            else 'The past operator begins later than the step at which it asks for o9.',
+        'missing': 'At its step 0 the past operator reads the step before the first o9.',
         'dropped': 'What the run played on o2 and discarded is not asked.' if compare
             else 'All reads of the discarded o2 share one bit.',
-        'quoted': 'The quotation reads o2 where `run` is 0.' if compare
-            else f'The past operator of recall() begins later than the step with o2[0] = {b}.',
+        'quoted': f'At its step 0 the past operator of recall() reads o2[-{n+1}].' if compare
+            else f'At its step 0 the past operator of recall() reads the step with o2[0] = {b}.',
     }[kind]
     if kind == 'complement':
         sources[0] += "'"
@@ -462,7 +409,7 @@ def twins(draw, rng):
         signal = 'o3 ' + ' '.join(['x'] * (n-1) + [str(int(truth))])
         side = f'{label}_{"mirror" if mirror else "direct"}'
         name = 'compared_judged_' + side
-        lines = [*(['open'] if side in OPEN else []), data, *('right ' + x for x in [signal, *checks]), *('> ' + s for s in prompts)]
+        lines = [data, *('right ' + x for x in [signal, *checks]), *('> ' + s for s in prompts)]
         comment = f'# {fact} {proof}'
         yield name, result, tuple(prompts), comment + '\n' + name + '\n\t' + '\n\t'.join(lines)
 
@@ -477,7 +424,7 @@ def corpus(seed):
             names.add(name)
             counts[result] += 1
             blocks.append(block)
-    assert counts == {'T': 32, 'F': 52, 'taken': 42, 'refused': 42}, counts
+    assert counts == {'T': 45, 'F': 39, 'taken': 36, 'refused': 48}, counts
     header = (f'# Generated by python3 -B tests/update_oracle/compared.py --seed {seed}\n'
               f"# {len(blocks)} questions. Comparisons on o3 give {counts['T']} T and {counts['F']} F. "
               f"Offers give {counts['taken']} taken and {counts['refused']} refused.\n"

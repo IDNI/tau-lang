@@ -1196,19 +1196,19 @@ empty_value_that_comes_in_with_the_clock_of_the_run
 	right o1 1 1 0
 	> i1:tau := in console
 	> run 3 steps always ((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)
-	> always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1))
+	> always (i2[t]:bv[1] = 1 && ([t < 2] -> o2[t]:bv[1] = 1))
 	> always i2[t]:bv[1] = 1
 	> always o2[t]:bv[1] = 1
 
-# The first three steps of whoever starts cover the first two of the run.
+# What holds at the first three steps holds at the first two.
 rule_that_comes_in_on_three_local_steps_implies_the_written_rule_on_two_of_the_run
 	right o1 1 1
 	> i1:tau := in console
-	> run 2 steps always ((i1[t] <= { always ([run < 2] -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)
+	> run 2 steps always ((i1[t] <= { always ([t < 2] -> o5[t]:bv[1] = 0) }:tau) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)
 	> always ([t < 3] -> o5[t]:bv[1] = 0)
 	> F
 
-# Without past operators and without [run < n], for comparison.
+# Without past operators and without a time constraint, for comparison.
 rule_that_comes_in_without_a_past_implies_the_written_rule
 	right o1 1 0
 	> i1:tau := in console
@@ -1240,24 +1240,24 @@ value_that_asks_an_input_to_be_1_is_empty
 
 value_that_asks_an_input_to_be_1_is_empty_beside_the_clock_of_the_run
 	right T
-	> valid { always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1)) }:tau = 0
+	> valid { always (i2[t]:bv[1] = 1 && ([t < 2] -> o2[t]:bv[1] = 1)) }:tau = 0
 
 value_that_asks_an_input_to_be_1_is_not_nonempty_beside_the_clock_of_the_run
 	right F
-	> sat { always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1)) }:tau != 0
+	> sat { always (i2[t]:bv[1] = 1 && ([t < 2] -> o2[t]:bv[1] = 1)) }:tau != 0
 
 value_that_asks_an_input_to_be_1_is_empty_beside_the_clock_of_the_run_in_a_run
 	right o1 1 1
-	> run 2 steps always (({ always (i2[t]:bv[1] = 1 && ([run < 2] -> o2[t]:bv[1] = 1)) }:tau = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)
+	> run 2 steps always (({ always (i2[t]:bv[1] = 1 && ([t < 2] -> o2[t]:bv[1] = 1)) }:tau = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0)
 
-# The first three steps of whoever starts cover the first two of the run, whatever the start.
+# What holds at the first three steps holds at the first two.
 first_three_local_steps_cover_the_first_two_of_the_run
 	right T
-	> valid { always ([t < 3] -> o1[t]:bv[1] = 0) }:tau <= { always ([run < 2] -> o1[t]:bv[1] = 0) }:tau
+	> valid { always ([t < 3] -> o1[t]:bv[1] = 0) }:tau <= { always ([t < 2] -> o1[t]:bv[1] = 0) }:tau
 
 first_two_steps_of_the_run_do_not_cover_three_local_ones
 	right F
-	> valid { always ([run < 2] -> o1[t]:bv[1] = 0) }:tau <= { always ([t < 3] -> o1[t]:bv[1] = 0) }:tau
+	> valid { always ([t < 2] -> o1[t]:bv[1] = 0) }:tau <= { always ([t < 3] -> o1[t]:bv[1] = 0) }:tau
 
 # No program copies i1 to o1 and always writes 0 there. The 20 unions on other outputs change nothing.
 empty_meet_beside_twenty_unions
@@ -1315,15 +1315,15 @@ four_intersections_at_a_limit_of_four
 	right T
 	> sat {G o1[t]:bv[1] = i1[t]:bv[1]}:tau & ({G o1[t]:bv[1] = 0}:tau ^ {G o1[t]:bv[1] = 1}:tau)' & ({G o2[t]:bv[1] = i1[t]:bv[1]}:tau | {G o2[t]:bv[1] = 1}:tau) != 0
 
-# From step 2 of the run on no program copies i2 to o2 and writes only 0 there. The 6 unions speak
-# of other outputs.
+# From step 2 on no program copies i2 to o2 and writes only 0 there. The 6 unions speak of other
+# outputs.
 update_empty_meet_beside_6_unions
 	right o1 1 1
 	slow
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
-	> { G ([run >= 2] -> o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G ([run >= 2] -> o3[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o3[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o4[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o4[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o5[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o5[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o6[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o6[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o7[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o7[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o8[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o8[t]:bv[1] = 1) }:tau) & { G ([run >= 2] -> o2[t]:bv[1] = 0) }:tau
+	> { G ([t >= 2] -> o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G ([t >= 2] -> o3[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o3[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o4[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o4[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o5[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o5[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o6[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o6[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o7[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o7[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o8[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o8[t]:bv[1] = 1) }:tau) & { G ([t >= 2] -> o2[t]:bv[1] = 0) }:tau
 	> F
 
 # No program copies i2 to o2 and writes only 0 there, whatever was played. Each of the 6 unions
@@ -1337,15 +1337,15 @@ value_that_looks_back_empty_meet_beside_6_unions
 	> { G (o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G (o3[t]:bv[1] = o3[t-1]:bv[1]) }:tau' | { G (o3[t]:bv[1] = 1) }:tau) & ({ G (o4[t]:bv[1] = o4[t-1]:bv[1]) }:tau' | { G (o4[t]:bv[1] = 1) }:tau) & ({ G (o5[t]:bv[1] = o5[t-1]:bv[1]) }:tau' | { G (o5[t]:bv[1] = 1) }:tau) & ({ G (o6[t]:bv[1] = o6[t-1]:bv[1]) }:tau' | { G (o6[t]:bv[1] = 1) }:tau) & ({ G (o7[t]:bv[1] = o7[t-1]:bv[1]) }:tau' | { G (o7[t]:bv[1] = 1) }:tau) & ({ G (o8[t]:bv[1] = o8[t-1]:bv[1]) }:tau' | { G (o8[t]:bv[1] = 1) }:tau) & { G (o2[t]:bv[1] = 0) }:tau
 	> F
 
-# From step 2 of the run on no program copies i2 to o2 and writes only 0 there. The 10 unions
-# speak of other outputs.
+# From step 2 on no program copies i2 to o2 and writes only 0 there. The 10 unions speak of other
+# outputs.
 update_empty_meet_beside_10_unions
 	right o1 1 1
 	slow
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
-	> { G ([run >= 2] -> o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G ([run >= 2] -> o3[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o3[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o4[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o4[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o5[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o5[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o6[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o6[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o7[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o7[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o8[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o8[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o9[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o9[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o10[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o10[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o11[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o11[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o12[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o12[t]:bv[1] = 1) }:tau) & { G ([run >= 2] -> o2[t]:bv[1] = 0) }:tau
+	> { G ([t >= 2] -> o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G ([t >= 2] -> o3[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o3[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o4[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o4[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o5[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o5[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o6[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o6[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o7[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o7[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o8[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o8[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o9[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o9[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o10[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o10[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o11[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o11[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o12[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o12[t]:bv[1] = 1) }:tau) & { G ([t >= 2] -> o2[t]:bv[1] = 0) }:tau
 	> F
 
 # No program copies i2 to o2 and writes only 0 there, whatever was played. Each of the 10 unions
@@ -1359,15 +1359,15 @@ value_that_looks_back_empty_meet_beside_10_unions
 	> { G (o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G (o3[t]:bv[1] = o3[t-1]:bv[1]) }:tau' | { G (o3[t]:bv[1] = 1) }:tau) & ({ G (o4[t]:bv[1] = o4[t-1]:bv[1]) }:tau' | { G (o4[t]:bv[1] = 1) }:tau) & ({ G (o5[t]:bv[1] = o5[t-1]:bv[1]) }:tau' | { G (o5[t]:bv[1] = 1) }:tau) & ({ G (o6[t]:bv[1] = o6[t-1]:bv[1]) }:tau' | { G (o6[t]:bv[1] = 1) }:tau) & ({ G (o7[t]:bv[1] = o7[t-1]:bv[1]) }:tau' | { G (o7[t]:bv[1] = 1) }:tau) & ({ G (o8[t]:bv[1] = o8[t-1]:bv[1]) }:tau' | { G (o8[t]:bv[1] = 1) }:tau) & ({ G (o9[t]:bv[1] = o9[t-1]:bv[1]) }:tau' | { G (o9[t]:bv[1] = 1) }:tau) & ({ G (o10[t]:bv[1] = o10[t-1]:bv[1]) }:tau' | { G (o10[t]:bv[1] = 1) }:tau) & ({ G (o11[t]:bv[1] = o11[t-1]:bv[1]) }:tau' | { G (o11[t]:bv[1] = 1) }:tau) & ({ G (o12[t]:bv[1] = o12[t-1]:bv[1]) }:tau' | { G (o12[t]:bv[1] = 1) }:tau) & { G (o2[t]:bv[1] = 0) }:tau
 	> F
 
-# From step 2 of the run on no program copies i2 to o2 and writes only 0 there. The 14 unions
-# speak of other outputs.
+# From step 2 on no program copies i2 to o2 and writes only 0 there. The 14 unions speak of other
+# outputs.
 update_empty_meet_beside_14_unions
 	right o1 1 1
 	slow
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
 	> run 2 steps always (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && ((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0))
-	> { G ([run >= 2] -> o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G ([run >= 2] -> o3[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o3[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o4[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o4[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o5[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o5[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o6[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o6[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o7[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o7[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o8[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o8[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o9[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o9[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o10[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o10[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o11[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o11[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o12[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o12[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o13[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o13[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o14[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o14[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o15[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o15[t]:bv[1] = 1) }:tau) & ({ G ([run >= 2] -> o16[t]:bv[1] = 0) }:tau | { G ([run >= 2] -> o16[t]:bv[1] = 1) }:tau) & { G ([run >= 2] -> o2[t]:bv[1] = 0) }:tau
+	> { G ([t >= 2] -> o2[t]:bv[1] = i2[t]:bv[1]) }:tau & ({ G ([t >= 2] -> o3[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o3[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o4[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o4[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o5[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o5[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o6[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o6[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o7[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o7[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o8[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o8[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o9[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o9[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o10[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o10[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o11[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o11[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o12[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o12[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o13[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o13[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o14[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o14[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o15[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o15[t]:bv[1] = 1) }:tau) & ({ G ([t >= 2] -> o16[t]:bv[1] = 0) }:tau | { G ([t >= 2] -> o16[t]:bv[1] = 1) }:tau) & { G ([t >= 2] -> o2[t]:bv[1] = 0) }:tau
 	> F
 
 # No program copies i2 to o2 and writes only 0 there, whatever was played. Each of the 14 unions
@@ -1383,7 +1383,6 @@ value_that_looks_back_empty_meet_beside_14_unions
 
 # o5, o6 and o7 are 0 at every step of the value, so the once never holds. So i1 is 0 and o1 is 1.
 a_goal_inside_another_goal_of_a_value_is_never_met
-	open
 	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
@@ -1391,7 +1390,6 @@ a_goal_inside_another_goal_of_a_value_is_never_met
 
 # The same with the goals the other way round.
 a_goal_inside_another_goal_of_a_value_is_never_met_swapped
-	open
 	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
@@ -1399,7 +1397,6 @@ a_goal_inside_another_goal_of_a_value_is_never_met_swapped
 
 # The once starts with the value, where o5, o6 and o7 are 0. So i1 is 0.
 one_goal_twice_in_a_value_that_its_first_step_does_not_meet
-	open
 	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
@@ -1407,7 +1404,6 @@ one_goal_twice_in_a_value_that_its_first_step_does_not_meet
 
 # Control: no goal inside the once.
 once_in_a_value_that_its_first_step_does_not_meet
-	open
 	right o1 1
 	> i1:tau := in console
 	> run 1 steps G (((i1[t] = 0) ? o1[t]:bv[1] = 1 : o1[t]:bv[1] = 0) && u[t] = i1[t])
@@ -1562,7 +1558,6 @@ once_beside_the_opposite_in_an_output
 
 # The same on u.
 once_beside_the_opposite_in_u
-	open
 	right o3 1
 	> run 1 steps G (u[t]:tau = { O (o2[t]:bv[1] = 1) && G (o2[t]:bv[1] = 0) }:tau && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 
@@ -1574,29 +1569,26 @@ once_in_a_specification_starts_at_step_0
 # The same on another output.
 value_that_only_the_empty_past_gives_a_program_is_not_0
 	right T
-	> sat G (o4[t]:tau = { F ([run < 1] && o2[t]:bv[1] = 1) }:tau && o4[t] != 0)
+	> sat G (o4[t]:tau = { F ([t < 1] && o2[t]:bv[1] = 1) }:tau && o4[t] != 0)
 
-# Where the clock of the run has passed 1 at the first step of the value, the since never starts. Then
-# o2[-1] = 1 and a 1 at every step meet both rules.
+# At step 0 the since does not hold, so o2 is 1 there and, by the first rule, at every step. At step
+# 1 the since holds and asks for a 0. So no program meets both rules.
 a_since_needs_a_reset_between_its_clock_and_the_fixed_bit
-	open
-	right T
-	> sat { G (o2[t]:bv[1] = o2[-1]:bv[1]) && G (((o2[t]:bv[1] = 1) S [run = 1]) <-> (o2[t]:bv[1] = 0)) }:tau != 0
+	right F
+	> sat { G (o2[t]:bv[1] = o2[-1]:bv[1]) && G (((o2[t]:bv[1] = 1) S [t = 1]) <-> (o2[t]:bv[1] = 0)) }:tau != 0
 
 # The same as an offer in a run.
 a_live_offer_needs_a_reset_between_its_clock_and_the_fixed_bit
-	open
-	right o1 1
+	right o1 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] != 0) <-> o1[t]:bv[1] = 1))
-	> G (o2[t]:bv[1] = o2[-1]:bv[1]) && G (((o2[t]:bv[1] = 1) S [run = 1]) <-> (o2[t]:bv[1] = 0))
+	> G (o2[t]:bv[1] = o2[-1]:bv[1]) && G (((o2[t]:bv[1] = 1) S [t = 1]) <-> (o2[t]:bv[1] = 0))
 
-# The clock of the run can stand at 2 or 3 at step 0 of the value. Then the since never starts, and a 1 at
-# every step meets both rules.
+# [t < 0] holds at no step, so the since never starts, and a 1 at every step meets both rules where
+# o2[-1] is 1.
 a_since_need_not_reset_where_the_clock_has_passed_its_step
-	open
 	right T
-	> sat { G ([t = 0] -> [run < 4]) && G (o2[t]:bv[1] = o2[-1]:bv[1]) && G (((o2[t]:bv[1] = 1) S [run = 1]) <-> (o2[t]:bv[1] = 0)) }:tau != 0
+	> sat { G (o2[t]:bv[1] = o2[-1]:bv[1]) && G (((o2[t]:bv[1] = 1) S [t < 0]) <-> (o2[t]:bv[1] = 0)) }:tau != 0
 
 # The once starts with the value, where o2 is 0. It does not see the steps before.
 once_has_no_date_before_three_fixed_zeroes
@@ -1608,34 +1600,31 @@ once_reading_ahead_does_not_reach_a_past_date
 	right F
 	> sat { G ([t = 0] -> O (o2[t+1]:bv[1] = 1)) && o2[-1]:bv[1] = 0 && o2[0]:bv[1] = 0 && o2[1]:bv[1] = 0 }:tau != 0
 
-# At step 0 of the value the once holds by itself, whatever o2[0] is, and the clock of the run can have
-# passed 0 there.
+# At step 0 of the value the once holds by itself, whatever o2[0] is.
 a_fixed_first_reply_below_once_is_shared_with_the_new_word
-	open
 	right T
-	> sat { G ([run >= 1]) && G ([t = 0] -> O (o2[t]:bv[1] = o2[0]:bv[1])) }:tau != 0
+	> sat { G ([t = 0] -> O (o2[t]:bv[1] = o2[0]:bv[1])) }:tau != 0
 
 # A once in a value sees no step before its step 0. So [t < 0] never holds under it.
 nested_onces_count_no_step_before_local_zero
 	right F
-	> sat { G ([t = 0] -> O ([t < 0] && o2[t]:bv[1] = 0 && O (o2[t] = 1 && O (o2[t] = 0 && O (o2[t] = 1 && [run = 0]))))) }:tau != 0
+	> sat { G ([t = 0] -> O ([t < 0] && o2[t]:bv[1] = 0 && O (o2[t] = 1 && O (o2[t] = 0 && O (o2[t] = 1 && [t = 0]))))) }:tau != 0
 
 # The once sees no step before the value, so [t < 0] never holds under it.
 local_negative_time_cannot_reach_run_one_after_one_row
 	right F
-	> sat { G ([t = 0] -> ([run = 1] && O ([t < 0] && [run = 1]))) }:tau != 0
+	> sat { G ([t = 0] -> O ([t < 0])) }:tau != 0
 
-# The clock of the run is 1 at the first step of the first value, and its once sees no step before. So
-# [run = 0] never holds there and the value is 0.
+# The once in the first value sees no step before it. So [t < 0] never holds there and the value is
+# 0.
 once_in_a_value_after_step_0_of_the_run_sees_no_step_0
 	right T
-	> valid { G ([t = 0] -> ([run = 1] && O ([run = 0] && i2[t-1]:bv[1] = 1))) }:tau & { i2[-2]:bv[1] = 0 }:tau = 0
+	> valid { G ([t = 0] -> O ([t < 0] && i2[t-1]:bv[1] = 1)) }:tau & { i2[-2]:bv[1] = 0 }:tau = 0
 
-# The clock of the run is 1 at the first step of the value, and the once sees no step before it. So
-# [run = 0] never holds there.
+# The same with a sample one step further back.
 once_has_no_date_before_the_first_step_of_a_value
 	right F
-	> sat { G ([t = 0] -> ([run = 1] && O ([run = 0] && i2[t-1]:bv[1] = 1))) }:tau & { i2[-3]:bv[1] = 0 }:tau != 0
+	> sat { G ([t = 0] -> O ([t < 0] && i2[t-1]:bv[1] = 1)) }:tau & { i2[-3]:bv[1] = 0 }:tau != 0
 
 # The trigger starts with the value, so at step 0 it asks for o2[0] = 1 alone.
 trigger_in_a_value_sees_no_failure_before_local_zero

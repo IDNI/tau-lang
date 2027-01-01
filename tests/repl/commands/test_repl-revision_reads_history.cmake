@@ -208,12 +208,12 @@ revision_reads_history(stream_new_to_run_guarded
 
 # Read two steps back, the first two steps of the update name i9[0] and i9[1],
 # which the run does not have, and o2 depends on them: the update is refused.
-# The message names the step and the guard `[t >= 2]`, which stands inside the
-# past operator. With it, written `[t > 1]`, o2 follows i9[2] = 1 from step 4 on.
+# The message names the guard `[t > 1]`, which stands inside the past operator.
+# With it o2 follows i9[2] = 1 from step 4 on.
 revision_reads_history(stream_new_to_run_two_steps_back
 	"${_u} && ${_o1}" 5
 	"F.\\n0\\nG(((o2[t]:bv[1] = 1) <-> O(i9[t-2]:bv[1] != 0)) && (o3[t]:bv[1] = i9[t]:bv[1])).\\n0\\nF.\\n0\\nF.\\n0\\nF.\\n0\\n"
-	"depends on i9 at step [01], [^\n]*guard the read inside the past operator, as in O\\(\\[t >= 2\\] && [^\n]*\n[^\n]*no update was performed.*Execution step: 4"
+	"the update reads an input at a step at which the run did not read it[^\n]*guard the read, as in \\[t > 1\\] -> [^\n]*no update was performed[^\n]*i9\\[0\\].*Execution step: 4"
 	"${_no_o2}")
 revision_reads_history(stream_new_to_run_two_steps_back_guarded
 	"${_u} && ${_o1}" 5
@@ -302,7 +302,7 @@ function(_steps var o1 o4 o2)
 			# the update, then the verdict of the revision
 			string(APPEND re "[^\n]*\n.*")
 			if(o2 STREQUAL "-")
-				string(APPEND re "no update was performed[^\n]*\n")
+				string(APPEND re "the rule was not applied[^\n]*\n")
 			else()
 				string(APPEND re "Updated specification")
 			endif()
@@ -434,27 +434,3 @@ add_multiline_repl_test(revision_reads_history-typed_update_is_another_than_the_
 	"o7\\[1\\] := 0\n.*o7\\[2\\] := 1\n"
 	STDIN "run 3 steps always (u[t]:tau = i1[t]:tau && ([t < 1] && o7[t]:bv[1] = 0 || [t >= 1] && (o7[t]:bv[1] = 1 <-> u[t-1]:tau = i2[t]:tau)))\\nalways (o9[t]:bv[1] = 1 || once ([t >= 1] && o9[t-1]:bv[1] = 1))\\nF\\nalways (o9[t]:bv[1] = 0 || once ([t >= 1] && o9[t-1]:bv[1] = 1))\\nF\\nF\\nq\\nq\\n"
 	FAIL_REGEX "Error|No valid witness" REQUIRES bv)
-
-# Known fault: a past operator of an update that is taken sees the steps that the
-# run played before the update. It begins at step 0 of the update.
-tau_repl_open(
-	revision_reads_history-once_does_not_read_the_step_before
-	revision_reads_history-not_equal_from_the_step_before
-	revision_reads_history-spelled_i2_t_1__bv_1____0
-	revision_reads_history-spelled___i2_t_1__bv_1____1_
-	revision_reads_history-spelled_i2_t_1__bv_1____1
-	revision_reads_history-order_from_the_step_before
-	revision_reads_history-from_the_step_before_negated
-	revision_reads_history-from_the_step_before_spelled_out
-	revision_reads_history-once_of_a_lookback_reads_no_step_further_back
-	revision_reads_history-from_the_step_before_starred
-	revision_reads_history-time_constraint_on_update_clock
-	revision_reads_history-stream_new_to_run
-	revision_reads_history-stream_new_to_run_two_steps_back
-	revision_reads_history-read_ahead_once_does_not_read_the_step_before
-	revision_reads_history-read_ahead_historically_does_not_read_the_step_before
-	revision_reads_history-once_over_future_held_before_the_update
-	revision_reads_history-once_over_future_held_before_the_update_bv2
-	revision_reads_history-historically_over_future_failed_before_the_update
-	revision_reads_history-once_held_before_the_update_unrealizable
-	revision_reads_history-once_over_future_held_before_the_update_as_bounds)

@@ -670,7 +670,7 @@ bool constrains_inputs_alone(tref rule) {
 // question that outgrows its share leaves the general reason. @p i is the run
 // that did not carry @p value.
 template <NodeType node>
-update_refusal refusal_of(tref rule, tref value = nullptr,
+update_refusal refusal_of(tref rule, tref value = nullptr, tref zero = nullptr,
 	interpreter<node>* i = nullptr)
 {
 	using tau = tree<node>;
@@ -681,22 +681,21 @@ update_refusal refusal_of(tref rule, tref value = nullptr,
 	auto reason = [&] {
 		if (value) {
 			rule = unpack_tau_constant<node>(value);
-			if (!is_update_value_zero<node>(value)) {
-				// The rule can look back at a sample that no step has. Then
-				// u is 0 for the reason the same update() would give. A past
-				// operator is not asked: whether the rule hangs on it can be
-				// a longer question than the step was.
-				if (!i || !rule || holds_past_operator<node>(rule)
-					|| !(has_lookback<node>(rule)
-						|| any_read<node>(rule, fixed_before_start<node>)))
-					return update_refusal::not_taken;
-				const ltlsynt_question_scope small(ltlsynt_side_question);
-				const data_game_work_scope quick(size_t{1} << 20);
-				bool missing = false;
-				i->update_literal_at_step(rule, {}, &missing);
-				if (!missing || i->can_extend(rule).value_or(true))
-					return update_refusal::not_taken;
-				if (i->last_update.reason) return *i->last_update.reason;
+			if (!zero || !tau::subtree_equals(value, zero)) {
+				const auto empty = is_update_value_zero<node>(value);
+				if (!empty.has_value()) return update_refusal::failed;
+				if (!empty.value()) {
+					// It could not be kept either where it hangs on a sample that nobody
+					// knows. A past operator is not asked: that can be a longer question
+					// than the step was.
+					if (!rule || holds_past_operator<node>(rule)
+						|| !i->reads_unknown_sample(rule))
+						return update_refusal::not_taken;
+					const ltlsynt_question_scope small(ltlsynt_side_question);
+					const data_game_work_scope quick(size_t{1} << 20);
+					return i->can_extend(rule).value_or(true) ? update_refusal::not_taken
+						: i->last_update.reason.value_or(update_refusal::not_taken);
+				}
 			}
 		}
 		if (!rule || tau::get(rule).equals_F())
@@ -817,13 +816,11 @@ result<std::map<stream_at, std::string>> api<node>::finish_step(
 	}
 
 	i.update_after_step(output.value(), r,
-		[&](report&& why) { r.append(std::move(why)); }, [&](tref rule) {
+		[&](report&& why) { r.append(std::move(why)); }, [&](tref rule, tref zero) {
 			if (rule) complete_refusal<node>(i, rule);
-			else if (i.last_update.status == update_status::refused) {
-				TAU_LOG_DEBUG << "The update was refused as it was read";
-			} else if (tref offered = i.rule_not_carried())
+			else if (tref offered = i.rule_not_carried())
 				i.last_update = update_result::refused(i.spec_revision(),
-					refusal_of<node>(nullptr, offered, &i));
+					refusal_of<node>(nullptr, offered, zero, &i));
 		});
 	if (r.has_error()) return r;
 	return r.with_assert_check_value(std::move(outputs));
@@ -921,8 +918,6 @@ result<std::map<stream_at, std::string>> api<node>::step(
 			size_t type_id = i.ctx.type_of(canonize<node>(step_input));
 			missing_in_update_scope update_text(i.missing_in_update_from(
 				step_input, input_value, i.time_point + 1, step_inputs));
-			htref typed;
-			const update_as_typed_scope typed_text(keep_text_in<node>(typed));
 			auto reject = [&](result<tref>& r, bool is_open) -> result<tref> {
 				if (is_open) {
 					return r.with_assert_check_error(code::invalid_argument,
@@ -940,7 +935,7 @@ result<std::map<stream_at, std::string>> api<node>::step(
 					 {label::time_point, sa.time_point}});
 			};
 			TAU_TRY(tref c, i.read_value(step_input, input_value, type_id, reject));
-			i.record_offered_rule(sa.name, i.time_point, input_value, c, typed);
+			i.record_offered_rule(sa.name, i.time_point, input_value, c);
 			values[step_input] = c;
 		}
 		TAU_LOG_DEBUG << "Input values of the step at time point "
@@ -1125,17 +1120,13 @@ result<T> api<node>::ask_of_revision(interpreter<node>& i,
 			defs.add(head, body);
 		const trefs reading{}; // each step before has read its inputs
 		missing_in_update_scope update_text(
-			i.missing_in_update_at(i.time_point, true, &reading));
-		htref typed;
+			i.missing_in_update_at(i.time_point, false, &reading));
 		// a parse error first, as the contract says, or a time t outside
 		// every temporal operator, as update() refuses it; then the free
 		// variables of the revision as written, which reads the text once
 		// more and without @p types. The revision is read as update() reads
 		// it: not from step 0.
-		TAU_TRY(tref formula, [&] {
-			const update_as_typed_scope typed_text(keep_text_in<node>(typed));
-			return read_revision<node>(i, psi, types);
-		}());
+		TAU_TRY(tref formula, read_revision<node>(i, psi, types));
 		auto layouts = defs.get_io_context()->layouts;
 		// As written: get_formula folds `x = x` to T before plan_update looks.
 		if (auto written = parse_as_written(psi, false); written.has_value() && written.value()) {
@@ -1150,7 +1141,6 @@ result<T> api<node>::ask_of_revision(interpreter<node>& i,
 		i.last_update = update_result::refused(i.spec_revision(),
 			update_refusal::failed);
 		TAU_TRY(formula, revision_with_definitions<node>(i, formula));
-		i.keep_update_text(formula, typed ? trefs{ typed->get() } : trefs{});
 		const auto previous = i.spec_revision();
 		auto answer = r.merge_take(ask(formula));
 		if (!answer) return r;
@@ -1304,10 +1294,9 @@ result<bool> api<node>::realizable_after(const std::string& spec,
 				"free variable", {{label::value,
 					truncate_for_message(psi)}});
 		case update_refusal::history:
-			return r.with_error(code::invalid_argument, "the formula can "
-				"depend on a step before its first one whose value was not "
-				"given. Give the value after `after`, "
-				+ guard_or_star<node>(nullptr, "formula"),
+			r.append(std::move(taken).report());
+			return r.with_error(code::invalid_argument, "the formula can depend "
+				"on a step before its first one whose value was not given",
 				{{label::value, truncate_for_message(psi)}});
 		default:
 			r.append(std::move(taken).report());

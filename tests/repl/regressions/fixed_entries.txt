@@ -3,7 +3,6 @@
 
 # Some past ends with 1 so the set compared with 0 is nonempty.
 comparison_with_written_update
-	open
 	right o3 0
 	> run 1 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 

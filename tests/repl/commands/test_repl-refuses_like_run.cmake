@@ -228,7 +228,11 @@ foreach(_row "T T T T T" "R R R R R" "V Q V V V" "N N N N N" "L L L L S"
 	elseif(_case MATCHES "V")
 		set(_after "the formula has a free variable")
 	else()
-		set(_after "the formula can depend on a step before its first one whose value was not given")
+		# The first of the two reads that the formula has is named with its step.
+		string(REGEX MATCH "[NL]" _read "${_case}")
+		string(REPLACE "N" "o203" _read "${_read}")
+		string(REPLACE "L" "o204" _read "${_read}")
+		set(_after "the formula can depend on ${_read} at step 0, whose value was not given")
 	endif()
 	foreach(_cmd realizable unrealizable)
 		if(_case STREQUAL "R")

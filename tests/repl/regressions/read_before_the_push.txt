@@ -459,7 +459,6 @@ refused_union_names_its_own_input_beside_one_that_has_an_answer
 # README, Pointwise revision details, rule 4. The first side works at 0, the second at 1, 2 and 3, so
 # 0, 2 and 3 all keep the rule, and the run takes the least.
 union_over_an_unread_word_keeps_equally_good_outputs
-	open
 	right o2 0 0
 	> i0:tau := in console
 	> run 2 steps G (u[t] = i0[t] && o2[t]:bv[2] != {1})
@@ -468,7 +467,6 @@ union_over_an_unread_word_keeps_equally_good_outputs
 
 # Rule 3 there. At input 0 the offer forces only o1 = 3 to change.
 union_over_an_unread_word_changes_as_few_outputs_as_it_can
-	open
 	right o1 0 3
 	right o2 0 0
 	input i4 0 0
@@ -494,23 +492,21 @@ conditional_without_a_solution_in_one_branch_is_a_predicate
 # samples that they read by name before step 0. Each such sample is one unknown value.
 # Taking an update is a separate question.
 
-# Where the clock of the run is 0 at the first step, a program writes o8 = 1 and the same bit on o9 and
-# o7 there. The other test reads o8[-1], which can be 0. So the offer is not 0.
+# A program writes o8 = 1 and the same bit on o9 and o7 at step 0. The other test reads o8[-1],
+# which can be 0. So the offer is not 0.
 once_with_a_first_output_still_implies_its_other_conjunct
-	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
-	> O ([run = 0] && o8[t]:bv[1] = 1 && o9[t]:bv[1] = o7[0]:bv[1]) && o8[-1]:bv[1] != 1
+	> O ([t = 0] && o8[t]:bv[1] = 1 && o9[t]:bv[1] = o7[0]:bv[1]) && o8[-1]:bv[1] != 1
 
 # The same with one read: the once asks o9 at step 0, the other test asks it at the step
 # before.
 once_and_a_direct_mixed_read_cannot_disagree
-	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
-	> O ([run = 0] && o9[t]:bv[1] = o7[0]:bv[1]) && o9[-1]:bv[1] != o7[0]:bv[1]
+	> O ([t = 0] && o9[t]:bv[1] = o7[0]:bv[1]) && o9[-1]:bv[1] != o7[0]:bv[1]
 
 # o9 has one bit at step 0, so no program meets the once for x = 0 and for x = 1.
 # The left value is 0 and below every other.
@@ -519,45 +515,42 @@ once_with_a_bound_argument_still_implies_its_other_conjunct
 	> i1:tau := in console
 	> i3:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] <= i3[t]) <-> o3[t]:bv[1] = 1))
-	> all x:bv[1] O ([run = 0] && o8[t]:bv[1] = 1 && o9[t]:bv[1] = x)
+	> all x:bv[1] O ([t = 0] && o8[t]:bv[1] = 1 && o9[t]:bv[1] = x)
 	> o8[-1]:bv[1] = 1
 
 # The same for one value of x. The right value is 0 where o8[-1] is 0, the left one is not.
 once_with_some_bound_argument_still_implies_its_other_conjunct
-	open
 	right o3 0
 	> i1:tau := in console
 	> i3:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] <= i3[t]) <-> o3[t]:bv[1] = 1))
-	> ex x:bv[1] O ([run = 0] && o8[t]:bv[1] = 1 && o9[t]:bv[1] = x)
+	> ex x:bv[1] O ([t = 0] && o8[t]:bv[1] = 1 && o9[t]:bv[1] = x)
 	> o8[-1]:bv[1] = 1
 
 # The same beside a first output: one value asks o9 at step 0, the other at the step before.
 once_and_a_direct_read_agree_on_a_bound_name
-	open
 	right o3 0
 	> i1:tau := in console
 	> i3:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = i3[t]) <-> o3[t]:bv[1] = 1))
-	> ex x:bv[1] (O ([run = 0] && o9[t]:bv[1] = x) && o7[0]:bv[1] = x)
+	> ex x:bv[1] (O ([t = 0] && o9[t]:bv[1] = x) && o7[0]:bv[1] = x)
 	> ex x:bv[1] (o9[-1]:bv[1] = x && o7[0]:bv[1] = x)
 
-# The once starts with the value. Where [run >= 2] holds from there on, [run = 0] does not. So the value
-# is 0, whatever the clock of the run is.
+# The once starts with the value and asks there for an o6 = 1 at a later step, which the first rule
+# forbids. So the value is 0.
 a_future_in_once_cannot_postpone_the_start_of_the_update
 	right o3 1
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
-	> G ([run >= 2]) && O ([run = 0] && o9[t]:bv[1] = o7[0]:bv[1] && F ([run > 0] && o6[t]:bv[1] = 1))
+	> G (o6[t]:bv[1] = 0) && O ([t = 0] && o9[t]:bv[1] = o7[0]:bv[1] && F ([t > 0] && o6[t]:bv[1] = 1))
 
 # The equality is asked at step 0, the disequality at the step before. A program meets both where the
 # two samples of that step differ.
 exchanging_the_sides_of_a_missing_equality_keeps_its_truth
-	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
-	> O ([run = 0] && o8[t]:bv[1] = o9[t]:bv[1]) && o9[-1]:bv[1] != o8[-1]:bv[1]
+	> O ([t = 0] && o8[t]:bv[1] = o9[t]:bv[1]) && o9[-1]:bv[1] != o8[-1]:bv[1]
 
 # The two steps of the stretch read o9 three and two steps before step 0, and the once reads it
 # one step before. So no two of them ask for the same bit.
@@ -565,7 +558,7 @@ a_lookback_inside_a_stretch_agrees_with_once_before_the_run
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
-	> G ([t < 2] -> o9[t-3]:bv[1] = 1) && O ([run = 0] && o9[t-1]:bv[1] != 1)
+	> G ([t < 2] -> o9[t-3]:bv[1] = 1) && O ([t = 0] && o9[t-1]:bv[1] != 1)
 
 # Neither formula mentions a stream of the run or its clock. As
 # written, a history of zeros precludes a one. Adding an obligation
@@ -580,18 +573,16 @@ an_unrelated_local_deadline_cannot_enlarge_an_empty_set
 # At step 0 the history asks for o9 = 0 and the once for o9 = 1. So the left value is 0 and
 # below every other.
 the_run_clock_in_the_other_value_also_counts
-	open
 	right o3 1
 	> i1:tau := in console
 	> i3:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] <= i3[t]) <-> o3[t]:bv[1] = 1))
 	> H (o9[t]:bv[1] = 0) && O (o9[t]:bv[1] = 1 && o8[t]:bv[1] = 1)
-	> G ([run >= 2])
+	> G ([t >= 2] -> o7[t]:bv[1] = 1)
 
 # At step 0 the history asks for o9 = 0 and the once for o9 = 1. So both offers are 0, as a
 # meet and as one conjunction.
 a_played_sample_in_either_factor_of_a_meet_counts
-	open
 	right o1 1 1
 	right o3 1 1
 	> i1:tau := in console
@@ -633,11 +624,10 @@ the_result_handed_to_another_name_types_its_parameter
 # The once compares the two words at step 0, the other test at the step before. A program meets both
 # where the words of that step are in the other order.
 an_order_and_its_strict_opposite_share_the_step
-	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 0) <-> o3[t]:bv[1] = 1))
-	> O ([run = 0] && o8[t]:bv[2] <= o9[t]:bv[2]) && o8[-1]:bv[2] > o9[-1]:bv[2]
+	> O ([t = 0] && o8[t]:bv[2] <= o9[t]:bv[2]) && o8[-1]:bv[2] > o9[-1]:bv[2]
 
 # Both complements are empty after a zero. After a one, break the
 # first literal with input 0 and the second with input 1. The same
@@ -679,15 +669,15 @@ a_closed_gate_does_not_carry_a_fixed_read_before_the_run
 	> o9[-2]:sbf = 1
 	> 0
 
-# After one move this update cannot start, but after two moves it
-# could. The first refusal only concerns this continuation.
-a_later_run_clock_can_allow_the_same_update
+# After one move o3 is 0 and this update cannot start, but after two moves it could. The first
+# refusal only concerns this continuation.
+a_later_step_can_allow_the_same_update
 	right text no program from the values already played
 	right o2 0 0 1
 	> i1:tau := in console
-	> run 3 steps G (o2[t]:bv[1] = 0 && u[t] = i1[t])
-	> G ([run >= 2] && o2[t]:bv[1] = 1)
-	> G ([run >= 2] && o2[t]:bv[1] = 1)
+	> run 3 steps G (o2[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> [t >= 1]) && u[t] = i1[t])
+	> G (o2[t]:bv[1] = 1) && o3[-1]:bv[1] = 1
+	> G (o2[t]:bv[1] = 1) && o3[-1]:bv[1] = 1
 	> F
 
 # A wide comparison has a program. Output the parity of this step's
@@ -699,8 +689,7 @@ one_comparison_can_use_every_bit_of_a_move
 # The equality is asked at step 0 and its negation at the step before. After a past with equal
 # words a program that writes different ones is not in the value, so it is not 1.
 a_dated_equality_and_its_negation_cover_every_program
-	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && ((u[t] = 1) <-> o3[t]:bv[1] = 1))
-	> O ([run = 0] && o8[t]:bv[1] = o9[t]:bv[1]) || !(o8[-1]:bv[1] = o9[-1]:bv[1])
+	> O ([t = 0] && o8[t]:bv[1] = o9[t]:bv[1]) || !(o8[-1]:bv[1] = o9[-1]:bv[1])

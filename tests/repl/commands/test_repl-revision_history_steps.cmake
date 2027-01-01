@@ -104,12 +104,12 @@ revision_history_relative(kept_for_the_running_spec "${_keep_3}"
 	" && (G ([t > 4] -> o3[t]:bv[8] = o1[t-5]:bv[8]))" "${_five_back}"
 	"o2\\[7\\] := 2\n.*o2\\[8\\] := 3" "no update was performed")
 
-# The same read inside a past operator: the guard stands inside it and names the
-# step 2 of the update, where the read falls on step 4. With it O (o1 = 4) holds
+# The same read inside a past operator: the guard `[t > 1]` stands inside it, for
+# the read falls on step 4 at step 2 of the update. With it O (o1 = 4) holds
 # from step 9 on.
 set(_once_five_back "G((o2[t]:bv[8] = { 1 }:bv[8]) <-> O(o1[t-5]:bv[8] = { 4 }:bv[8]))")
 revision_history_relative(once_beyond "${_keep_3}" "" "${_once_five_back}"
-	"guard the read inside the past operator, as in O\\(\\[t >= 2\\] && [^\n]*\n.*no update was performed.*Execution step: 10"
+	"the update reads step 2, before step 4, the oldest the run keeps \\(stream o1, revision-history-steps 3\\)[^\n]*guard the read, as in \\[t > 1\\] -> [^\n]*no update was performed.*Execution step: 10"
 	"Updated specification|o2\\[[0-9]+\\] :=")
 # At a fixed step no guard helps: the update is refused by the number of the step.
 revision_history_relative(once_fixed "${_keep_3}" ""
@@ -256,7 +256,7 @@ set(_o9_from_3 "run 7 steps G (u[t]:tau = i1[t]:tau) && G (o4[t]:bv[1] = i2[t]:b
 set(_then_f "\\n1\\nF\\n1\\nF\\n1\\nF\\n1\\nq\\nq\\n")
 set(_reads_o9 "(o6[t]:bv[1] = 1 && o3[t]:bv[1] = 1 && o9[t-3]:bv[1] = 1) || (o6[t]:bv[1] = 1 && o3[t]:bv[1] = 0 && o9[t-3]:bv[1] != 1)")
 add_multiline_repl_test(revision_history_steps-before_the_run_had_the_stream
-	"reads a step that does not exist[^\n]*no update was performed"
+	"the update reads o9 at step 1, which does not exist[^\n]*no update was performed"
 	STDIN "${_o9_from_3}G (${_reads_o9})${_then_f}"
 	FAIL_REGEX "o6\\[[0-9]|Error" REQUIRES bv)
 add_multiline_repl_test(revision_history_steps-from_the_step_the_run_had_the_stream
@@ -282,10 +282,3 @@ endforeach()
 revision_history_looks_back(beside_a_settled_past_operator "${_three}"
 	"G (o2[t]:bv[8] = o1[t-4]:bv[8] && O (o1[-1]:bv[8] = {6}:bv[8]))"
 	"no update was performed.*o1\\[9\\] := 9" "Updated specification|o2\\[[789]\\] :=")
-
-# Known fault: a past operator of an update that is taken sees the steps that the
-# run played before the update. It begins at step 0 of the update.
-tau_repl_open(
-	revision_history_steps-once_asks_for_no_kept_step
-	revision_history_steps-once_asks_for_no_dropped_step
-	revision_history_steps-once_does_not_see_a_kept_step)

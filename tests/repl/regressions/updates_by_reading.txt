@@ -1,0 +1,2468 @@
+# Updates with inputs that a step skipped, steps that never were and stars, answered from the rules alone before a
+# program was asked. README, Steps without a value.
+
+# Equality compares whole sets of programs at each fixed sample. Every program
+# on the right has o2 = 1 on every path. At any i2 one of the two bounds
+# holds on every path, and the extra intersection can add no program.
+the_two_offers_are_equal
+	right T
+	> valid ({ G (o1[t]:bv[1] = 1 && o2[t]:bv[2] = {1}:bv[2]) }:tau & ({ o2[0]:bv[2] <= i2[-1]:bv[2] }:tau | { o2[0]:bv[2] >= i2[-1]:bv[2] }:tau)) = { G (o1[t]:bv[1] = 1 && o2[t]:bv[2] = {1}:bv[2]) }:tau
+
+# One program has to do for all values of the skipped word, and it may be in another side
+# of the union for another value. The program writes the number 1 for every input. For s = 0 take >=, for s = 1, 2, 3 take <=.
+one_program_changes_sides
+	right o1 0 1
+	right o2 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[2] = 0)
+	> { G (o1[t]:bv[1] = 1 && o2[t]:bv[2] = {1}:bv[2]) }:tau & ({ o2[0]:bv[2] <= i2[-1]:bv[2] }:tau | { o2[0]:bv[2] >= i2[-1]:bv[2] }:tau)
+	> F
+
+# The set that the whole names is asked about. Under the first conjunct
+# o2 is constant across paths, so the two comparisons cover every reading.
+one_program_without_the_redundant_choice
+	right o1 0 1
+	right o2 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[2] = 0)
+	> G (o1[t]:bv[1] = 1 && o2[t]:bv[2] = {1}:bv[2])
+	> F
+
+# Equal offers allow the same programs. The constant
+# program o2 = 1 is in the revised set even if a different output is played.
+# o1 asks membership by intersection.
+a_winning_side_can_still_lose_programs
+	right o1 1 1
+	right o3 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o3[t]:bv[1] = 0) && G (o1[t]:bv[1] = 1 <-> (this[t]:tau & { G (o2[t]:bv[2] = {1}:bv[2]) }:tau != 0))
+	> { G (o3[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[2] <= i2[-1]:bv[2] }:tau | { o2[0]:bv[2] >= i2[-1]:bv[2] }:tau)
+	> F
+
+# A star in a complement on u is refused, also where the rule of u writes the
+# complement. F is typed instead.
+star_complemented_on_the_way_to_u
+	right refused
+	right text weak read|starred|[Ss]tar |lookback
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t]')
+	> o9[-1*]:bv[1] = 1
+	> F
+
+# So is one in a symmetric difference. Without the refusal the missing inequality
+# becomes F and the live operand is offered on its own.
+star_xored_on_the_way_to_u
+	right refused
+	right text weak read|starred|[Ss]tar |lookback
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] ^ { G (o1[t]:bv[1] = 1) }:tau)
+	> o9[-1*]:bv[1] != 1
+	> F
+
+# A typed value that no u takes is a constant in this respect. Only the second
+# value goes to u, and a star on a negative step is refused in a constant. The
+# extra F is typed instead at step 0.
+only_the_next_input_is_an_update
+	right refused
+	right text weak read|starred|[Ss]tar |lookback
+	> i1:tau := in console
+	> run 2 steps u[1] = i1[1] && (o1[0]:bv[1] = 1 <-> i1[0] = 0)
+	> o9[-1*]:bv[1] = 1
+	> F
+	> F
+
+# A star is read where the update is typed. Only o4 uses a delayed
+# copy, and u always takes the current input. The missing equality is true.
+a_delayed_observer_does_not_delay_u
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0) && G ([t > 0] -> (o4[t]:bv[1] = 1 <-> i1[t-1] = 0))
+	> G (o1[t]:bv[1] = 1) && o9[-1*]:bv[1] = 1
+	> F
+
+# With a star `=` is true at a step that never was. Both outputs are new, and
+# whatever the other one was, the comparison is true.
+missing_star_beside_missing_plain
+	right T
+	> realizable o8[-1]:bv[1] = o9[-1*]:bv[1] after o1[0]:bv[1] = 0
+
+# `!=` negates `=`. This text is empty for every value of o8.
+# So there is no program.
+missing_star_beside_missing_plain_negated
+	right F
+	> realizable o8[-1]:bv[1] != o9[-1*]:bv[1] after o1[0]:bv[1] = 0
+
+# Each entry of a stream of functions is an output of its own.
+# At a = 0 the disjunction holds. At a = 1 neither entry existed at step 0,
+# so the star settles the equality even after the history window moves.
+two_missing_entries_after_a_drop
+	right o1 0 0 1
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 0 && o8[t]:bf<bv[1]>[1->1](0) = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && (all a:bv[1] (a = 0 || o9[-2*]:bf<bv[1]>[1->1](a) = o8[-2]:bf<bv[1]>[1->1](a)))
+	> F
+
+# A star that lacks its step decides the whole comparison.
+# Both products read their tuple fields. No function is applied here.
+# Tau takes the members b00 and b11 of a tuple for two entries of a function.
+two_bit_field_suffixes
+	open
+	right o1 0 1
+	> type Pair = {b00:bv[1], b11:bv[1]}
+	> o9 : Pair := out console
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t].b00 = 0)
+	> G (o1[t]:bv[1] = 1) && (o1[-1]' & o9[-1*].b00 | o1[-1] & o9[-1*].b11) = 1
+	> F
+
+# Same sentence and same two products, with the fields renamed.
+two_bit_field_suffixes_renamed
+	right o1 0 1
+	> type Pair = {b00x:bv[1], b11x:bv[1]}
+	> o9 : Pair := out console
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t].b00x = 0)
+	> G (o1[t]:bv[1] = 1) && (o1[-1]' & o9[-1*].b00x | o1[-1] & o9[-1*].b11x) = 1
+	> F
+
+# One program has to do for every value of the skipped input.
+# Emit 0 then 1 on every path. The eventual match may occur at different steps.
+eventually_matches_a_skipped_bit
+	right T
+	> realizable F (o1[t]:bv[1] = i2[-1]:bv[1]) after o1[0]:bv[1] = 0
+
+# Same pointwise equality, with the two possibilities written out.
+eventually_matches_a_skipped_bit_by_cases
+	right T
+	> realizable F ((i2[-1]:bv[1] = 0 && o1[t]:bv[1] = 0) || (i2[-1]:bv[1] = 1 && o1[t]:bv[1] = 1)) after o1[0]:bv[1] = 0
+
+# The same universal requirement after eliminating the skipped bit by hand.
+eventually_matches_both_values
+	right T
+	> realizable F (o1[t]:bv[1] = 0) && F (o1[t]:bv[1] = 1) after o1[0]:bv[1] = 0
+
+# A skipped input has one unknown value, however long ago it was.
+# The first offer changes two outputs. The next one changes both again and
+# can meet its extra goal by visiting both bits on o5 in either order.
+second_offer_after_skipped_bit_drops
+	right o1 0 1 0
+	right o3 1 0 1
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o3[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] = 1 && o3[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 0 && o3[t]:bv[1] = 1) && F (o5[t]:bv[1] = i2[-2]:bv[1])
+	> F
+
+# One program has to do for all. The forced prefix 0,1 violates the
+# constant-output invariant for each possible skipped word, on every path.
+# The complement therefore removes no program from the first operand.
+complement_against_a_skipped_word
+	right o1 0 1 1
+	right o2 0 0 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[2] = 0)
+	> { G (o1[t]:bv[1] = 1) && o2[0]:bv[2] = 0 && o2[1]:bv[2] = {1}:bv[2] }:tau & { G (o2[t]:bv[2] = i2[-1]:bv[2]) }:tau'
+	> F
+	> F
+
+# The same prefix and marker with the redundant complement left out.
+prefix_alone
+	right o1 0 1 1
+	right o2 0 0 1
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[2] = 0)
+	> G (o1[t]:bv[1] = 1) && o2[0]:bv[2] = 0 && o2[1]:bv[2] = {1}:bv[2]
+	> F
+	> F
+
+# The constants that the run has chosen are put in first. At c = 0
+# both products are zero, so the complement of the impossible rule is 1.
+constant_chosen_before_skipped_input
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps <:c>:bv[2] = 0 && G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[2] = <:c>:bv[2])
+	> { G (o1[t]:bv[1] = 1) }:tau & { G ((o2[t]:bv[2] & <:c>:bv[2]) != (i2[-1]:bv[2] & <:c>:bv[2])) }:tau'
+	> F
+
+# The same for a constant chosen by the immediately preceding
+# offer. Its first output fixes c, which still makes both products zero.
+constant_chosen_by_previous_offer
+	right o1 0 0 1
+	right o4 x 0 0
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> o4[0]:bv[2] = 0 && G (o4[t]:bv[2] = <:c>:bv[2])
+	> { G (o1[t]:bv[1] = 1) }:tau & { G ((o2[t]:bv[2] & <:c>:bv[2]) != (i2[-1]:bv[2] & <:c>:bv[2])) }:tau'
+	> F
+
+# The skipped input is asked before the step that never was. As s ranges over bv[2], s XOR v ranges over the
+# same four values for every v. A program whose first o2 copies i3 is
+# nonconstant across paths, so no single value fits all of those paths.
+counterexample_class_depends_on_new_output
+	right o1 0 1
+	right o2 0 1
+	input i3 0 1
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[2] = i3[t]:bv[2])
+	> { G (o1[t]:bv[1] = 1) }:tau & { o2[0]:bv[2] = (i2[-1]:bv[2] ^ o9[-1]:bv[2]) }:tau'
+	> F
+
+# Same set after the universal question, using the identity permutation.
+counterexample_class_without_permutation
+	right o1 0 1
+	right o2 0 1
+	input i3 0 1
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[2] = i3[t]:bv[2])
+	> { G (o1[t]:bv[1] = 1) }:tau & { o2[0]:bv[2] = i2[-1]:bv[2] }:tau'
+	> F
+
+# Every value of 0 gets the same words. No output program can
+# ensure that the environment supplies 1 forever. No tau input is involved.
+zero_written_directly
+	right o1 0 0
+	right text the rule was not applied
+	input i2 0 0
+	> i2:bv[1] := in file("i2")
+	> run 2 steps G (o1[t]:bv[1] = 0) && u[0] = { G (i2[t]:bv[1] = 1) }:tau
+
+# The same words here. The clock
+# makes the rule impossible at its own step zero. No stream occurs in it.
+zero_without_streams
+	right o1 0 0
+	right text the rule was not applied
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G ([t > 0])
+	> F
+
+# The refusal names a sample on which the set hangs. At update step
+# 1 the moving read is of run step -2. The fixed read of run step -1 is
+# multiplied by the played 0 of o1, so that sample cannot be the reason.
+name_the_sample_that_matters
+	right o1 0 0
+	right text no update was performed
+	right no the update reads o9 at step -1,
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t = 1] -> o9[t-4]:bv[1] = (o1[-1]:bv[1] & o9[-2]:bv[1]))
+	> F
+
+# A dropped sample is forgotten, with a star too. The attempt
+# at step 1 and the attempt at step 3 need the same dropped o9[0]. A new
+# four-step lookback on i4 cannot restore o9[0].
+a_new_lookback_cannot_recover_a_discarded_sample
+	right o1 0 0 0 0 0
+	right o3 0 0 0 1 1
+	input i4 0 1 0 1 0
+	> set revision-history-steps 1
+	> i4:bv[1] := in file("i4")
+	> i1:tau := in console
+	> run 5 steps o9[0]:bv[1] = 0 && G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o3[t]:bv[1] = 0 && o9[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && o9[-2*]:bv[1] = 0
+	> G (o3[t]:bv[1] = 1) && G ([t >= 4] -> o7[t]:bv[1] = i4[t-4]:bv[1])
+	> G (o1[t]:bv[1] = 1) && o9[-4*]:bv[1] = 0
+	> F
+
+# With no new lookback both offers still depend on that same dropped bit.
+a_discarded_sample_stays_discarded
+	right o1 0 0 0 0 0
+	right o3 0 0 0 1 1
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 5 steps o9[0]:bv[1] = 0 && G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o3[t]:bv[1] = 0 && o9[t]:bv[1] = 0)
+	> F
+	> G (o1[t]:bv[1] = 1) && o9[-2*]:bv[1] = 0
+	> G (o3[t]:bv[1] = 1)
+	> G (o1[t]:bv[1] = 1) && o9[-4*]:bv[1] = 0
+	> F
+
+# The whole update is refused if the set varies with a dropped sample.
+# The first offer changes two outputs. The next offer must change neither.
+# Its star on a played and dropped entry is a plain read. The third offer
+# reads the next step and reverses the two outputs together.
+refusal_between_two_changes_of_two_outputs
+	right o1 0 1 1 0
+	right o3 1 0 0 1
+	right text no update was performed
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o3[t]:bv[1] = 1 && o9[t]:bf<bv[1]>[1->1](0) = 0)
+	> G (o1[t]:bv[1] = 1 && o3[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 0 && o3[t]:bv[1] = 1) && o9[-2*]:bf<bv[1]>[1->1](0) = 0
+	> G (o1[t]:bv[1] = o3[-1]:bv[1] && o3[t]:bv[1] = o1[-1]:bv[1])
+	> F
+
+# Both reads name the same sample at step zero.
+# Only this step is asked. The limits bound the work.
+one_distant_sample_has_two_names
+	slow
+	flags --time-limit 5 --memory-limit 512
+	right T
+	> realizable G ([t = 0] -> o9[t-1000000000]:bv[1] = o9[-1000000000]:bv[1]) after o1[0]:bv[1] = 0
+
+# A moving and a fixed read agree at step zero. With G around both
+# texts the first keeps asking the given step, where o9 was 0.
+fixed_read_under_always
+	right T
+	> realizable G (o9[-1]:bv[1] = 0) && G (o9[t]:bv[1] = 1) after o9[0]:bv[1] = 0
+
+# At step 1 the moving read is 1. Neither value of x makes the two tests
+# agree. Only the first step of t-1 is a named sample.
+moving_read_under_always
+	right F
+	> realizable G (ex x:bv[1] ((o9[t-1]:bv[1] = x) <-> x = 0)) && G (o9[t]:bv[1] = 1) after o9[0]:bv[1] = 0
+
+# u is compared for every sample even as the run plays one of them.
+# At step 0 the offer is a proper part of 1 over the two pasts. When
+# taken, the played zero makes it T. At step 1 the offer F equals 0.
+comparison_and_application_on_different_questions
+	right o1 0 0
+	right o2 0 1
+	right o3 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 <-> u[t] = 0) && (o3[t]:bv[1] = 1 <-> u[t] = 1))
+	> o1[-1]:bv[1] = 0
+	> F
+
+# A value inside the update keeps its own samples. The
+# equality with 1 fails for the inner past 1, despite the played outer 0.
+a_nested_value_keeps_its_own_past
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && { o1[-1]:bv[1] = 0 }:tau != 1
+	> F
+
+# The past operators of an update have seen nothing and running
+# operators go on. The second offer starts a new once on the very next
+# step. Both old ones must still remember the first input of their own run.
+two_fresh_starts_beside_a_running_once
+	right o1 1 1 1 1
+	right o3 x 1 1 1
+	right o4 x x 0 0
+	input i2 1 1 0 0
+	> set revision-history-steps 1
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && (o1[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1)))
+	> G (o3[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1))
+	> G (o4[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1))
+	> F
+	> F
+
+# `run` is one more name for the time. Its zero is the first
+# step of the offered text, even after two steps were supplied.
+# The two requirements at that step conflict.
+run_is_an_ordinary_time_variable
+	right F
+	> realizable G ([run = 0] -> o1[t]:bv[1] = 1) && o1[0]:bv[1] = 0 after o1[0]:bv[1] = 0 && o1[1]:bv[1] = 0
+
+# One program has to do for every value of the skipped word. The copy that the update asks for is
+# 0 on some paths and 1 on others, so whatever i2 and o9 were, some path breaks the equality.
+partial_range_permutation
+	input i3 0 3
+	right o1 0 1
+	right o2 0 1
+	right no no update was performed
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[2] = (i3[t]:bv[2] & {1}:bv[2]))
+	> { G (o1[t]:bv[1] = 1) && o2[0]:bv[2] = (i3[0]:bv[2] & {1}:bv[2]) }:tau & { o2[0]:bv[2] = (i2[-1]:bv[2] ^ o9[-1]:bv[2]) }:tau'
+	> F
+
+# For every value of o9 the programs that do for all four words of i2 are the ones that write
+# all four words by step 3. Writing 0, 1, 2, 3 is one.
+goal_permutes_a_word
+	needs ltlsynt
+	right T
+	> realizable F ([t < 4] && o3[t]:bv[2] = (i2[-1]:bv[2] ^ o9[-1]:bv[2])) after o1[0]:bv[1] = 0
+
+# Three steps cannot write four words, whatever o9 was. For one word of i2 there is a program,
+# so the input is named.
+three_dates_for_a_permuted_word
+	needs ltlsynt
+	right o1 0 0
+	right text the run did not read it.*i2
+	right no the update reads o9
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && F ([t < 3] && o3[t]:bv[2] = (i2[-1]:bv[2] ^ o9[-2]:bv[2]))
+	> F
+
+# With o9 = 0 the program that always writes 0 on o3 does, with o9 = 1 it does not. That another
+# program does for both is not enough: the set has to be the same.
+common_cover_still_depends
+	needs ltlsynt
+	right o1 0 0
+	right text the update reads o9 at step -1,
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && (o9[-2]:bv[1] = 0 || F ([t < 2] && o3[t]:bv[1] = i2[-1]:bv[1]))
+	> F
+
+# The first output is 2, so the program is in the left set where the skipped word was 2, and in
+# the right one for the other three words. It is in the symmetric difference for all four.
+xor_changes_side
+	right o1 0 1
+	right o2 0 2
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[2] = 0)
+	> { o1[0]:bv[1] = 1 && o2[0]:bv[2] = {2}:bv[2] }:tau & ({ o2[0]:bv[2] = i2[-1]:bv[2] }:tau ^ { o2[0]:bv[2] != i2[-1]:bv[2] }:tau)
+	> F
+
+# No output o8 or o9 stood at the given step. The star makes the comparison true, whatever the
+# value of the plain read beside it is.
+missing_star_strict_order
+	right T
+	> realizable o8[-1]:bv[2] < o9[-1*]:bv[2] after o1[0]:bv[1] = 0
+
+# The run had o9 at step 0 and keeps one step. A star does not help there: the step had a value,
+# and nobody knows it any more. The rule that looks back three steps reads i4 alone.
+discarded_before_first_request
+	input i4 0 1 0 1
+	right o1 0 0 0 0
+	right o3 0 0 1 1
+	right text no update was performed
+	> set revision-history-steps 1
+	> i4:bv[1] := in file("i4")
+	> i1:tau := in console
+	> run 4 steps o9[0]:bv[1] = 0 && G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o3[t]:bv[1] = 0 && o9[t]:bv[1] = 0)
+	> F
+	> G (o3[t]:bv[1] = 1) && G ([t >= 3] -> o7[t]:bv[1] = i4[t-3]:bv[1])
+	> G (o1[t]:bv[1] = 1) && o9[-3*]:bv[1] = 0
+	> F
+
+# One program has to do for every value of the skipped word. The word 0 needs the output 0, the
+# words 2 and 3 need themselves, and two steps cannot show all three.
+low_words_still_count
+	needs ltlsynt
+	right refused
+	right text whose value was not given
+	> realizable F ([t < 2] && ((i2[-1]:bv[2] < {2}:bv[2] && o3[t]:bv[2] = 0) || o3[t]:bv[2] = i2[-1]:bv[2])) after o7[0]:bv[1] = 0
+
+# The two steps of i2 are independent. Where they are equal both sides ask for o9 itself, so the
+# 16 pairs ask for all four words, whatever o9 was. Writing 0, 1, 2, 3 does for all of them.
+two_dates_and_a_missing_mask
+	needs ltlsynt
+	right T
+	> realizable F ([t < 4] && ((i2[-1]:bv[2] = i2[-2]:bv[2] && o3[t]:bv[2] = o9[-3]:bv[2]) || o3[t]:bv[2] = (i2[-1]:bv[2] ^ i2[-2]:bv[2] ^ o9[-3]:bv[2]))) after o7[0]:bv[1] = 0 && o7[1]:bv[1] = 0
+
+# The word has 32 values, but only two outputs are asked for. Writing 0 and then 1 does for all.
+five_bits_two_targets
+	needs ltlsynt
+	right T
+	> realizable F (o3[t]:bv[5] = (i2[-1]:bv[5] & {1}:bv[5])) after o7[0]:bv[1] = 0
+
+# The constant that the run has chosen is put in first. What is asked of o2 is then always 0 or
+# always 1, and the two outputs that the first part demands differ, so every path breaks it.
+chosen_mask_in_a_wide_complement
+	right o1 0 1 1
+	right o2 0 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 3 steps <:c>:bv[5] = {1}:bv[5] && G (o4[t]:bv[5] = <:c>:bv[5] && u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[5] = 0)
+	> { G (o1[t]:bv[1] = 1) && o2[0]:bv[5] = 0 && o2[1]:bv[5] = {1}:bv[5] }:tau & { G (o2[t]:bv[5] = (i2[-1]:bv[5] & <:c>:bv[5])) }:tau'
+	> F
+	> F
+
+# Another side of the union can hold the same program for another value of the skipped word. The
+# first output is 1: for an odd word it is in the left side, for an even one in the right.
+wide_union_needs_both_sides
+	right o1 0 1
+	right o2 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[5] = 0)
+	> { o1[0]:bv[1] = 1 && o2[0]:bv[5] = {1}:bv[5] }:tau & ({ o2[0]:bv[5] = (i2[-1]:bv[5] & {1}:bv[5]) }:tau | { o2[0]:bv[5] != (i2[-1]:bv[5] & {1}:bv[5]) }:tau)
+	> F
+
+# The value 1 lies on one side of the bound or the other for each value of the skipped word. Taking
+# one side for all of them would leave only a first output of 0 or of at least 3.
+a_winning_side_loses_the_middle
+	right o1 x 1
+	right o3 1 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { G (o2[t]:bv[5] = {1}:bv[5]) }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[5] <= (i2[-1]:bv[5] & {3}:bv[5]) }:tau | { o2[0]:bv[5] >= (i2[-1]:bv[5] & {3}:bv[5]) }:tau)
+	> F
+
+# The first o2 must differ from the skipped bit on some path, whatever that bit was. Copying i3
+# does it. Always writing 0 does not, and the running specification says so.
+this_cannot_reopen_a_skipped_bit
+	input i3 0 1
+	right o1 0 1
+	right o3 1 0
+	> i3:bv[1] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { G (o2[t]:bv[1] = 0) }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & { o2[0]:bv[1] = i2[-1]:bv[1] }:tau'
+	> F
+
+# A star under a complement is refused, also where the complement is written by the rule of u and
+# the typed value passes a copy of the same step before.
+star_through_a_copy_then_complement
+	right refused
+	right text weak read|starred|[Ss]tar |lookback
+	> i1:tau := in console
+	> run 1 steps G (o7[t]:tau = i1[t] && u[t] = o7[t]')
+	> o9[-1*]:bv[1] = 1
+	> F
+
+# The rule that takes the input a step later begins at step 4 and reads i1 from step 3 on. The value
+# typed at step 0 is taken by u at its own step alone, so its star is read there.
+star_before_a_later_wire_opens
+	right o1 0 1
+	right no weak read|starred|[Ss]tar |lookback
+	> i1:tau := in console
+	> run 2 steps G (o1[t]:bv[1] = 0) && G ([t < 4] -> u[t] = i1[t]) && G ([t >= 4] -> u[t] = i1[t-1])
+	> G (o1[t]:bv[1] = 1) && o9[-1*]:bv[1] = 1
+	> F
+
+# The refusal names a sample that matters. The first set is empty, as o4 was 0. The second reads
+# o9 at the steps -20 to -2 of the run. Its step -1 cannot matter.
+a_dead_date_beside_nineteen_live_ones
+	right o1 0 0
+	right text no update was performed
+	right no the update reads o9 at step -1,
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o4[t]:bv[1] = 0 && o1[t]:bv[1] = 0)
+	> { (o9[-2]:bv[1] & o4[-1]:bv[1]) = 1 }:tau | { G (o1[t]:bv[1] = 1) && G ([t < 19] -> o9[t-21]:bv[1] = 1) }:tau
+	> F
+
+# Every value that has no program gets the same message, also where the typed text folds to F. No
+# sample is blamed.
+a_zero_that_loses_its_stream
+	right o1 0
+	right text the rule was not applied
+	right no the update reads o9
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> o9[-2]:bv[1] = 0 && o9[-2]:bv[1] != 0
+
+# The refusal names the sample that matters. At the second step of the update the rule reads o9 at
+# step -2 of the run. Its step -1 stands beside o1 at step 0, which was 0, so it cannot matter.
+name_the_moving_read
+	right o1 0 0
+	right text no update was performed
+	right text o9 at step -2
+	right no o9 at step -1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t = 1] -> o9[t-4]:bv[1] = (o1[-1]:bv[1] & o9[-2]:bv[1]))
+	> F
+
+# The same with each half of the words guarded. The outputs asked for are 0, 2 and 3 again.
+low_words_with_both_halves_written_out
+	needs ltlsynt
+	right refused
+	right text whose value was not given
+	> realizable F ([t < 2] && ((i2[-1]:bv[2] < {2}:bv[2] && o3[t]:bv[2] = 0) || (i2[-1]:bv[2] >= {2}:bv[2] && o3[t]:bv[2] = i2[-1]:bv[2]))) after o7[0]:bv[1] = 0
+
+# The same without a goal, over the two steps by name.
+low_words_without_a_goal
+	right refused
+	right text whose value was not given
+	> realizable (o3[0]:bv[2] = i2[-1]:bv[2] || o3[1]:bv[2] = i2[-1]:bv[2] || (i2[-1]:bv[2] < {2}:bv[2] && (o3[0]:bv[2] = 0 || o3[1]:bv[2] = 0))) after o7[0]:bv[1] = 0
+
+# Four words need four steps.
+a_word_of_two_bits_in_three_steps
+	needs ltlsynt
+	right refused
+	right text whose value was not given
+	> realizable F ([t < 3] && o3[t]:bv[2] = i2[-1]:bv[2]) after o7[0]:bv[1] = 0
+
+# Writing 0, 1, 2, 3 in turn does for every word.
+a_word_of_two_bits_in_four_steps
+	needs ltlsynt
+	right T
+	> realizable F ([t < 4] && o3[t]:bv[2] = i2[-1]:bv[2]) after o7[0]:bv[1] = 0
+
+# The input is new, so each of the four steps played had a value of its own. For every way of writing
+# o3 there is one that differs from it at all four.
+a_goal_over_four_steps_of_a_skipped_input
+	needs ltlsynt
+	right refused
+	right text whose value was not given
+	> realizable F ([t < 4] && o3[t]:bv[1] = i2[t-4]:bv[1]) after o7[0]:bv[1] = 0 && o7[1]:bv[1] = 0 && o7[2]:bv[1] = 0 && o7[3]:bv[1] = 0
+
+# The same goal over four steps before step 0 of the run. No value of them is known.
+a_goal_over_four_steps_before_the_run
+	needs ltlsynt
+	right refused
+	right text whose value was not given
+	> realizable F ([t < 4] && o3[t]:bv[1] = i2[t-5]:bv[1]) after o7[0]:bv[1] = 0
+
+# Step -5 of the question is before step 0 of the run, so the bit is one that nobody knows, and which
+# outputs reach it hangs on it. Of an input that a step skipped, 0 and 1 in turn would do.
+a_goal_over_one_step_before_the_run
+	needs ltlsynt
+	right refused
+	right text whose value was not given
+	> realizable F ([t < 4] && o3[t]:bv[1] = i2[-5]:bv[1]) after o7[0]:bv[1] = 0
+
+# The first step of the update reads o9 at step -5 of the run, beside o4 at step 0, which was 0. So it
+# cannot matter, and the refusal names one of the three steps after it.
+the_first_of_four_steps_cannot_matter
+	right o1 0 0
+	right text no update was performed
+	right text o9 at step -[234]
+	right no o9 at step -5
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1 && o4[t]:bv[1] = 1) && G ([t < 4] -> (o9[t-6]:bv[1] = 1 || o4[t-1]:bv[1] = 0))
+	> F
+
+# What the skipped word is asked stands under the complement with the rest. A program that writes 3
+# is never both above 5 and equal to the word, whatever the word was.
+a_condition_on_a_wide_word_under_a_complement
+	right o1 x 3
+	right o3 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o3[t]:bv[1] = 0)
+	> { G (o3[t]:bv[1] = 1) && o1[0]:bv[64] = {3}:bv[64] }:tau & { i2[-1]:bv[64] > {5}:bv[64] && o1[0]:bv[64] = i2[-1]:bv[64] }:tau'
+	> F
+
+# With o9 = 0 the programs asked for are not those with another o9, so the update hangs on a value
+# that nobody knows. It must not be taken by looking at one value of it.
+a_wide_union_under_a_mask_that_never_was
+	right o3 0 0
+	right text no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o3[t]:bv[1] = 0)
+	> { G (o3[t]:bv[1] = 1) }:tau & ({ o1[0]:bv[64] = (i2[-1]:bv[64] & o9[-1]:bv[64]) }:tau | { o1[0]:bv[64] != (i2[-1]:bv[64] & o9[-1]:bv[64]) }:tau)
+	> F
+
+# At either value of o9, varying i2 requires both ones. Nothing can depend on the missing o9.
+both_orders_of_the_two_sides
+	right o1 0 1
+	right o6 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o6[t]:bv[1] = 0)
+	> { i2[-1]:bv[1] = o9[-2]:bv[1] && o1[0]:bv[1] = 1 }:tau | { i2[-1]:bv[1] != o9[-2]:bv[1] && o6[0]:bv[1] = 1 }:tau
+	> F
+
+# The two joins vanish together just for (o2,o6) = (s',s). Copying i3 and its complement gives two
+# distinct pairs, so every s misses at least one path.
+two_products_two_columns
+	input i3 0 1
+	right o1 0 1
+	right no no update was performed|update was not decided
+	> i3:sbf := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:sbf = i3[t] && o6[t]:sbf = i3[t]')
+	> { o1[0]:bv[1] = 1 }:tau & { ((o2[0]:sbf & i2[-1]:sbf) | (o6[0]:sbf & i2[-1]:sbf')) = 0 && ((o2[0]:sbf' & i2[-1]:sbf') | (o6[0]:sbf' & i2[-1]:sbf)) = 0 }:tau'
+	> F
+
+# The two products say opposite low bits. After closure the low bit must vary, the next bit can be
+# fixed at zero.
+a_class_is_only_the_low_bit
+	input i3 0 1
+	right o1 0 1
+	right o4 0 1
+	right no w_ps|no exact written form|no update was performed|update was not decided
+	> i3:bv[1] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o7[t]:bv[1] = i3[t]) && G (o4[t]:bv[1] = 1 <-> ((this[t]:tau & { (o2[1]:int[3] & {1}:int[3]) = 0 }:tau = 0) && (this[t]:tau & { (o2[1]:int[3] & {2}:int[3]) = 0 }:tau != 0)))
+	> { o1[0]:bv[1] = 1 }:tau & { (o2[0]:int[3] & i2[-1]:int[3] & {1}:int[3]) = 0 && (o2[0]:int[3]' & i2[-1]:int[3]' & {1}:int[3]) = 0 }:tau'
+	> F
+
+# Each threshold is at most 261 or at least 262, hence one whole side covers BOTH paths. Requiring
+# just one output word would rule out the required copy.
+cross_the_pair_boundary
+	input i3 0 1
+	right o1 0 1
+	right no no update was performed|update was not decided
+	> i3:bv[1] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o7[t]:bv[1] = i3[t])
+	> { o1[0]:bv[1] = 1 && (i3[0]:bv[1] = 0 -> o2[0]:bv[16] = {261}:bv[16]) && (i3[0]:bv[1] != 0 -> o2[0]:bv[16] = {262}:bv[16]) }:tau & ({ o2[0]:bv[16] <= i2[-1]:bv[16] }:tau | { o2[0]:bv[16] >= i2[-1]:bv[16] }:tau)
+	> F
+
+# o3 forbids a switch. Only the second side survives, by setting o6 to 0.
+only_one_side_can_last
+	right o3 1 0
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o3[t]:bv[1] = 1)
+	> { G (o3[t]:bv[1] = 1 && o2[t]:sbf = i2[-1]:sbf) }:tau | { G (o3[t]:bv[1] = 0 && o6[t]:sbf <= i2[-1]:sbf) }:tau
+	> F
+
+# o8 observes two moves. It supplies neither o7 nor u.
+observer_after_a_relay
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (o7[t]:tau = i1[t] && u[t] = o7[t] && o1[t]:bv[1] = 0) && G ([t > 0] -> o8[t]:tau = (o7[t-1] | o7[t]))
+	> o9[-1*]:bv[1] = 1 && G (o1[t]:bv[1] = 1)
+	> F
+
+# The second delivery is through an output.
+inverted_after_a_relay
+	right refused
+	right text weak read|starred|[Ss]tar |lookback
+	> i1:tau := in console
+	> run 1 steps G (o7[t]:tau = i1[t]) && G ([t < 2] -> u[t] = i1[t]) && G ([t > 1] -> u[t]' = o7[t-2])
+	> o9[-1*]:bv[1] = 1
+	> F
+
+# At step 2 the first two bits differ, so only the unchanged value can reach u.
+guard_with_two_played_dates
+	input i2 0 1 1 0
+	right o1 0 0 0 1
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 4 steps G (o1[t]:bv[1] = 0) && G ([t < 2] -> u[t] = i1[t]) && G ([t > 1] -> ((i2[t-2] != i2[t-1] -> u[t] = i1[t]) && (i2[t-2] = i2[t-1] -> u[t] = i1[t]')))
+	> F
+	> F
+	> o9[-1*]:bv[1] = 1 && G (o1[t]:bv[1] = 1)
+	> F
+
+# At 2 the permanent obligation has begun. The bounded one still excludes step 0, and a third
+# occurrence opens a read two steps back. Open: a clock at which a look back begins stays in every
+# statement.
+one_start_three_lifetimes
+	open
+	input i2 0 1 0 1
+	right o3 0 0 1 1
+	> i2:bv[1] := in file("i2")
+	> run 4 steps G (([t > 1] -> o2[t]:bv[1] = 1) && ([t > 1] -> o5[t]:bv[1] = i2[t-2]) && (([t > 1] && [t < 4]) -> o6[t]:bv[1] = 1) && (o3[t]:bv[1] = 1 <-> ((this[t]:tau <= { G (o2[t]:bv[1] = 1) }:tau) && !(this[t]:tau <= { o6[0]:bv[1] = 1 }:tau))))
+
+# The product vanishes. The only possible date is 2 + 3 - 9 = -4.
+after_names_only_the_live_date
+	right refused
+	right text o7 at step -4
+	right no o7 at step -3
+	> realizable G ([t = 3] -> o7[t-9]:bv[1] = (o6[-1]:bv[1] & o7[-5]:bv[1])) after o6[0]:bv[1] = 1 && o6[1]:bv[1] = 0
+
+# The played top absorbs a join at every step. No date of o8 matters.
+top_before_the_stretch
+	slow
+	flags --time-limit 5 --memory-limit 512
+	right T
+	> realizable G ((o6[-2]:bv[5] | o8[t-90000000]:bv[5]) = 1) after o6[0]:bv[5] = 1 && o6[1]:bv[5] = 0
+
+# The alternatives cover at most two of four words at any single reading, and each requires two
+# different outputs to be equal. The whole value is empty before the run supplies anything.
+zero_even_with_the_best_reading
+	right o1 0 0
+	right text the rule was not applied
+	right no no update was performed|update was not decided|value=i2
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { o1[0]:bv[1] = 1 && o2[0]:bv[2] != o3[0]:bv[2] }:tau & ({ o2[0]:bv[2] = i2[-1]:bv[2] && o3[0]:bv[2] = i2[-1]:bv[2] }:tau | { o2[0]:bv[2] = i2[-1]:bv[2]' && o3[0]:bv[2] = i2[-1]:bv[2]' }:tau)
+	> F
+
+# At s = 0 the skipped bit b forces the two sides in turn for any fixed first o3. Both sbf outputs
+# must be 0. That suffices, with o3 constantly 0.
+a_word_beside_an_unbounded_sample
+	right o1 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o3[t]:bv[1] = 0)
+	> { o1[0]:bv[1] = 1 }:tau & ({ G (o2[t]:sbf <= i2[-1]:sbf) && o3[0]:bv[1] = i5[-1]:bv[1] }:tau | { G (o6[t]:sbf <= i2[-1]:sbf) && o3[0]:bv[1] != i5[-1]:bv[1] }:tau)
+	> F
+
+# The other side is 0 or 1. A program that writes 4 and 6 never writes such a value, so it does for
+# every value of i2. One that writes 0 and 1 is on neither side for i2 = 0.
+the_word_may_change_where_the_other_side_never_comes
+	right o1 0 1
+	right o3 1 1
+	right o5 1 0
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	input i3 0 1
+	> i3:bv[3] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[3] = i3[t]:bv[3]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[3] = ((i3[1]:bv[3] & {2}:bv[3]) | {4}:bv[3]) }:tau != 0)) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[3] = (i3[1]:bv[3] & {1}:bv[3]) }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[3] = (i2[-1]:bv[3] & {1}:bv[3]) }:tau | { o2[0]:bv[3] != (i2[-1]:bv[3] & {1}:bv[3]) }:tau)
+	> F
+
+# A value of i2 and the one beside it take the same words. A program that writes 0 and 1 is in the
+# set for i2 = 0, so not in the complement. One that writes 0 and 2 is.
+two_words_of_one_class_do_not_break_the_set
+	right o1 0 1
+	right o3 1 0
+	right o5 1 1
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	input i3 0 1
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[2] = i3[t]:bv[2]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = (i3[1]:bv[2] & {1}:bv[2]) }:tau != 0)) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = (i3[1]:bv[2] & {2}:bv[2]) }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & { o2[0]:bv[2] = i2[-1]:bv[2] || o2[0]:bv[2] = (i2[-1]:bv[2] ^ {1}:bv[2]) }:tau'
+	> F
+
+# In int[2] the numbers -1 and 0 are neighbours, so each bound leaves one side. Between -2 and 1
+# there are two more, and for one of these a program that writes both is on neither side.
+neighbours_among_signed_numbers
+	right o1 0 1
+	right o3 1 1
+	right o5 1 0
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	input i3 0 1
+	> i3:bv[1] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { (i3[1]:bv[1] = 0 -> o2[1]:int[2] = {0}:int[2]) && (i3[1]:bv[1] = 1 -> o2[1]:int[2] = {-1}:int[2]) }:tau != 0)) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { (i3[1]:bv[1] = 0 -> o2[1]:int[2] = {1}:int[2]) && (i3[1]:bv[1] = 1 -> o2[1]:int[2] = {-2}:int[2]) }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:int[2] <= i2[-1]:int[2] }:tau | { o2[0]:int[2] >= i2[-1]:int[2] }:tau)
+	> F
+
+# For i3 = 0 a program does for every value of i2, and for either value of i2 one does for every
+# value of i3. No program does for every value of both, and a value of the named one would help.
+two_skipped_inputs_of_which_each_alone_leaves_a_program
+	right o1 0 0
+	right text no update was performed.*value=i[23]
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> i3[-1]:bv[1] = 1 -> o1[0]:bv[1] = i2[-1]:bv[1]
+	> F
+
+# The value comes to u as it is, but each step on the way is a complement: it is a constant, and a
+# star in a constant needs a plain read that goes as far back.
+a_star_through_two_complements_is_in_a_constant
+	right text a weak read before the current step
+	> i1:tau := in console
+	> run 2 steps G (o7[t]:tau' = i1[t]:tau && u[t] = o7[t]:tau' && o1[t]:bv[1] = 0)
+	> G (o2[t-1*]:bv[1] = 0 && o1[t]:bv[1] = 1)
+	> F
+
+# this[t] counts as the run does: the first o2 of the update is o2[1] there. For either value of the
+# skipped input some path has to differ from it. Copying i3 does that, 0 on every path does not. Of
+# o2[0] nothing is asked any more.
+first_output_of_the_closed_complement
+	input i3 0 1
+	right o1 0 1
+	right o3 1 1
+	right o5 1 0
+	right no no update was performed|update was not decided
+	> i3:bv[1] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[0]:bv[1] = 0 }:tau != 0)) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[1] = 0 }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & { o2[0]:bv[1] = i2[-1]:bv[1] }:tau'
+	> F
+
+# this[t] counts as the run does. The rule asks for o2 = 1 at step 2 alone, before the update and
+# after it, so step 1 is free.
+live_guard_in_the_quote
+	right o1 x 1
+	right o3 1 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t]) && G ([t = 2] -> o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[1] = 0 }:tau != 0))
+	> G (o1[t]:bv[1] = 1)
+	> F
+
+# A star in a symmetric difference on u is refused even when the rule writes the difference. i6
+# selects it. The direct wire is idle.
+inactive_wire_cannot_license_a_star
+	input i6 1
+	right refused
+	right text weak read|starred|[Ss]tar |lookback
+	> i6:bv[1] := in file("i6")
+	> i1:tau := in console
+	> run 1 steps G (i6[t]:bv[1] = 0 ? u[t] = i1[t] : u[t] = i1[t] ^ { G (o1[t]:bv[1] = 1) }:tau)
+	> o9[-1*]:bv[1] != 1
+	> T
+
+# Under a complement the value is read as a constant. There the star beside a plain read as far back
+# adds nothing (README, Steps without a value), and the first step reads what nobody played.
+complement_is_stricter_than_an_ordinary_constant
+	right text no update was performed
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t]')
+	> G (o9[t-1*]:bv[1] = o8[t-1]:bv[1])
+	> F
+
+# At step 1 the rule uses the same input under complement. Seeing a direct use at step 0 cannot
+# authorize that star.
+fixed_copy_reused_under_complement
+	right refused
+	right text weak read|starred|[Ss]tar |lookback
+	> i1:tau := in console
+	> run 2 steps u[0] = i1[0] && u[1] = i1[0]'
+	> o9[-1*]:bv[1] = 1
+	> F
+
+# i6[0] was read as 0, so from step 1 on the present input alone goes to u, and the equality at the
+# step that never was is true.
+inactive_delay_cannot_bar_a_star
+	input i6 0 0 0
+	right o1 0 0 1
+	right no weak read|starred|[Ss]tar |lookback
+	> i6:bv[1] := in file("i6")
+	> i1:tau := in console
+	> run 3 steps G (o1[t]:bv[1] = 0) && G (([t = 0] || i6[0]:bv[1] = 0) ? u[t] = i1[t] : u[t] = i1[t-1])
+	> F
+	> G (o1[t]:bv[1] = 1) && o9[-1*]:bv[1] = 1
+	> F
+
+# One program must work for all 32 masks. At zero every path satisfies the equality. At mask 1 a
+# constant 1 breaks it.
+zero_mask_already_ends_the_question
+	right text the run did not read it.*i2\[0\]
+	right no update was not decided|the rule was not applied
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t])
+	> { (o2[0]:bv[5] & i2[-1]:bv[5]) = 0 }:tau'
+
+# Zero is a lower bound for every output on every path. At bound 1 a zero output violates the bound.
+# Only some readings work.
+one_bound_at_five_bits
+	right text the run did not read it.*i2
+	right no update was not decided|the rule was not applied
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t])
+	> { o2[0]:bv[5] >= i2[-1]:bv[5] }:tau'
+
+# The two targets are 0 and 1, despite the nine-bit domain. Writing 0 then 1 violates either
+# invariant. The first conjunct forces that prefix.
+two_readings_at_nine_bits
+	right o1 0 1 1
+	right o2 0 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[9] = 0)
+	> { G (o1[t]:bv[1] = 1) && o2[0]:bv[9] = 0 && o2[1]:bv[9] = {1}:bv[9] }:tau & { G (o2[t]:bv[9] = (i2[-1]:bv[9] & {1}:bv[9])) }:tau'
+	> F
+	> F
+
+# One program may use different sides at different readings. The constant output 1 lies above 0 and
+# at or below every positive bound.
+middle_of_an_unmasked_word
+	right o1 x 1
+	right o3 1 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { G (o2[t]:bv[5] = {1}:bv[5]) }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[5] <= i2[-1]:bv[5] }:tau | { o2[0]:bv[5] >= i2[-1]:bv[5] }:tau)
+	> F
+
+# The same program writes 0 for every reading. Any nonzero output y on even one path fails both
+# sides for an s outside {y,y XOR 1}.
+switching_on_two_readings_does_not_add_a_program
+	right o1 x 1
+	right o2 x 0
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t])
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[5] = 0 || o2[0]:bv[5] = i2[-1]:bv[5] }:tau | { o2[0]:bv[5] = 0 || o2[0]:bv[5] = (i2[-1]:bv[5] ^ {1}:bv[5]) }:tau)
+	> F
+
+# Any fixed output covers only two readings, although every reading has a program. Name the input
+# and keep the running rule.
+two_exclusive_wins_and_a_third_loss
+	right o1 0 0
+	right text the run did not read it.*i2
+	right no update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { o2[0]:bv[5] = i2[-1]:bv[5] }:tau | { o2[0]:bv[5] = (i2[-1]:bv[5] ^ {1}:bv[5]) }:tau
+	> F
+
+# The same constant-output program satisfies exactly one membership for each skipped word. The two
+# sides are combined by set XOR.
+xor_of_opposite_path_tests
+	right o1 x 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t])
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[5] = i2[-1]:bv[5] }:tau ^ { o2[0]:bv[5] != i2[-1]:bv[5] }:tau)
+	> F
+
+# The wide part has a program for all readings, for example writing 0 then 1. Only the earlier value
+# of o8 decides admission.
+a_wide_factor_cannot_hide_a_missing_sample
+	right text the update reads o8 at step -1
+	right no update was not decided|the run did not read it
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t])
+	> { o8[-2]:bv[1] = 1 }:tau & { G (o2[t]:bv[9] = (i2[-1]:bv[9] & {1}:bv[9])) }:tau'
+
+# The wide factor can always be met by writing 0 then 1. The first output on o6 cannot match both
+# skipped bits.
+losing_bit_beside_a_wide_factor
+	right text the run did not read it.*i[27]
+	right no update was not decided
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t])
+	> { G (o2[t]:bv[9] = (i2[-1]:bv[9] & {1}:bv[9])) }:tau' & { o6[0]:bv[1] = i7[-1]:bv[1] }:tau
+
+# Run step 1 is update step 0. At update step 1 the read t-5 names run step -3. That is the only
+# sample that can matter.
+relative_refusal_names_the_run_date
+	right o1 0 0
+	right text step -3|o8\[-3\]
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G ([t = 1] -> o8[t-5]:bv[1] = 1) && G (o1[t]:bv[1] = 1)
+	> F
+
+# A refusal must name a sample that matters. The first disjunction holds by o4[0]. Only o8 at run
+# step 1+1-4 = -2 can matter.
+a_group_does_not_name_its_first_date
+	right text step -2|o8\[-2\]
+	right no step -3|o8\[-3\]
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t])
+	> o4[0]:bv[1] = 0 && o4[1]:bv[1] = 1 && G ([t < 2] -> (o4[t]:bv[1] = 0 || o8[t-4]:bv[1] = 1))
+
+# Only the program's own constants belong to the value. A first output taking both 0 and 1 avoids
+# every single constant. No class representative chosen by the planner belongs in the quotation.
+class_choice_is_private
+	input i3 0 1
+	right o1 0 1
+	right text o5\[1\] +:=
+	right no _w_ps|no exact written form|update was not decided
+	> i3:bv[5] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[5] = i3[t]:bv[5] && o5[t]:tau = this[t])
+	> { G (o1[t]:bv[1] = 1) }:tau & { o2[0]:bv[5] = i2[-1]:bv[5] }:tau'
+	> F
+
+# All ones on the two overlapping stretches admit every program, all zeros admit none. Refuse on the
+# unknown past.
+overlapping_stretches_before_the_run
+	slow
+	flags --time-limit 5 --memory-limit 256
+	right refused
+	right text whose value was not given
+	> realizable G ([t < 250000] -> (o9[t-250004]:bv[1] = 1 && o9[t-250003]:bv[1] = 1)) after o7[0]:bv[1] = 0
+
+# The parity of all the skipped bits has only two possible values. Writing 0 then 1 meets the goal
+# for both.
+many_paths_to_the_same_two_goals
+	slow
+	flags --time-limit 5 --memory-limit 256
+	needs ltlsynt
+	right T
+	> realizable F (o1[t]:bv[1] = (i2[-1]:bv[1] ^ i3[-1]:bv[1] ^ i4[-1]:bv[1] ^ i5[-1]:bv[1] ^ i6[-1]:bv[1] ^ i7[-1]:bv[1] ^ i8[-1]:bv[1] ^ i9[-1]:bv[1] ^ i10[-1]:bv[1] ^ i11[-1]:bv[1] ^ i12[-1]:bv[1] ^ i13[-1]:bv[1] ^ i14[-1]:bv[1] ^ i15[-1]:bv[1] ^ i16[-1]:bv[1] ^ i17[-1]:bv[1] ^ i18[-1]:bv[1] ^ i19[-1]:bv[1] ^ i20[-1]:bv[1] ^ i21[-1]:bv[1] ^ i22[-1]:bv[1])) after o7[0]:bv[1] = 0
+
+# Exchanging the factors still leaves the impossible demand on o6. Changing the skipped bit changes
+# the first output required.
+losing_bit_before_a_wide_factor
+	right text the run did not read it.*i[27]
+	right no update was not decided
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t])
+	> { o6[0]:bv[1] = i7[-1]:bv[1] }:tau & { G (o2[t]:bv[9] = (i2[-1]:bv[9] & {1}:bv[9])) }:tau'
+
+# One program can visit both targets, even when the literal is compiled by the quantifier route. The
+# target depends only on the low bit.
+two_readings_in_one_goal
+	needs ltlsynt
+	right T
+	> realizable F (o3[t]:bv[9] = (i2[-1]:bv[9] & {1}:bv[9])) after o7[0]:bv[1] = 0
+
+# Every value of the missing word permutes the same two targets. Visit 0 and 1 in two steps,
+# whichever permutation was used.
+unknown_permutation_under_the_mask
+	needs ltlsynt
+	right T
+	> realizable F ([t < 2] && o3[t]:bv[6] = ((i2[-1]:bv[6] ^ o8[-2]:bv[6]) & {1}:bv[6])) after o7[0]:bv[1] = 0
+
+# The step that was played precludes a solution even for a single reading. The skipped input
+# therefore cannot be blamed.
+no_reading_can_undo_the_played_zero
+	right F
+	> realizable (o7[-1]:bv[5] & i2[-1]:bv[5]) != 0 after o7[0]:bv[5] = 0
+
+# The output is fixed to 1 on all paths. At each sample a single side covers it. This equality is
+# independent of taking an update.
+unmasked_bound_as_an_equality
+	right T
+	> valid ({ o2[0]:bv[5] = {1}:bv[5] }:tau & ({ o2[0]:bv[5] <= i2[-1]:bv[5] }:tau | { o2[0]:bv[5] >= i2[-1]:bv[5] }:tau)) = { o2[0]:bv[5] = {1}:bv[5] }:tau
+
+# A program can copy a bit and give both outputs on its first step. It belongs to neither of the two
+# sets of constant first outputs.
+union_of_two_path_tests_is_proper
+	right F
+	> valid ({ o2[0]:bv[1] = i2[-1]:bv[1] }:tau | { o2[0]:bv[1] != i2[-1]:bv[1] }:tau) = 1
+
+# Requiring 0 at all dates precludes the two different first outputs needed to break both
+# equalities, on either clock.
+complement_control_at_all_dates
+	input i3 0 1
+	right o1 0 1
+	right o3 1 0
+	> i3:bv[1] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[1] = i3[t]:bv[1]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { G (o2[t]:bv[1] = 0) }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & { o2[0]:bv[1] = (i2[-1]:bv[1] ^ o8[-2]:bv[1]) }:tau'
+	> F
+
+# The same two targets at width eight, where listing the readings is available. The forced prefix
+# breaks both constant invariants.
+two_readings_at_eight_bits
+	right o1 0 1 1
+	right o2 0 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[8] = 0)
+	> { G (o1[t]:bv[1] = 1) && o2[0]:bv[8] = 0 && o2[1]:bv[8] = {1}:bv[8] }:tau & { G (o2[t]:bv[8] = (i2[-1]:bv[8] & {1}:bv[8])) }:tau'
+	> F
+	> F
+
+# Says one program has to do for every value. At run step 1 a copy of i3 takes several values, so a
+# threshold separates its paths. The old zero on o6 is compatible. Both sides change o1. A refused
+# offer would leave it zero.
+opposite_bounds
+	input i3 0 1
+	right o1 0 1
+	right o6 0 0
+	right o3 1 0
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o6[t]:bv[1] = 0 && o4[t]:bv[2] = i3[t]:bv[2]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = i3[1]:bv[2] }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) && i2[-1]:bv[2] <= o2[0]:bv[2] }:tau | { o2[0]:bv[2] < i2[-1]:bv[2] && G (o1[t]:bv[1] = 1) }:tau
+	> F
+
+# XOR with 1 permutes all thresholds. The same copy is out.
+opposite_bounds_by_reading
+	input i3 0 1
+	right o1 0 1
+	right o6 0 0
+	right o3 1 0
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o6[t]:bv[1] = 0 && o4[t]:bv[2] = i3[t]:bv[2]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = i3[1]:bv[2] }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) && (i2[-1]:bv[2] ^ {1}:bv[2]) <= o2[0]:bv[2] }:tau | { o2[0]:bv[2] < (i2[-1]:bv[2] ^ {1}:bv[2]) && G (o1[t]:bv[1] = 1) }:tau
+	> F
+
+# No integer is strictly between 1 and 2, so the first copy is possible. The second gives 0 and 3.
+# At threshold 1 both sides fail.
+consecutive_across_the_middle
+	input i3 0 1
+	right o1 0 1
+	right o3 1 1
+	right o5 1 0
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[2] = i3[t]:bv[2]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = ((i3[1]:bv[2] & {1}:bv[2]) + {1}:bv[2]) }:tau != 0)) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = ((i3[1]:bv[2] & {1}:bv[2]) * {3}:bv[2]) }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[2] <= i2[-1]:bv[2] }:tau | { o2[0]:bv[2] >= i2[-1]:bv[2] }:tau)
+	> F
+
+# The same four thresholds in another order. Both ranges must be judged as above, including the pair
+# across the carry.
+consecutive_by_reading
+	input i3 0 1
+	right o1 0 1
+	right o3 1 1
+	right o5 1 0
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[2] = i3[t]:bv[2]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = ((i3[1]:bv[2] & {1}:bv[2]) + {1}:bv[2]) }:tau != 0)) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = ((i3[1]:bv[2] & {1}:bv[2]) * {3}:bv[2]) }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[2] <= (i2[-1]:bv[2] ^ {1}:bv[2]) }:tau | { o2[0]:bv[2] >= (i2[-1]:bv[2] ^ {1}:bv[2]) }:tau)
+	> F
+
+# Every program includes its own constants. At step 0 the first offer does not imply the running
+# wire. At step 1 the second supplies the wire, the observer and a copy whose range is {0,1}. Each
+# such program breaks every constant equality. A free d = 2 would lose it.
+every_copy_belongs
+	input i3 0 1
+	right o3 0 1
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	> i3:bv[5] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o4[t]:bv[5] = i3[t]:bv[5] && (o3[t]:bv[1] = 1 <-> i1[t]:tau <= this[t]:tau))
+	> { o2[0]:bv[5] = i2[-1]:bv[5] }:tau'
+	> G (u[t] = i1[t] && o4[t]:bv[5] = i3[t]:bv[5] && (o3[t]:bv[1] = 1 <-> i1[t]:tau <= this[t]:tau)) && o2[1]:bv[5] = (i3[1]:bv[5] & {1}:bv[5])
+
+# Every program includes its own constants. At step 0 the first offer does not imply the running
+# wire. At step 1 the second supplies the wire, the observer and a copy whose range is {0,1}. Each
+# such program breaks every constant equality. A free d = 2 would lose it.
+every_copy_belongs_at_two
+	input i3 0 1
+	right o3 0 1
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o4[t]:bv[2] = i3[t]:bv[2] && (o3[t]:bv[1] = 1 <-> i1[t]:tau <= this[t]:tau))
+	> { o2[0]:bv[2] = i2[-1]:bv[2] }:tau'
+	> G (u[t] = i1[t] && o4[t]:bv[2] = i3[t]:bv[2] && (o3[t]:bv[1] = 1 <-> i1[t]:tau <= this[t]:tau)) && o2[1]:bv[2] = (i3[1]:bv[2] & {1}:bv[2])
+
+# Equality on both disjoint masks means equality on the word. The same implication checks the
+# intersection of the concrete readings.
+every_copy_belongs_by_reading
+	input i3 0 1
+	right o3 0 1
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o4[t]:bv[2] = i3[t]:bv[2] && (o3[t]:bv[1] = 1 <-> i1[t]:tau <= this[t]:tau))
+	> { (o2[0]:bv[2] & {1}:bv[2]) = (i2[-1]:bv[2] & {1}:bv[2]) && (o2[0]:bv[2] & {2}:bv[2]) = (i2[-1]:bv[2] & {2}:bv[2]) }:tau'
+	> G (u[t] = i1[t] && o4[t]:bv[2] = i3[t]:bv[2] && (o3[t]:bv[1] = 1 <-> i1[t]:tau <= this[t]:tau)) && o2[1]:bv[2] = (i3[1]:bv[2] & {1}:bv[2])
+
+# The same program can use different sides. It cannot copy i3. At target zero the copy meets neither
+# side on all paths.
+union_excludes_the_copy
+	input i3 0 1
+	right o1 0 1
+	right o3 1 0
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[2] = i3[t]:bv[2]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = i3[1]:bv[2] }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[2] = i2[-1]:bv[2] }:tau | { o2[0]:bv[2] != i2[-1]:bv[2] }:tau)
+	> F
+
+# Testing the two bits for disagreement gives the very same inequality. The marker changes and the
+# copy is still out.
+union_by_reading
+	input i3 0 1
+	right o1 0 1
+	right o3 1 0
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[2] = i3[t]:bv[2]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = i3[1]:bv[2] }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[2] = i2[-1]:bv[2] }:tau | { (o2[0]:bv[2] & {1}:bv[2]) != (i2[-1]:bv[2] & {1}:bv[2]) || (o2[0]:bv[2] & {2}:bv[2]) != (i2[-1]:bv[2] & {2}:bv[2]) }:tau)
+	> F
+
+# The only possible targets are 0 and 2. A range of {1,3} misses both. A range of {0,1} at target 0
+# meets neither path test on all paths. The exclusive choice must keep the first and lose the
+# second.
+xor_outside_the_image
+	input i3 0 1
+	right o1 0 1
+	right o3 1 1
+	right o5 1 0
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[2] = i3[t]:bv[2]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = (i3[1]:bv[2] | {1}:bv[2]) }:tau != 0)) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = (i3[1]:bv[2] & {1}:bv[2]) }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[2] = (i2[-1]:bv[2] & {2}:bv[2]) }:tau ^ { o2[0]:bv[2] != (i2[-1]:bv[2] & {2}:bv[2]) }:tau)
+	> F
+
+# A low bit set or a different high bit means inequality with the same target. The two ranges have
+# the same verdicts. Open: the update that is taken has no written form, and the run says so.
+xor_outside_by_reading
+	open
+	input i3 0 1
+	right o1 0 1
+	right o3 1 1
+	right o5 1 0
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[2] = i3[t]:bv[2]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = (i3[1]:bv[2] | {1}:bv[2]) }:tau != 0)) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = (i3[1]:bv[2] & {1}:bv[2]) }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[2] = (i2[-1]:bv[2] & {2}:bv[2]) }:tau ^ { (o2[0]:bv[2] & {1}:bv[2]) != 0 || (o2[0]:bv[2] & {2}:bv[2]) != (i2[-1]:bv[2] & {2}:bv[2]) }:tau)
+	> F
+
+# Only samples 2 and 3 can make the complemented rule true. The program always writing 1 is in, the
+# one always writing 2 is out.
+guard_keeps_one_constant
+	right o1 0 1
+	right o3 1 1
+	right o5 1 0
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = {1}:bv[2] }:tau != 0)) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = {2}:bv[2] }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & { i2[-1]:bv[2] > {1}:bv[2] && o2[0]:bv[2] = i2[-1]:bv[2] }:tau'
+	> F
+
+# When the input exceeds 1 its high bit is set. Testing that bit and low-bit equality selects the
+# very same paths as above.
+guard_by_reading
+	right o1 0 1
+	right o3 1 1
+	right o5 1 0
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = {1}:bv[2] }:tau != 0)) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = {2}:bv[2] }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & { i2[-1]:bv[2] > {1}:bv[2] && o2[0]:bv[2] > {1}:bv[2] && (o2[0]:bv[2] & {1}:bv[2]) = (i2[-1]:bv[2] & {1}:bv[2]) }:tau'
+	> F
+
+# A single program may change sides at different readings. In this union the old constant fits, and
+# the marker must change too. Open: the update that is taken has no written form, and the run says
+# so.
+union_at_thirty_two
+	open
+	right o1 0 1
+	right o2 7 7
+	right no _w_ps|no exact written form|update was not decided|no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[32] = {7}:bv[32])
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[32] = i2[-1]:bv[32] }:tau | { o2[0]:bv[32] != i2[-1]:bv[32] }:tau)
+	> F
+
+# With mask zero the range {1,2} misses every target. With the full mask it meets 1 and misses it on
+# different paths. The set therefore depends on o9 even though it always contains constants.
+missing_mask_changes_the_set
+	right text the update reads o9
+	right no update was not decided|the run did not read it
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t])
+	> { o2[0]:bv[9] = (i2[-1]:bv[9] & o9[-2]:bv[9]) }:tau | { o2[0]:bv[9] != (i2[-1]:bv[9] & o9[-2]:bv[9]) }:tau
+
+# The two extreme inputs allow just 0 and 2^64+1. At input 1 only 1 and 2^64 remain. Each reading
+# has a solution, and the intersection is empty. This needs the bit above a host word.
+two_ends_of_sixty_five
+	right text the run did not read it.*i2
+	right no update was not decided|the rule was not applied
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t])
+	> { o2[0]:bv[65] = (i2[-1]:bv[65] & {18446744073709551617}:bv[65]) }:tau | { o2[0]:bv[65] = (i2[-1]:bv[65]' & {18446744073709551617}:bv[65]) }:tau
+
+# One value per skipped step. The two extreme tuples both have XOR zero. A mixed tuple has low bit
+# 1. Neither constant invariant can hold on all paths. The two forced dates break both.
+two_dates_one_stream
+	right o1 0 0 1 1
+	right o2 0 0 0 1
+	right no update was not decided|no update was performed
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[9] = 0)
+	> F
+	> { G (o1[t]:bv[1] = 1) && o2[0]:bv[9] = 0 && o2[1]:bv[9] = {1}:bv[9] }:tau & { G (o2[t]:bv[9] = ((i2[-1]:bv[9] ^ i2[-2]:bv[9]) & {1}:bv[9])) }:tau'
+	> F
+	> F
+
+# The same two dates must be varied independently. On the forced output 1 a low XOR bit of 1 loses.
+# All-zero and all-one tuples both work. Changing just the two dates together would miss it.
+mixed_tuple_excludes_one
+	right text the run did not read it.*i2
+	right no update was not decided|the rule was not applied
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t])
+	> F
+	> { G (o2[t]:bv[9] = {1}:bv[9]) }:tau & { G (o2[t]:bv[9] = ((i2[-1]:bv[9] ^ i2[-2]:bv[9]) & {1}:bv[9])) }:tau'
+
+# Both extreme readings can be visited in three steps. Covering all four low pairs needs four. A
+# single target takes one.
+three_visits
+	needs ltlsynt
+	right refused
+	right text whose value was not given
+	> realizable F ([t < 3] && o3[t]:bv[9] = (i2[-1]:bv[9] & {3}:bv[9])) after o7[0]:bv[1] = 0
+
+# The four targets are 0,1,2,3 for every value of the missing word. Visiting them all is possible in
+# four steps.
+four_visits
+	needs ltlsynt
+	right T
+	> realizable F ([t < 4] && o3[t]:bv[9] = ((i2[-1]:bv[9] ^ o8[-2]:bv[9]) & {3}:bv[9])) after o7[0]:bv[1] = 0
+
+# Failure of an inequality requires equality on some path. A copy covers all four words. The range
+# {0,3} contains both bit values at both positions, but misses 1 and 2.
+coverage_needs_each_word
+	input i3 0 1
+	right o1 0 1
+	right o3 1 1
+	right o5 1 0
+	right no update was not decided|no update was performed|no exact written form
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[2] = i3[t]:bv[2]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = i3[1]:bv[2] }:tau != 0)) && G (o5[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[2] = ((i3[1]:bv[2] & {1}:bv[2]) * {3}:bv[2]) }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & { o2[0]:bv[2] != i2[-1]:bv[2] }:tau'
+	> F
+
+# A skipped sbf has one value across the two literals. Zero selects the first and nonzero the
+# second. Both force the marker.
+sbf_by_a_predicate
+	right o1 0 1
+	right no update was not decided|no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { i2[-1]:sbf = 0 && G (o1[t]:bv[1] = 1) }:tau | { i2[-1]:sbf != 0 && G (o1[t]:bv[1] = 1) }:tau
+	> F
+
+# One value of o9 is shared by the guard and all paths. Constant 2 is excluded for an even o9 and
+# allowed for an odd o9. The two extreme readings alone leave that program in for both.
+guard_survives_a_mixed_reading
+	right text the update reads o9
+	right no update was not decided|the run did not read it
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t])
+	> { G (o1[t]:bv[1] = 1) }:tau & { (i2[-1]:bv[9] & {1}:bv[9]) = (o9[-2]:bv[9] & {1}:bv[9]) && G (o2[t]:bv[9] = (i2[-1]:bv[9] & {3}:bv[9])) }:tau'
+
+# A program includes its choice of c. Either extreme sample allows c = 1. Every permissible c is
+# itself a low pair, so the sample with that pair rules it out. Name i2.
+a_constant_cannot_follow_the_probe
+	right text the run did not read it.*i2
+	right no update was not decided|the rule was not applied
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t])
+	> { G (o2[t]:bv[9] = <:c>:bv[9] && <:c>:bv[9] < {4}:bv[9]) }:tau & { G (o2[t]:bv[9] = (i2[-1]:bv[9] & {3}:bv[9])) }:tau'
+
+# The 512 words give 256 different unordered pairs. Both extreme readings allow 0 or 511. Reading 1
+# allows only 1 or 510. No program works for both pairs, but each has a program.
+two_hundred_fifty_six_pairs
+	right text the run did not read it.*i2
+	right no update was not decided|the rule was not applied
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t])
+	> { o2[0]:bv[9] = i2[-1]:bv[9] }:tau | { o2[0]:bv[9] = i2[-1]:bv[9]' }:tau
+
+# Give both sides the same extra possibility at 7. Intersecting the extreme pair with the pair at 1
+# now leaves exactly the programs writing 7 on every path. All pairs admit them.
+seven_survives_all_pairs
+	right o1 0 1
+	right o2 x 7
+	right no update was not decided|no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[9] = {7}:bv[9] || o2[0]:bv[9] = i2[-1]:bv[9] }:tau | { o2[0]:bv[9] = {7}:bv[9] || o2[0]:bv[9] = i2[-1]:bv[9]' }:tau)
+	> F
+
+# Under a complement a star is read as in a constant. Beside a plain read as far back it is a plain
+# read, and both outputs were written at step 0.
+a_star_beside_a_plain_read_under_a_complement
+	right text Updated specification
+	right no no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t]' && o1[t]:bv[1] = 0) && o2[0]:bv[1] = 0
+	> T
+	> G (o2[t-1*]:bv[1] = o1[t-1]:bv[1])
+	> T
+
+# Without the plain read nothing says which step the star means, so it is refused there.
+a_star_alone_under_a_complement
+	right text a weak read before the current step
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t]' && o1[t]:bv[1] = 0) && o2[0]:bv[1] = 0
+	> T
+	> G (o2[t-1*]:bv[1] = 0)
+	> T
+
+# At the skipped 0 only the first side works, at 1 only the second. The one program has to write
+# both ones. A fixed skip alone can leave every literal unchanged before closure.
+fixed_skip_selects_twice
+	right o1 0 1
+	right o6 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o6[t]:bv[1] = 0)
+	> { i2[-1]:bv[1] = 0 && o1[0]:bv[1] = 1 }:tau | { i2[-1]:bv[1] != 0 && o6[0]:bv[1] = 1 }:tau
+	> F
+
+# Only i1[t] goes to u[t]. An output that observes two inputs cannot make the earlier input supply
+# the later one.
+observer_of_two_dates
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0) && G ([t > 0] -> o7[t]:tau = (i1[t-1] & i1[t]))
+	> o9[-1*]:bv[1] = 1 && G (o1[t]:bv[1] = 1)
+	> F
+
+# The value typed at 0 goes also to the complement of u at 1. A fixed negative star in that value is
+# illegal.
+changed_destination
+	right refused
+	right text weak read|starred|[Ss]tar |lookback
+	> i1:tau := in console
+	> run 1 steps G ([t = 0] -> u[t] = i1[t]) && G ([t > 0] -> u[t]' = i1[t-1])
+	> o9[-1*]:bv[1] = 1
+	> F
+
+# What was played settles the ways left. At 1 the previous i2 was 0, so u can only copy i1.
+guard_settled_yesterday
+	input i2 0 0 0
+	right o1 0 0 1
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 3 steps G (o1[t]:bv[1] = 0) && G ([t = 0] -> u[t] = i1[t]) && G ([t > 0] -> ((i2[t-1] = 0 -> u[t] = i1[t]) && (i2[t-1] != 0 -> u[t] = i1[t]')))
+	> F
+	> o9[-1*]:bv[1] = 1 && G (o1[t]:bv[1] = 1)
+	> F
+
+# o2 must repeat 0. The expression is 1 exactly for low bits 011. Then only the right side works and
+# forces o4 to 1.
+two_results_one_invisible
+	right o2 0 0
+	right o4 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o2[t]:bv[5] = 0 && o4[t]:bv[1] = 0)
+	> { o2[0]:bv[5] = o2[-1]:bv[5] }:tau & ({ o2[0]:bv[5] = (i2[-1]:bv[5] & (i2[-1]:bv[5] >> {1}:bv[5]) & (i2[-1]:bv[5] >> {2}:bv[5])' & {1}:bv[5]) }:tau | { o2[0]:bv[5] != (i2[-1]:bv[5] & (i2[-1]:bv[5] >> {1}:bv[5]) & (i2[-1]:bv[5] >> {2}:bv[5])' & {1}:bv[5]) && o4[0]:bv[1] = 1 }:tau)
+	> F
+
+# A constant 2 is below the skipped threshold or at least that threshold on all paths. The old o1
+# was 0. The first output must flip.
+a_gap_between_probes
+	right o1 0 1
+	right o2 x 2
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { o1[0]:bv[1] != o1[-1]:bv[1] && o2[0]:bv[5] = {2}:bv[5] }:tau & ({ o2[0]:bv[5] < i2[-1]:bv[5] }:tau | { o2[0]:bv[5] >= i2[-1]:bv[5] }:tau)
+	> F
+
+# A program with two different o2 values on two paths defeats every fixed sbf equality. Copying an
+# input suffices.
+two_paths_over_sbf
+	input i3 0 1
+	right o1 0 1
+	right no no update was performed|update was not decided
+	> i3:sbf := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:sbf = i3[t])
+	> { o1[0]:bv[1] != o1[-1]:bv[1] }:tau & { o2[0]:sbf = i2[-1]:sbf }:tau'
+	> F
+
+# The two products vanish together exactly when o2 is the complement of the skipped element. Copying
+# i3 avoids being constant.
+class_without_a_written_key
+	input i3 0 1
+	right o1 0 1
+	right no no update was performed|update was not decided
+	> i3:sbf := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:sbf = i3[t])
+	> { o1[0]:bv[1] != o1[-1]:bv[1] }:tau & { (o2[0]:sbf & i2[-1]:sbf) = 0 && (o2[0]:sbf' & i2[-1]:sbf') = 0 }:tau'
+	> F
+
+# At every skipped word, constant 3 on o2 at run step 1 belongs to one side. This program remains in
+# this[t]. The marker must change in both.
+this_keeps_a_constant_three
+	right o1 0 1
+	right o3 1 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[1]:bv[5] = {3}:bv[5] }:tau != 0))
+	> { G (o1[t]:bv[1] = 1) }:tau & ({ o2[0]:bv[5] = i2[-1]:bv[5] }:tau | { o2[0]:bv[5] != i2[-1]:bv[5] }:tau)
+	> F
+
+# An int[3] has three bits. A nonconstant first word works, and this[t] can say it without a private
+# choice.
+a_signed_word_still_has_bits
+	right o1 0 1
+	right text o3\[1\] +:= [^\n]*o2
+	right no w_ps|no exact written form|no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o3[t]:tau = this[t])
+	> { o1[0]:bv[1] != o1[-1]:bv[1] }:tau & { o2[0]:int[3] = i2[-1]:int[3] }:tau'
+	> F
+
+# The guard of o2 is over at 1. Its sibling still needs the guard on the lookback. Open: a clock at
+# which a look back begins stays in every statement.
+same_guard_two_jobs
+	open
+	input i2 0 1 0
+	right o3 0 1 1
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (([t > 0] -> o2[t]:bv[1] = 1) && ([t > 0] -> o5[t]:bv[1] = i2[t-1]) && (o3[t]:bv[1] = 1 <-> this[t]:tau <= { G (o2[t]:bv[1] = 1) }:tau))
+
+# The low bit has to copy i3. Keeping the high bit clear handles every i2. Closing i3 kills the last
+# program in either order.
+a_mask_is_not_the_fatal_input
+	right o1 0 0
+	right text no update was performed
+	right text value=i3
+	right no value=i2
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ((o5[t]:bv[2] & (i2[-1]:bv[2] | {1}:bv[2])) = (i3[t-1]:bv[2] & {1}:bv[2]))
+	> F
+
+# The fixed product is 0. Only the dates -22 through -5 of o9 matter.
+first_of_the_wrong_stretch
+	right o1 0 0
+	right text no update was performed
+	right text o9 at step -([5-9]|1[0-9]|2[0-2]),
+	right no o9 at step -1,
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G ([t < 18] -> o9[t-23]:bv[1] = (o1[-1]:bv[1] & o9[-2]:bv[1]))
+	> F
+
+# The first step is run step 2. At local step 2 the read asks for run step 2+2-7 = -3.
+after_loses_the_date
+	right refused
+	right text o8 at step -3
+	> realizable G ([t = 2] -> o8[t-7]:bv[1] = 1) after o6[0]:bv[1] = 0 && o6[1]:bv[1] = 1
+
+# A pair of different outputs on every path cannot equal (s,s) on every path.
+one_class_per_diagonal_word
+	slow
+	flags --time-limit 15 --memory-limit 512
+	right o1 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { o1[0]:bv[1] != o1[-1]:bv[1] && o2[0]:bv[12] = 0 && o3[0]:bv[12] = {1}:bv[12] }:tau & { o2[0]:bv[12] = i2[-1]:bv[12] && o3[0]:bv[12] = i2[-1]:bv[12] }:tau'
+	> F
+
+# The fixed factor played 0, so every comparison is true.
+dead_product_before_a_long_run
+	slow
+	flags --time-limit 5 --memory-limit 512
+	right T
+	> realizable G ((o9[t-100000000]:bv[1] & o6[-1]:bv[1]) = 0) after o6[0]:bv[1] = 0
+
+# o1[-1] was 0. This forces an actual substitution in the first question without changing the
+# answer.
+force_a_rewrite_before_selection
+	right o1 0 1
+	right o6 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o6[t]:bv[1] = 0)
+	> { o1[-1]:bv[1] = 0 }:tau & ({ i2[-1]:bv[1] = 0 && o1[0]:bv[1] = 1 }:tau | { i2[-1]:bv[1] != 0 && o6[0]:bv[1] = 1 }:tau)
+	> F
+
+# While the bounded rule lives, it demands nothing of step 0.
+the_guard_has_an_end
+	right o3 0 0 0 0
+	> run 4 steps G (([t > 0] && [t < 3]) -> o2[t]:bv[1] = 1) && G (o3[t]:bv[1] = 1 <-> this[t]:tau <= { o2[0]:bv[1] = 1 }:tau)
+
+# The update sets o2 at step 1 alone, so at step 1 too the rules allow o2 = 0 at step 0.
+a_rule_for_one_step_asks_nothing_of_the_step_before
+	right o3 1 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[0]:bv[1] = 0 }:tau != 0))
+	> o2[0]:bv[1] = 1
+	> F
+
+# This time both ways to u exist while i1 is being typed. A fixed negative star is illegal.
+a_live_alternative
+	input i2 0
+	right refused
+	right text weak read|starred|[Ss]tar |lookback
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 1 steps G ((i2[t] = 0 -> u[t] = i1[t]) && (i2[t] != 0 -> u[t] = i1[t]'))
+	> o9[-1*]:bv[1] = 1
+	> F
+
+# At their own first step both past operators test the very same earlier bit as the fixed spelling.
+one_bit_in_three_spellings
+	right T
+	> valid ({ O (o8[t-3]:bv[1] = 1) }:tau | { H (o8[-3]:bv[1] = 0) }:tau) = 1
+
+# A program copying i4 on the first step meets the left and can straddle the threshold 3 on the
+# right.
+a_trace_is_not_a_whole_side
+	right F
+	> valid { o2[0]:bv[5] = i4[0]:bv[5] }:tau <= ({ o2[0]:bv[5] < i2[-1]:bv[5] }:tau | { o2[0]:bv[5] >= i2[-1]:bv[5] }:tau)
+
+# The shared reading makes the long equality true on the diagonal. Independent earlier bits can
+# disagree.
+agreement_on_the_diagonal
+	right refused
+	right text whose value was not given
+	> realizable G ([t < 17] -> o9[t-25]:bv[1] = o9[t-24]:bv[1]) after o1[0]:bv[1] = 0
+
+# One program writes the first bit and its opposite at the next step. Whatever was skipped, exactly
+# one matches.
+complementary_steps_cover_the_bit
+	right T
+	> realizable o7[0]:bv[1] != o7[1]:bv[1] && (o7[0]:bv[1] = i5[-1]:bv[1] || o7[1]:bv[1] = i5[-1]:bv[1]) after o6[0]:bv[1] = 1
+
+# No program can meet both equalities even with the most favourable skipped bit.
+no_reading_can_save_it
+	right F
+	> realizable o7[0]:bv[1] != o7[1]:bv[1] && o7[0]:bv[1] = i5[-1]:bv[1] && o7[1]:bv[1] = i5[-1]:bv[1] after o6[0]:bv[1] = 1
+
+# The complement holds a program with a path that fits no value of the skipped word at all. Here 3
+# is on no path that a value allows.
+a_program_that_writes_what_no_reading_allows_is_in_the_complement
+	right o1 0 1 1
+	right no update was not decided|no exact written form|no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> ({ o2[0]:bv[2] = min(i2[-1]:bv[2], {2}:bv[2]) }:tau' & { G (o2[t]:bv[2] = {3}:bv[2]) }:tau) & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# A program that writes what one value of the word allows, on every path, is not in the complement.
+a_program_that_writes_what_one_reading_allows_is_not
+	right o1 0 0 0
+	right no update was not decided|no exact written form
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> ({ o2[0]:bv[2] = min(i2[-1]:bv[2], {2}:bv[2]) }:tau' & { G (o2[t]:bv[2] = {2}:bv[2]) }:tau) & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# The odd words are allowed by no value of the skipped word, so a program that writes 1 is in the
+# complement.
+an_odd_word_is_in_the_complement_of_the_even_ones
+	right o1 0 1 1
+	right no update was not decided|no exact written form|no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> ({ o2[0]:bv[3] = (i2[-1]:bv[3] & {6}:bv[3]) }:tau' & { G (o2[t]:bv[3] = {1}:bv[3]) }:tau) & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# An even word is allowed by one value of the skipped word, on every path.
+an_even_word_is_not_in_the_complement_of_the_even_ones
+	right o1 0 0 0
+	right no update was not decided|no exact written form
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> ({ o2[0]:bv[3] = (i2[-1]:bv[3] & {6}:bv[3]) }:tau' & { G (o2[t]:bv[3] = {4}:bv[3]) }:tau) & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# Here 1 is on neither side at some value, 3, 5 and 7 are of one class, and each even word is of its
+# own.
+a_word_on_neither_side_of_a_union_is_out
+	right o1 0 0 0
+	right no update was not decided|no exact written form
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> (({ o2[0]:bv[3] = (i2[-1]:bv[3] & {6}:bv[3]) }:tau | { o2[0]:bv[3] != (i2[-1]:bv[3] & {6}:bv[3]) && o2[0]:bv[3] != {1}:bv[3] }:tau) & { G (o2[t]:bv[3] = {1}:bv[3]) }:tau) & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# Here 3, 5 and 7 are of one class: a program may write 3 on one path and 5 on another.
+two_odd_words_are_of_one_class_of_a_union
+	right o1 0 1 1
+	right no update was not decided|no exact written form|no update was performed
+	input i3 1 0 1 0 1
+	> i1:tau := in console
+	> i3:bv[1] := in file("i3")
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> (({ o2[0]:bv[3] = (i2[-1]:bv[3] & {6}:bv[3]) }:tau | { o2[0]:bv[3] != (i2[-1]:bv[3] & {6}:bv[3]) && o2[0]:bv[3] != {1}:bv[3] }:tau) & { G ((i3[t]:bv[1] = 0 -> o2[t]:bv[3] = {3}:bv[3]) && (i3[t]:bv[1] = 1 -> o2[t]:bv[3] = {5}:bv[3])) }:tau) & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# An odd and an even word are of two classes: at some value no side holds both paths.
+an_odd_and_an_even_word_are_of_two_classes_of_a_union
+	right o1 0 0 0
+	right no update was not decided|no exact written form
+	input i3 1 0 1 0 1
+	> i1:tau := in console
+	> i3:bv[1] := in file("i3")
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> (({ o2[0]:bv[3] = (i2[-1]:bv[3] & {6}:bv[3]) }:tau | { o2[0]:bv[3] != (i2[-1]:bv[3] & {6}:bv[3]) && o2[0]:bv[3] != {1}:bv[3] }:tau) & { G ((i3[t]:bv[1] = 0 -> o2[t]:bv[3] = {3}:bv[3]) && (i3[t]:bv[1] = 1 -> o2[t]:bv[3] = {4}:bv[3])) }:tau) & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# Of two rules for all steps, which say = and != of the skipped word, the set holds the programs
+# that write one value at all steps.
+a_union_of_two_rules_holds_a_constant_word
+	right o1 0 1 1
+	right no update was not decided|no exact written form|no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> (({ G (o2[t]:bv[3] = i2[-1]:bv[3]) }:tau | { G (o2[t]:bv[3] != i2[-1]:bv[3]) }:tau) & { G (o2[t]:bv[3] = {5}:bv[3]) }:tau) & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# A program that copies an input writes two values on two paths. One that chose the path to compare
+# with after it has seen the input would let it in.
+a_union_of_two_rules_does_not_hold_a_copied_input
+	right o1 0 0 0
+	right no update was not decided|no exact written form
+	input i3 1 5 2 7 0
+	> i1:tau := in console
+	> i3:bv[3] := in file("i3")
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> (({ G (o2[t]:bv[3] = i2[-1]:bv[3]) }:tau | { G (o2[t]:bv[3] != i2[-1]:bv[3]) }:tau) & { G (o2[t]:bv[3] = i3[0]:bv[3]) }:tau) & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# A program that writes one word at step 1 and another at step 2 is on neither side for some value.
+a_union_of_two_rules_does_not_hold_two_words_at_two_steps
+	right o1 0 0 0
+	right no update was not decided|no exact written form
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> (({ G (o2[t]:bv[3] = i2[-1]:bv[3]) }:tau | { G (o2[t]:bv[3] != i2[-1]:bv[3]) }:tau) & { o2[0]:bv[3] = {5}:bv[3] && o2[1]:bv[3] = {4}:bv[3] }:tau) & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# No program is on the one side at one value and on the other side at another: the set is the union
+# of the two closed sides.
+a_union_whose_sides_no_program_can_change_is_its_closed_sides
+	right o1 0 1 1
+	right no update was not decided|no exact written form|no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> ({ o2[0]:bv[3] = i2[-1]:bv[3] && o4[0]:bv[1] = 0 }:tau | { o2[0]:bv[3] <= i2[-1]:bv[3] && o4[0]:bv[1] = 1 }:tau) & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# The same union refuses what is on neither of its closed sides.
+a_union_whose_sides_no_program_can_change_refuses_the_rest
+	right o1 0 0 0
+	right no update was not decided|no exact written form
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> (({ o2[0]:bv[3] = i2[-1]:bv[3] && o4[0]:bv[1] = 0 }:tau | { o2[0]:bv[3] <= i2[-1]:bv[3] && o4[0]:bv[1] = 1 }:tau) & { o2[0]:bv[3] = {1}:bv[3] }:tau) & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# A set (sbf) stands beside the word in the complement. Two different sets on two paths break it at
+# every value. Open: the update that is taken has no written form, and the run says so.
+a_complement_with_a_set_beside_a_word_holds_two_sets
+	open
+	right o1 0 1 1
+	right no update was not decided|no exact written form|no update was performed
+	input i3 1 0 1 0 1
+	> i1:tau := in console
+	> i3:sbf := in file("i3")
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> ({ o4[0]:sbf = i5[-1]:sbf && o2[0]:bv[2] = i2[-1]:bv[2] }:tau' & { G (o2[t]:bv[2] = {0}:bv[2] && o4[t]:sbf = i3[t]:sbf) }:tau) & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# One set on every path does not break it.
+a_complement_with_a_set_beside_a_word_refuses_one_set
+	right o1 0 0 0
+	right no update was not decided|no exact written form
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> ({ o4[0]:sbf = i5[-1]:sbf && o2[0]:bv[2] = i2[-1]:bv[2] }:tau' & { G (o2[t]:bv[2] = {0}:bv[2] && o4[t]:sbf = 0) }:tau) & { G (o1[t]:bv[1] = 1) }:tau
+	> F
+	> F
+
+# A quote alone can ask for an input. At local zero t-1 names the bit just read. With file bit 0 a
+# program writing o2 = 0 belongs exactly when the missing o9 was 0. Refuse even though a different
+# program, writing o2 = 1, works for both.
+moving_admits
+	input i2 0 0
+	right o1 0 0
+	right text the update reads o9 at step 0
+	right text no update was performed
+	> i2:bv[1] := in file("i2")
+	> run 2 steps G (o1[t]:bv[1] = 0) && u[0] = { o1[0]:bv[1] = 1 && G ([t = 0] -> ((i2[t-1]:bv[1] = 0 && o9[-1]:bv[1] = 0) || o2[t]:bv[1] = 1)) }:tau && u[1] = 0
+
+# Put the file bit in first. Its zero makes the whole alternative true for every value of the
+# missing output.
+moving_refuses
+	input i2 0 0
+	right o1 0 1
+	right no no update was performed|update was not decided
+	> i2:bv[1] := in file("i2")
+	> run 2 steps G (o1[t]:bv[1] = 0) && u[0] = { o1[0]:bv[1] = 1 && G ([t = 0] -> (i2[t-1]:bv[1] = 0 || o9[-1]:bv[1] = 0)) }:tau && u[1] = 0
+
+# The closed set is shown by this. The target has image {0,1}. Constant 0 and constant 2 are both
+# legal. At step 2 the word at run step 3 is still unplayed and only o4 has changed.
+word_after_another_rule
+	right o3 1 1 1
+	right o4 x x 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t]) && G (o3[t]:bv[1] = 1 <-> ((this[t]:tau & { o2[3]:bv[2] = 0 }:tau != 0) && (this[t]:tau & { o2[3]:bv[2] = {2}:bv[2] }:tau != 0)))
+	> { o2[2]:bv[2] = (i2[-1]:bv[2] & {1}:bv[2]) }:tau | { o2[2]:bv[2] != (i2[-1]:bv[2] & {1}:bv[2]) }:tau
+	> o4[0]:bv[1] = 1
+	> F
+
+# For two weak bounds a program may use two neighbours. The programs constantly 0 and constantly 3
+# are separately allowed. No single pair of neighbours contains both. Neither has played yet.
+neighbours_after_another_rule
+	right o3 1 1 1
+	right o4 x x 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t]) && G (o3[t]:bv[1] = 1 <-> ((this[t]:tau & { o2[3]:bv[2] = 0 }:tau != 0) && (this[t]:tau & { o2[3]:bv[2] = {3}:bv[2] }:tau != 0)))
+	> { o2[2]:bv[2] <= i2[-1]:bv[2] }:tau | { o2[2]:bv[2] >= i2[-1]:bv[2] }:tau
+	> o4[0]:bv[1] = 1
+	> F
+
+# A complement needs a break on some input. Copy a fresh input bit at run step 1. This program
+# breaks the rule on one path and writes 1 on another, so neither before nor after the update does
+# this imply o2[1] = 0. Open: where nothing names an input, a complement is written as a negation
+# and `this` shows that.
+one_break_without_named_input
+	open
+	right o1 0 1
+	right o3 0 0
+	right no no update was performed|update was not decided
+	> run 2 steps G (o1[t]:bv[1] = 0) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau <= { o2[1]:bv[1] = 0 }:tau)) && u[0] = ({ o1[0]:bv[1] = 1 }:tau & { o2[0]:bv[1] = 1 }:tau') && u[1] = 0
+
+# Complement by classes. Each step of a path counts. No single sbf is both 0 and 1. The forced
+# prefix breaks every constant run. This asks for play alone, with no quotation by this. Open: a
+# rule for all steps goes by the readings of the skipped word and not by classes, which takes too
+# long.
+always_sbf
+	open
+	right o1 0 1 1
+	right o2 0 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:sbf = 0)
+	> { G (o1[t]:bv[1] = 1) && o2[0]:sbf = 0 && o2[1]:sbf = 1 }:tau & { G (o2[t]:sbf = i2[-1]:sbf) }:tau'
+	> F
+	> F
+
+# The meet forces o4 = 1, so only the left side can work. At any path some sbf differs from o2,
+# forcing o1 = 1 there. Those two outputs suffice. No running rule is lost.
+unbounded_sibling
+	right o1 x 1
+	right o4 x 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t])
+	> { o4[0]:sbf = 1 }:tau & ({ o1[0]:sbf = 1 || o2[0]:sbf = i2[-1]:sbf }:tau | { o4[0]:sbf = 0 && o2[0]:sbf != i2[-1]:sbf }:tau)
+	> F
+
+# The first and second steps are in different classes at any width. No need to enumerate the other
+# 65534 words. Open: a rule for all steps goes by the readings of the skipped word and not by
+# classes, which takes too long.
+always_wide
+	open
+	slow
+	right o1 0 1 1
+	right o2 0 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[16] = 0)
+	> { G (o1[t]:bv[1] = 1) && o2[0]:bv[16] = 0 && o2[1]:bv[16] = {1}:bv[16] }:tau & { G (o2[t]:bv[16] = i2[-1]:bv[16]) }:tau'
+	> F
+	> F
+
+# Each comparison of the earlier steps alone splits the readings. The all-zero reading requires a
+# break of o2[0] = 0. Writing 1 breaks the conjunction at every other reading as well. The positive
+# factor sets the marker independently of the path.
+spent_pairs
+	slow
+	right o1 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { o1[0]:bv[1] = 1 }:tau & { (i2[-1]:bv[2] = 0 || i3[-1]:bv[2] = 0) && (i4[-1]:bv[2] = 0 || i5[-1]:bv[2] = 0) && (i6[-1]:bv[2] = 0 || i7[-1]:bv[2] = 0) && (i8[-1]:bv[2] = 0 || i9[-1]:bv[2] = 0) && (i10[-1]:bv[2] = 0 || i11[-1]:bv[2] = 0) && (i12[-1]:bv[2] = 0 || i13[-1]:bv[2] = 0) && (i14[-1]:bv[2] = 0 || i15[-1]:bv[2] = 0) && (i16[-1]:bv[2] = 0 || i17[-1]:bv[2] = 0) && (i18[-1]:bv[2] = 0 || i19[-1]:bv[2] = 0) && (i20[-1]:bv[2] = 0 || i21[-1]:bv[2] = 0) && (i22[-1]:bv[2] = 0 || i23[-1]:bv[2] = 0) && (i24[-1]:bv[2] = 0 || i25[-1]:bv[2] = 0) && (i26[-1]:bv[2] = 0 || i27[-1]:bv[2] = 0) && (i28[-1]:bv[2] = 0 || i29[-1]:bv[2] = 0) && (i30[-1]:bv[2] = 0 || i31[-1]:bv[2] = 0) && (i32[-1]:bv[2] = 0 || i33[-1]:bv[2] = 0) && (i34[-1]:bv[2] = 0 || i35[-1]:bv[2] = 0) && (i36[-1]:bv[2] = 0 || i37[-1]:bv[2] = 0) && o2[0]:bv[1] = 0 }:tau'
+	> F
+
+# Fixed -1 and moving t-1 at local zero name the same input. With the file's 0 the set changes with
+# o9.
+fixed_exposes
+	input i2 0 0
+	right o1 0 0
+	right text the update reads o9 at step 0
+	right text no update was performed
+	> i2:bv[1] := in file("i2")
+	> run 2 steps G (o1[t]:bv[1] = 0) && u[0] = { o1[0]:bv[1] = 1 && G ([t = 0] -> ((i2[-1]:bv[1] = 0 && o9[-1]:bv[1] = 0) || o2[t]:bv[1] = 1)) }:tau && u[1] = 0
+
+# Give the same sample directly. The missing output changes which programs pass, so after must
+# decline a verdict.
+after_given
+	right refused
+	right text o9 at step 0
+	> realizable o1[0]:bv[1] = 1 && G ([t = 0] -> ((i2[t-1]:bv[1] = 0 && o9[-1]:bv[1] = 0) || o2[t]:bv[1] = 1)) after i2[0]:bv[1] = 0
+
+# Here i2 really was skipped. Its possible 1 forces o2 = 1 for both values of o9. The set is
+# independent.
+after_skipped_again
+	right T
+	> realizable o1[0]:bv[1] = 1 && G ([t = 0] -> ((i2[t-1]:bv[1] = 0 && o9[-1]:bv[1] = 0) || o2[t]:bv[1] = 1)) after o1[0]:bv[1] = 0
+
+# Without a further revision, this still admits constant 0 and constant 2 at the future step.
+word_without_another_rule
+	right o3 1 1 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t]) && G (o3[t]:bv[1] = 1 <-> ((this[t]:tau & { o2[3]:bv[2] = 0 }:tau != 0) && (this[t]:tau & { o2[3]:bv[2] = {2}:bv[2] }:tau != 0)))
+	> { o2[2]:bv[2] = (i2[-1]:bv[2] & {1}:bv[2]) }:tau | { o2[2]:bv[2] != (i2[-1]:bv[2] & {1}:bv[2]) }:tau
+	> F
+	> F
+
+# Making a fresh bit explicit leaves the possibilities for o2 unchanged. Copying that bit still
+# witnesses non-inclusion.
+one_break_with_named_input
+	input i5 0 1
+	right o1 0 1
+	right o3 0 0
+	right no no update was performed|update was not decided
+	> i5:bv[1] := in file("i5")
+	> run 2 steps G (o1[t]:bv[1] = 0 && o5[t]:bv[1] = i5[t]:bv[1]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau <= { o2[1]:bv[1] = 0 }:tau)) && u[0] = ({ o1[0]:bv[1] = 1 }:tau & { o2[0]:bv[1] = 1 }:tau') && u[1] = 0
+
+# A single missed reading is enough. In the order -1,-2,-3 only 101 defeats the three dated sides.
+# The independent middle side then admits o2 = 0 exactly when o9 was 0.
+middle_and_three_dates
+	right o1 0 0 0 0
+	right text the update reads o9 at step 2
+	right text no update was performed
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> F
+	> { o1[0]:bv[1] = 1 }:tau & ({ i2[-1]:bv[1] = 0 }:tau | { o9[-1]:bv[1] = 0 || o2[0]:bv[1] = 1 }:tau | { i2[-2]:bv[1] = 1 }:tau | { i2[-3]:bv[1] = 0 }:tau)
+	> F
+
+# The middle side is impossible beside o4 = 1. Across all readings the same constant 2 switches
+# sides, taking equality only for 2. Neither outside side alone would do.
+middle_and_switch
+	right o1 0 1
+	right o2 x 2
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { o1[0]:bv[1] = 1 && o4[0]:bv[1] = 1 && o2[0]:bv[3] = {2}:bv[3] }:tau & ({ o2[0]:bv[3] = i2[-1]:bv[3] }:tau | { o4[0]:bv[1] = 0 }:tau | { o2[0]:bv[3] != i2[-1]:bv[3] }:tau)
+	> F
+
+# The two paths give 2 and 3. Neither belongs to the target image {0,1}. The inequality side covers
+# both.
+two_outside
+	input i3 0 1
+	right o1 0 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> i3:bv[1] := in file("i3")
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[1] = i3[t]:bv[1])
+	> { o1[0]:bv[1] = 1 && (i3[0]:bv[1] = 0 <-> o2[0]:bv[2] = {2}:bv[2]) && (i3[0]:bv[1] = 1 <-> o2[0]:bv[2] = {3}:bv[2]) }:tau & ({ o2[0]:bv[2] = (i2[-1]:bv[2] & {1}:bv[2]) }:tau | { o2[0]:bv[2] != (i2[-1]:bv[2] & {1}:bv[2]) }:tau)
+	> F
+
+# The two extremes are not neighbours. At reading 1, neither weak bound covers both paths. At 0 and
+# 3 one does.
+no_wrap
+	input i3 0 1
+	right o1 0 0
+	right text the run did not read it.*i2
+	> i1:tau := in console
+	> i3:bv[1] := in file("i3")
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o4[t]:bv[1] = i3[t]:bv[1])
+	> { o1[0]:bv[1] = 1 && (i3[0]:bv[1] = 0 <-> o2[0]:bv[2] = 0) && (i3[0]:bv[1] = 1 <-> o2[0]:bv[2] = {3}:bv[2]) }:tau & ({ o2[0]:bv[2] <= i2[-1]:bv[2] }:tau | { o2[0]:bv[2] >= i2[-1]:bv[2] }:tau)
+	> F
+
+# Words 0 and 1 are in one class here. At reading zero every permitted path and step satisfies the
+# rule under the complement. At reading 2 the complement is possible.
+always_same_class
+	right o1 0 0
+	right text the run did not read it.*i2
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { o1[0]:bv[1] = 1 && G ((o2[t]:bv[2] & {2}:bv[2]) = 0) && o2[0]:bv[2] = 0 && o2[1]:bv[2] = {1}:bv[2] }:tau & { G (o2[t]:bv[2] = i2[-1]:bv[2] || o2[t]:bv[2] = (i2[-1]:bv[2] ^ {1}:bv[2])) }:tau'
+	> F
+
+# Once starts at its own zero. Both literals test the same prior bit, so precisely one of the two
+# sets is full.
+same_sample_infinite
+	right T
+	> valid ({ O (i2[t-1]:bv[1] = 0) }:tau | { O (i2[t-1]:bv[1] = 1) }:tau) = 1
+
+# README on finite traces. A moving read before the first step makes each comparison false,
+# including under O.
+same_sample_finite
+	flags --ltl-semantics finite
+	right F
+	> valid ({ O (i2[t-1]:bv[1] = 0) }:tau | { O (i2[t-1]:bv[1] = 1) }:tau) = 1
+
+# With o9 = 0 any program passes the union. Otherwise a program giving both 0 and 2 on different
+# paths fails at reading 0. The set changes even though constant 0 always works.
+word_and_unknown_middle
+	right o1 0 0
+	right text the update reads o9 at step 0
+	right text no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { o1[0]:bv[1] = 1 }:tau & ({ o2[0]:bv[2] = (i2[-1]:bv[2] & {1}:bv[2]) }:tau | { o9[-1]:bv[1] = 0 }:tau | { o2[0]:bv[2] != (i2[-1]:bv[2] & {1}:bv[2]) }:tau)
+	> F
+
+# The old O remembers the 1. The new O first sees 0. A second revision on another output preserves
+# both answers.
+two_starts_and_another_update
+	right o1 1 1 1
+	right o2 1 0 0
+	right o3 x 0 0
+	right o4 x x 1
+	> run 3 steps o2[0]:bv[1] = 1 && G (o1[t]:bv[1] = 1 <-> O (o2[t]:bv[1] = 1)) && u[0] = { G (o2[t]:bv[1] = 0 && (o3[t]:bv[1] = 1 <-> O (o2[t]:bv[1] = 1))) }:tau && u[1] = { o4[0]:bv[1] = 1 }:tau && u[2] = 0
+
+# With the impossible side removed the same outputs are necessary and sufficient for all values of
+# the skipped sbf.
+unbounded_sibling_alone
+	right o1 x 1
+	right o4 x 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t])
+	> o4[0]:sbf = 1 && (o1[0]:sbf = 1 || o2[0]:sbf = i2[-1]:sbf)
+	> F
+
+# Two weak bounds take a program whose word stays within two neighbours. A later update asks for a
+# word from 2 on. The first rule stays: 2 and 6 on two paths are no neighbours, and 5 alone is
+# right.
+kept_word_is_chosen_again_beside_a_bound
+	input i5 0 0 0 0 0
+	right o3 1 0 0
+	right o4 1 1 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> i5:bv[1] := in file("i5")
+	> run 3 steps G (u[t] = i1[t] && o9[t]:bv[1] = i5[t]:bv[1]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { (i5[3]:bv[1] = 0 -> o2[3]:bv[3] = {2}:bv[3]) && (i5[3]:bv[1] = 1 -> o2[3]:bv[3] = {6}:bv[3]) }:tau != 0)) && G (o4[t]:bv[1] = 1 <-> (this[t]:tau & { o2[3]:bv[3] = {5}:bv[3] }:tau != 0))
+	> { o2[2]:bv[3] <= i2[-1]:bv[3] }:tau | { o2[2]:bv[3] >= i2[-1]:bv[3] }:tau
+	> o2[1]:bv[3] >= {2}:bv[3]
+	> F
+
+# The word is one constant at all steps, and 3 was played. A later rule that allows 3 leaves it so.
+kept_word_of_all_steps_remembers_the_step_played
+	right o2 x 3 3
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t])
+	> ({ G (o2[t]:bv[3] = i2[-1]:bv[3]) }:tau | { G (o2[t]:bv[3] != i2[-1]:bv[3]) }:tau) & { o2[0]:bv[3] = {3}:bv[3] }:tau
+	> o2[0]:bv[3] != {4}:bv[3]
+	> F
+
+# For no value of the skipped word are both steps equal to it on a program that writes 1 and then 2.
+# Another rule leaves this complement as it is. Open: the word that the run chose for the first
+# update stays in the rule, so the next one is held against too narrow a rule.
+kept_word_of_a_complement
+	open
+	right o3 1 1 1
+	right o4 x x 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t]) && G (o3[t]:bv[1] = 1 <-> (this[t]:tau & { o2[3]:bv[2] = {1}:bv[2] && o2[4]:bv[2] = {2}:bv[2] }:tau != 0))
+	> { o2[2]:bv[2] = i2[-1]:bv[2] && o2[3]:bv[2] = i2[-1]:bv[2] }:tau'
+	> o4[0]:bv[1] = 1
+	> F
+
+# A plan takes one side of a union, and each side has two statements. What the plan chose is no part
+# of the rule, so `this` still meets both sides.
+choice_of_a_side_with_two_statements_stays_open_in_this
+	right o8 1 1 x
+	right o9 1 1 x
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t]) && G (o8[t]:bv[1] = 1 <-> (this[t]:tau & { G (o3[t]:bv[1] = 0 && o4[t]:bv[2] = {0}:bv[2]) }:tau != 0)) && G (o9[t]:bv[1] = 1 <-> (this[t]:tau & { G (o3[t]:bv[1] = 1 && o4[t]:bv[2] = {3}:bv[2]) }:tau != 0))
+	> { G (o3[t]:bv[1] = 0 && o4[t]:bv[2] = {0}:bv[2]) }:tau | { G (o3[t]:bv[1] = 1 && o4[t]:bv[2] = {3}:bv[2]) }:tau
+	> F
+	> F
+
+# Up to step 2 both inputs are the same, so both sides fit what was played. The next update leaves
+# only the side of i3. The first rule stays with both its statements: o4 follows i3 too.
+choice_of_a_side_with_two_statements_is_made_again_for_i3
+	input i2 1 1 1 0 0
+	input i3 1 1 1 1 1
+	right o3 x 1 1 1 1
+	right o4 x 1 1 1 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 5 steps G (u[t] = i1[t])
+	> { G (o3[t]:bv[1] = i2[t]:bv[1] && o4[t]:bv[1] = i2[t]:bv[1]) }:tau | { G (o3[t]:bv[1] = i3[t]:bv[1] && o4[t]:bv[1] = i3[t]:bv[1]) }:tau
+	> { G (o3[t]:bv[1] = i3[t]:bv[1]) }:tau
+	> F
+	> F
+	> F
+
+# The same, and the update leaves only the side of i2.
+choice_of_a_side_with_two_statements_is_made_again_for_i2
+	input i2 1 1 1 0 0
+	input i3 1 1 1 1 1
+	right o3 x 1 1 0 0
+	right o4 x 1 1 0 0
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 5 steps G (u[t] = i1[t])
+	> { G (o3[t]:bv[1] = i2[t]:bv[1] && o4[t]:bv[1] = i2[t]:bv[1]) }:tau | { G (o3[t]:bv[1] = i3[t]:bv[1] && o4[t]:bv[1] = i3[t]:bv[1]) }:tau
+	> { G (o3[t]:bv[1] = i2[t]:bv[1]) }:tau
+	> F
+	> F
+	> F
+
+# The rules of both sides begin at a later step, and that step is over when the next update comes.
+# The choice is made again all the same.
+choice_behind_a_guard_is_made_again_for_i3
+	input i2 1 1 1 1 1 0 0
+	input i3 1 1 1 1 1 1 1
+	right o3 x x x 1 1 1 1
+	right o4 x x x 1 1 1 1
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 7 steps G (u[t] = i1[t])
+	> { G ([t > 1] -> o3[t]:bv[1] = i2[t]:bv[1] && o4[t]:bv[1] = i2[t]:bv[1]) }:tau | { G ([t > 1] -> o3[t]:bv[1] = i3[t]:bv[1] && o4[t]:bv[1] = i3[t]:bv[1]) }:tau
+	> F
+	> F
+	> { G (o3[t]:bv[1] = i3[t]:bv[1]) }:tau
+	> F
+	> F
+	> F
+
+# The same with the other side.
+choice_behind_a_guard_is_made_again_for_i2
+	input i2 1 1 1 1 1 0 0
+	input i3 1 1 1 1 1 1 1
+	right o3 x x x 1 1 0 0
+	right o4 x x x 1 1 0 0
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> run 7 steps G (u[t] = i1[t])
+	> { G ([t > 1] -> o3[t]:bv[1] = i2[t]:bv[1] && o4[t]:bv[1] = i2[t]:bv[1]) }:tau | { G ([t > 1] -> o3[t]:bv[1] = i3[t]:bv[1] && o4[t]:bv[1] = i3[t]:bv[1]) }:tau
+	> F
+	> F
+	> { G (o3[t]:bv[1] = i2[t]:bv[1]) }:tau
+	> F
+	> F
+	> F
+
+# The second update fits neither side of the union, so the side that was chosen gives way at o4 and
+# its rule for o3 stays. `this` has a written form then, so the third update can quote it.
+this_is_written_after_a_choice_gave_way_in_part
+	right o3 x 0 0 0 0 0
+	right o4 x 0 1 1 1 1
+	right o5 x x x 1 1 1
+	right no no update was performed|update was not decided|no exact written form
+	> run 6 steps G (o1[t]:bv[1] = 0) && u[0] = ({ G (o3[t]:bv[1] = 0 && o4[t]:bv[2] = {0}:bv[2]) }:tau | { G (o3[t]:bv[1] = 1 && o4[t]:bv[2] = {3}:bv[2]) }:tau) && u[1] = { G (o4[t]:bv[2] = {1}:bv[2]) }:tau && u[2] = this[2]:tau & { G (o5[t]:bv[1] = 1) }:tau
+
+# The second update takes one statement from each side. The third one quotes `this` after it.
+this_is_written_after_an_update_against_both_sides
+	right o3 x 0 0 0 0 0
+	right o4 x 0 3 3 3 3
+	right o5 x x x 1 1 1
+	right no no update was performed|update was not decided|no exact written form
+	> run 6 steps G (o1[t]:bv[1] = 0) && u[0] = ({ G (o3[t]:bv[1] = 0 && o4[t]:bv[2] = {0}:bv[2]) }:tau | { G (o3[t]:bv[1] = 1 && o4[t]:bv[2] = {3}:bv[2]) }:tau) && u[1] = { G (o3[t]:bv[1] = 0 && o4[t]:bv[2] = {3}:bv[2]) }:tau && u[2] = this[2]:tau & { G (o5[t]:bv[1] = 1) }:tau
+
+# The second update takes away the rule for o4, so the choice is not made again. What it says of o3
+# is what the plan had chosen, or the other side. Either way o3 = 0 is over.
+a_rule_that_says_the_chosen_side_stands_beside_the_choice
+	right o8 x 1 0
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t]) && G (o8[t]:bv[1] = 1 <-> (this[t]:tau & { G (o3[t]:bv[1] = 0) }:tau != 0))
+	> ({ G (o3[t]:bv[1] = 1) }:tau | { G (o3[t]:bv[1] = 0) }:tau) & { G (o4[t]:bv[1] = 0) }:tau
+	> { G (o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1) }:tau
+	> F
+
+# The same with the values of o3 the other way round.
+a_rule_that_says_the_chosen_side_stands_beside_the_choice_other_order
+	right o8 x 1 0
+	right no no update was performed|update was not decided
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t]) && G (o8[t]:bv[1] = 1 <-> (this[t]:tau & { G (o3[t]:bv[1] = 1) }:tau != 0))
+	> ({ G (o3[t]:bv[1] = 1) }:tau | { G (o3[t]:bv[1] = 0) }:tau) & { G (o4[t]:bv[1] = 0) }:tau
+	> { G (o3[t]:bv[1] = 0 && o4[t]:bv[1] = 1) }:tau
+	> F
+
+# The clock of the update keeps its first step from looking back, so i2 is asked for from step 1 on
+# and not at step 0: the typed values are i2 of steps 1, 2 and 3.
+quoted_read_behind_a_clock_is_not_asked_at_step_0
+	right o3 x x 1 0
+	right no no update was performed|update was not decided
+	> run 4 steps G (o1[t]:bv[1] = 0) && u[0] = { G ([t > 0] -> o3[t]:bv[1] = i2[t-1]:bv[1]) }:tau
+	> 1
+	> 0
+	> 0
+
+# The same two steps back.
+quoted_read_two_steps_behind_a_clock_is_not_asked_at_step_0
+	right o3 x x x 1 0
+	right no no update was performed|update was not decided
+	> run 5 steps G (o1[t]:bv[1] = 0) && u[0] = { G ([t > 1] -> o3[t]:bv[1] = i2[t-2]:bv[1]) }:tau
+	> 1
+	> 0
+	> 0
+	> 0
+
+# Without the clock the first step of the update reads i2 of step 0, so the run asks for it there.
+quoted_read_of_the_last_step_before_the_update_is_asked_from_step_0
+	right o3 x 1 0 1
+	right no no update was performed|update was not decided
+	> run 4 steps G (o1[t]:bv[1] = 0) && u[0] = { G (o3[t]:bv[1] = i2[t-1]:bv[1]) }:tau
+	> 1
+	> 0
+	> 1
+	> 0
+
+# Whether the update comes is known only at its step, so i2 is asked for at every step: the typed
+# values are i1 and i2 of step 0, of step 1 and of step 2.
+quoted_read_is_asked_also_while_the_update_does_not_come
+	right o1 0 1 0
+	right o3 x x 1
+	right no no update was performed|update was not decided
+	> run 3 steps G (o1[t]:bv[1] = i1[t]:bv[1] && (o1[t]:bv[1] = 1 -> u[t] = { G (o3[t]:bv[1] = i2[t-1]:bv[1]) }:tau))
+	> 0
+	> 0
+	> 1
+	> 1
+	> 0
+	> 0
+
+# A union of two texts. The run asks for i2 at step 0. The next question is the same set in one text.
+quoted_reads_of_a_union_of_two_texts_are_asked_from_step_0
+	right o1 0 0 0
+	right text i2.0. : bv.1. := 1
+	right no no update was performed|update was not decided
+	> run 3 steps G (o1[t]:bv[1] = 0) && u[0] = { G (o3[t]:bv[1] = i2[t-1]:bv[1]) }:tau | { G (o4[t]:bv[1] = i2[t-1]:bv[1]) }:tau
+	> 1
+	> 0
+	> 1
+
+# The same set in one text: each operand begins at step 0 of the update.
+quoted_reads_below_a_semantic_operator_are_asked_from_step_0
+	right o1 0 0 0
+	right text i2.0. : bv.1. := 1
+	right no no update was performed|update was not decided
+	> run 3 steps G (o1[t]:bv[1] = 0) && u[0] = { (G (o3[t]:bv[1] = i2[t-1]:bv[1])) ||| (G (o4[t]:bv[1] = i2[t-1]:bv[1])) }:tau
+	> 1
+	> 0
+	> 1
+
+# No outputs do what the text asks, whatever the inputs are. The value is F, though it is not typed
+# so.
+a_value_that_no_output_meets_is_printed_as_f
+	right text o5\[0\] *:= F\n
+	> run 1 steps G (o5[t]:tau = { (G o1[t]:bv[2] = 0) && o1[0]:bv[2] = {1}:bv[2] }:tau)
+
+# The same typed at a prompt.
+a_value_typed_in_that_no_output_meets_is_printed_as_f
+	right text o5\[0\] *:= F\n
+	> i1:tau := in console
+	> run 1 steps G (o5[t]:tau = i1[t]:tau)
+	> (G o1[t]:bv[2] = 0) && o1[0]:bv[2] = {1}:bv[2]
+
+# Each output does what the text asks.
+a_value_that_every_output_meets_is_printed_as_t
+	right text o5\[0\] *:= T\n
+	> run 1 steps G (o5[t]:tau = { (G o1[t]:bv[2] = 0) || !(G o1[t]:bv[2] = 0) }:tau)
+
+# No program meets the text, but some inputs do. So the value is 0 and is still printed as it was
+# written.
+a_value_that_asks_something_of_an_input_keeps_its_text
+	right text o5\[0\] *:= [^\n]*i1
+	> run 1 steps G (o5[t]:tau = { F i1[t]:sbf = 1 }:tau)
+
+# A past operator of a value begins at the value's own first step.
+a_value_that_a_past_operator_makes_empty
+	right o3 1
+	> run 1 steps G (o5[t]:tau = { G (o1[t]:bv[1] = 1) && F (O (o1[t]:bv[1] = 0)) }:tau) && G (o3[t]:bv[1] = 1 <-> o5[t]:tau = 0)
+
+# No program meets the second line, so u is 0 and is printed as F.
+u_without_a_program_is_printed_as_f
+	right text u\[0\] *:= F\n
+	right text u\[1\] *:= F\n
+	> i1:tau := in console
+	> run 3 steps always (u[t] = i1[t] && o2[t]:bv[1] = 0)
+	> F
+	> F i1[t]:sbf = 1
+	> F
+
+# A contradiction is F also where it speaks of the step before.
+contradictions_that_look_back_on_u
+	right text u\[1\] *:= F\n
+	right text u\[2\] *:= F\n
+	> i1:tau := in console
+	> run 4 steps always (u[t] = i1[t] && o2[t]:bv[1] = 0)
+	> F
+	> o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 1
+	> always (o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 1)
+	> F
+
+# The same on an output that u takes.
+contradictions_that_look_back_on_an_output_u_takes
+	right text o5\[1\] *:= F\n
+	right text o5\[2\] *:= F\n
+	> i1:tau := in console
+	> run 4 steps always (o5[t]:tau = i1[t]:tau && u[t] = o5[t]:tau && o2[t]:bv[1] = 0)
+	> F
+	> o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 1
+	> always (o1[t-1]:bv[1] = 0 && o1[t-1]:bv[1] = 1)
+	> F
+
+# One statement writes 0, 1, 1 and then what stood three steps back. The running text still says
+# so at step 3, or a run of it would not write 0 at step 0.
+one_statement_keeps_the_first_of_three_seeds
+	right o5 0 1 1 0
+	right o7 x x x 1
+	> run 4 steps G (([t < 1] && o5[t]:bv[1] = 0) || ([t >= 1] && [t < 3] && o5[t]:bv[1] = 1) || ([t >= 3] && o5[t]:bv[1] = o5[t-3]:bv[1])) && G (o7[t]:bv[1] = 1 <-> (this[t]:tau <= { o5[0]:bv[1] = 0 }:tau))
+
+# README: `a U b` asks a until b first holds. b holds at step 0, so the quote asks for no step
+# before its own. No step read i2[0] then, and the other rule has no first output that is right
+# for both bits.
+until_stops_before_the_only_prestart_read
+	input i2 1 1 1
+	right o1 0 0
+	right text no update was performed
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 2 steps G (o1[t]:bv[1] = 0) && u[0] = i0[0] && u[1] = 0 && u[2] = { G ((i2[t-1]:bv[1] = 1) U ([t < 1] || o8[t]:bv[1] = 1)) }:tau
+	> o1[0]:bv[1] = i2[-1]:bv[1]
+
+# b can fail at step 0, so a is asked there: i2 is read from the start and the bit is known.
+until_can_reach_its_only_prestart_read
+	input i2 1 1 1
+	right o1 0 1
+	right no no update was performed
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 2 steps G (o1[t]:bv[1] = 0) && u[0] = i0[0] && u[1] = 0 && u[2] = { G ((i2[t-1]:bv[1] = 1) U ([t = 1] || o8[t]:bv[1] = 1)) }:tau
+	> o1[0]:bv[1] = i2[-1]:bv[1]
+
+# README: `a S b` as a statement of its own is about step 0, where it is b.
+since_at_the_root_never_reaches_its_second_step
+	input i2 1 1 1
+	right o1 0 0
+	right text no update was performed
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 2 steps G (o1[t]:bv[1] = 0) && u[0] = i0[0] && u[1] = 0 && u[2] = { (i2[t-2]:bv[1] = 1) S (o8[t]:bv[1] = 1) }:tau
+	> o1[0]:bv[1] = i2[-1]:bv[1]
+
+# README: in a `{ }` constant a star that a plain read covers means the plain read. The two
+# quotes are one value, and the run reads i2 from the start for both.
+a_covered_star_in_a_quote_asks_as_the_plain_read
+	input i2 1 1 1
+	right o1 0 1
+	right no no update was performed
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 2 steps G (o1[t]:bv[1] = 0) && u[0] = i0[0] && u[1] = 0 && u[2] = { G (i2[t-1*]:bv[1] = o8[t-1]:bv[1]) }:tau
+	> o1[0]:bv[1] = i2[-1]:bv[1]
+
+the_plain_read_in_a_quote_asks_for_the_step_before
+	input i2 1 1 1
+	right o1 0 1
+	right no no update was performed
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 2 steps G (o1[t]:bv[1] = 0) && u[0] = i0[0] && u[1] = 0 && u[2] = { G (i2[t-1]:bv[1] = o8[t-1]:bv[1]) }:tau
+	> o1[0]:bv[1] = i2[-1]:bv[1]
+
+# The same where b is an until itself: at step 0 its own right side holds, so it is settled there.
+the_inner_until_already_succeeds_at_zero
+	input i2 1 1 1
+	right o1 0 0
+	right text no update was performed
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 2 steps G (o1[t]:bv[1] = 0) && u[0] = i0[0] && u[1] = 0 && u[2] = { G ((i2[t-1]:bv[1] = 1) U ((o9[t]:bv[1] = 1) U ([t < 1] || o8[t]:bv[1] = 1))) }:tau
+	> o1[0]:bv[1] = i2[-1]:bv[1]
+
+the_inner_until_also_stops_a_covered_read
+	input i2 1 1 1
+	right o1 0 0
+	right text no update was performed
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 2 steps G (o1[t]:bv[1] = 0) && u[0] = i0[0] && u[1] = 0 && u[2] = { G ((i2[t-1*]:bv[1] = o6[t-1]:bv[1]) U ((o9[t]:bv[1] = 1) U ([t < 1] || o8[t]:bv[1] = 1))) }:tau
+	> o1[0]:bv[1] = i2[-1]:bv[1]
+
+# Here the inner until can fail at step 0.
+the_inner_until_can_fail_at_zero
+	input i2 1 1 1
+	right o1 0 1
+	right no no update was performed
+	> i2:bv[1] := in file("i2")
+	> i0:tau := in console
+	> run 2 steps G (o1[t]:bv[1] = 0) && u[0] = i0[0] && u[1] = 0 && u[2] = { G ((i2[t-1]:bv[1] = 1) U ((o9[t]:bv[1] = 1) U ([t = 1] || o8[t]:bv[1] = 1))) }:tau
+	> o1[0]:bv[1] = i2[-1]:bv[1]
+
+# The copy reaches back to step 0, where o4 and o5 are not equal yet: the running text says so at
+# step 3 too, or it would have no program. Open: the clock of the equality is gone by then.
+the_first_pair_is_itself_reached
+	open
+	right o5 0 1 1 0
+	right o4 1 1 1 0
+	right o7 x x x 1
+	> run 4 steps G ((([t < 1] && o5[t]:bv[1] = 0 && o4[t]:bv[1] = 1) || ([t >= 1] && [t < 3] && o5[t]:bv[1] = 1) || ([t >= 3] && o5[t]:bv[1] = o5[t-3]:bv[1])) && ([t > 0] -> o4[t]:bv[1] = o5[t]:bv[1])) && G (o7[t]:bv[1] = 1 <-> (this[t]:tau != 0))
+
+# One program for both bits that i7 can have had: o5 = 0 breaks the equality on one path for each.
+the_complement_has_a_path_for_each_skipped_bit
+	input i1 1 0 0
+	right o1 0 1
+	right no no update was performed|update was not decided
+	> i1:bv[1] := in file("i1")
+	> i0:tau := in console
+	> run 2 steps G (i1[t]:bv[1] = 0 ? u[t] = 0 : u[t] = i0[t]) && G (o1[t]:bv[1] = 0)
+	> { o5[0]:bv[1] = (i7[-1]:bv[1] ^ i1[0]:bv[1]) }:tau' & { o1[0]:bv[1] = 1 }:tau
+	> F

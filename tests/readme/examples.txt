@@ -3822,15 +3822,6 @@
 
 + i1:tau := in console
 + run 3 steps always u[t] = i1[t]
-< always (o3[t]:bv[1] = 1 && ([run < 1] -> o9[t-1]:bv[1] = 1))
-< F
-< F
-~ o3[1] := 1
-~ o3[2] := 1
-! no update was performed
-
-+ i1:tau := in console
-+ run 3 steps always u[t] = i1[t]
 < always (o3[t]:bv[1] = 1 && ([t < 1] -> o9[t-1]:bv[1] = 1))
 < F
 < F
@@ -4280,6 +4271,7 @@
 ~ o6[1] := 1
 ~ o2[2] := 0
 
+# O in an update begins at the update's own step 0: it sees no step played before
 + run 4 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = i2[t]:bv[1])
 < F
 < 1
@@ -4290,8 +4282,8 @@
 < F
 < 0
 ~ Updated specification
-~ o2[2] := 1
-~ o2[3] := 1
+~ o2[2] := 0
+~ o2[3] := 0
 
 + run 4 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = i2[t]:bv[1])
 < F
@@ -4302,8 +4294,9 @@
 < 0
 < F
 < 0
-~ Updated specification
-~ o2[2] := 1
+~ the rule was not applied
+~ o9[3] := 0
+! Updated specification
 
 + run 4 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = i2[t]:bv[1])
 < F
@@ -4333,9 +4326,9 @@
 < F
 < 0
 < 0
-~ Updated specification
-~ o2[3] := 1
-~ o2[4] := 1
+~ the rule was not applied
+~ o9[4] := 0
+! Updated specification
 
 + run 5 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = i2[t]:bv[1] && o8[t]:bv[1] = i3[t]:bv[1])
 < F
@@ -4356,7 +4349,7 @@
 ~ o9[4] := 0
 ! Updated specification
 
-# a step the run no longer keeps, and one it keeps
+# nor does it matter whether the run keeps them
 + set revision-history-steps 2
 + run 6 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = i2[t]:bv[1])
 < F
@@ -4371,8 +4364,9 @@
 < 0
 < F
 < 0
-~ o9[5] := 0
-! Updated specification
+~ Updated specification
+~ o2[5] := 0
+! no update was performed
 
 + set revision-history-steps 2
 + run 6 steps G(u[t] = i1[t]) && G(o9[t]:bv[1] = i2[t]:bv[1])
@@ -4389,7 +4383,7 @@
 < F
 < 0
 ~ Updated specification
-~ o2[5] := 1
+~ o2[5] := 0
 
 # an update that looks back further than the run keeps is refused
 + set revision-history-steps 5

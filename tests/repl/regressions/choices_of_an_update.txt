@@ -149,26 +149,25 @@ a_complement_of_a_first_step_named_by_a_number
 	> F
 	> F
 
-# An update starts at step 1, where the clock of the run is 1 and its own is 0 (README,
-# "The time of an update"). So its first step breaks the complemented set and the later
-# ones are 0. With the clock of the run read as its own the update was refused.
+# The first step of the update breaks the complemented set and the later ones are 0.
 a_complement_of_a_step_named_by_the_clock_of_the_run
 	right o2 x 1 0
 	right no replaces the specification
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
 	> run 3 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
-	> { G ([run = 1] -> o2[t]:bv[1] = 0) }:tau' & { G ([t > 0] -> o2[t]:bv[1] = 0) }:tau
+	> { G ([t = 0] -> o2[t]:bv[1] = 0) }:tau' & { G ([t > 0] -> o2[t]:bv[1] = 0) }:tau
 	> F
 	> F
 
-# Every program is in the set, since the clock of the run is past 0 in an update.
-a_complement_of_what_the_clock_of_the_run_always_says_is_refused
-	right text no update was performed
+# Every program is in the set. So its complement is 0.
+a_complement_of_what_a_clock_always_says_is_zero
+	right o1 1 1 1
+	right no Updated specification
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
 	> run 3 steps always (o1[t]:bv[1] = 1 && u[t] = i1[t])
-	> { G ([run >= 1]) }:tau'
+	> { G ([t >= 0]) }:tau'
 	> F
 	> F
 
@@ -369,15 +368,14 @@ a_free_constant_beside_a_bound_one
 # The once starts with the update, and i2 can be another word there. So the first set is empty and the
 # update is refused. Finding that is a game with six predictions, and it has to end too.
 one_past_test_and_none_of_six_others
-	right text no update was performed
+	right text the rule was not applied
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
 	> { G (O (i2[t]:bv[4] = {1})) }:tau & { G (O (i2[t]:bv[4] = {2})) }:tau' & { G (O (i2[t]:bv[4] = {3})) }:tau' & { G (O (i2[t]:bv[4] = {4})) }:tau' & { G (O (i2[t]:bv[4] = {5})) }:tau' & { G (O (i2[t]:bv[4] = {6})) }:tau' & { G (O (i2[t]:bv[4] = {7})) }:tau'
 
-# Pointwise revision, docs/design/revision.md. Run step 65 is step 64
-# of this update. A program can write o2=0 on one nonzero input there.
-# The old rule still gives 1 on o2 at both earlier steps we observe.
+# Pointwise revision, docs/design/revision.md. A program can write o2 = 0 on one nonzero input at
+# step 64 of this update. The old rule still gives 1 on o2 at both earlier steps we observe.
 distant_single_step_does_not_release_the_steps_before_it
 	needs ltlsynt
 	right text Updated specification
@@ -386,11 +384,11 @@ distant_single_step_does_not_release_the_steps_before_it
 	right o2 1 1 1
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t]) && G (o2[t]:bv[1] = 1) && G (o1[t]:bv[1] = 1)
-	> { G ([run = 65] -> (i1[t] = 0 || o2[t]:bv[1] = 1)) }:tau'
+	> { G ([t = 64] -> (i1[t] = 0 || o2[t]:bv[1] = 1)) }:tau'
 	> F
 	> F
 
-# The same at step 30: the steps before it cost nothing.
+# The same at step 29: the steps before it cost nothing.
 a_single_step_after_thirty_does_not_release_the_steps_before_it
 	needs ltlsynt
 	right text Updated specification
@@ -400,11 +398,11 @@ a_single_step_after_thirty_does_not_release_the_steps_before_it
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t]) && G (o2[t]:bv[1] = 1) && G (o1[t]:bv[1] = 1)
-	> { G ([run = 30] -> (i1[t] = 0 || o2[t]:bv[1] = 1)) }:tau'
+	> { G ([t = 29] -> (i1[t] = 0 || o2[t]:bv[1] = 1)) }:tau'
 	> F
 	> F
 
-# And at step 100000.
+# And at step 99999.
 a_single_step_after_a_hundred_thousand_does_not_release_the_steps_before_it
 	needs ltlsynt
 	right text Updated specification
@@ -414,7 +412,7 @@ a_single_step_after_a_hundred_thousand_does_not_release_the_steps_before_it
 	flags --time-limit 12 --memory-limit 512
 	> i1:tau := in console
 	> run 3 steps G (u[t] = i1[t]) && G (o2[t]:bv[1] = 1) && G (o1[t]:bv[1] = 1)
-	> { G ([run = 100000] -> (i1[t] = 0 || o2[t]:bv[1] = 1)) }:tau'
+	> { G ([t = 99999] -> (i1[t] = 0 || o2[t]:bv[1] = 1)) }:tau'
 	> F
 	> F
 

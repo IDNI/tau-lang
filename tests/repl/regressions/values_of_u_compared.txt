@@ -25,7 +25,6 @@ run_with_u_other_than_0_that_reads_an_output_before_its_start
 	> run 3 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && u[t] != 0)
 
 run_tells_that_u_which_reads_an_output_before_its_start_is_not_0
-	open
 	right o3 0 0 0
 	> run 3 steps G (o2[t]:bv[1] = 0 && u[t] = { o2[-1]:bv[1] = 1 }:tau && (o3[t]:bv[1] = 1 <-> u[t] = 0))
 
@@ -65,14 +64,12 @@ no_run_with_u_equal_to_0_that_reads_an_input_before_its_start
 	> run 3 steps G (o2[t]:bv[1] = i1[t]:bv[1] && u[t] = { i1[-1]:bv[1] = 1 }:tau && u[t] = 0)
 
 run_with_u_other_than_0_that_reads_an_input_before_its_start
-	open
 	input i1 0 0 0
 	right o2 0 0 0
 	> i1:bv[1] := in file("i1")
 	> run 3 steps G (o2[t]:bv[1] = i1[t]:bv[1] && u[t] = { i1[-1]:bv[1] = 1 }:tau && u[t] != 0)
 
 run_tells_that_u_which_reads_an_input_before_its_start_is_not_0
-	open
 	input i1 0 0 0
 	right o3 0 0 0
 	> i1:bv[1] := in file("i1")
@@ -106,7 +103,6 @@ run_tells_that_o4_which_reads_an_input_before_its_start_is_not_0
 
 # A typed value that a rule hands to u is compared as one that it hands to o4.
 typed_value_is_compared_the_same_where_u_takes_it
-	open
 	right o3 0 0
 	> i0:tau := in console
 	> run 2 steps G (o2[t]:bv[1] = 0 && u[t] = i0[t] && (o3[t]:bv[1] = 1 <-> i0[t] = 0))

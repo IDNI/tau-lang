@@ -563,7 +563,6 @@ update_that_hangs_on_a_quotient_by_0_is_not_applied
 # The once starts with the update, and i2 can be another word at every step from there on. So no program
 # holds the rule, whatever step 0 read.
 update_that_looks_back_and_divides_by_an_input_is_not_applied
-	open
 	input i2 1 0 2
 	right text no update was performed
 	right text o1\[1\][^\n]*:= 0
@@ -577,9 +576,8 @@ update_that_looks_back_and_divides_by_an_input_is_not_applied
 
 # The same where the text says what holds at 0.
 update_that_looks_back_and_covers_its_divisor_is_not_applied
-	open
 	input i2 1 0 2
-	right text no update was performed
+	right text the rule was not applied
 	right text o1\[1\][^\n]*:= 0
 	right text o1\[2\][^\n]*:= 2
 	> i0 : tau := in console
@@ -959,13 +957,13 @@ zero_quotient_changes_the_first_output_of_a_run
 	right o1 1 0
 	> overflow off. run 2 steps G (({1}:bv[3] + (0 / (o1[t-1*]:bv[3] | {1}:bv[3])) = {2}:bv[3]) ? o1[t]:bv[3] = {1}:bv[3] : o1[t]:bv[3] = {0}:bv[3])
 
-# At step 1 the guard holds but the new o9 has no step 0, so the old rule for o1 stays.
+# The quotient is 0 whatever the new o9 was at the step before, so the update asks for the same with
+# each value of it and is taken.
 zero_quotient_hides_a_missing_stream_in_a_live_update
-	right o1 0 0
-	right text no update was performed
+	right o1 0 1
 	> i1:tau := in console
 	> overflow off. run 2 steps always (u[t] = i1[t] && o1[t]:bv[3] = {0}:bv[3])
-	> always ([run < 2] -> o1[t]:bv[3] + (0 / (o9[t-1]:bv[3] | {1}:bv[3])) = {1}:bv[3])
+	> always ([t < 1] -> o1[t]:bv[3] + (0 / (o9[t-1]:bv[3] | {1}:bv[3])) = {1}:bv[3])
 	> F
 
 # In the last step the missing value falsifies the equality, so its negation holds.

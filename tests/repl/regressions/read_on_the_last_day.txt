@@ -65,7 +65,6 @@ last_day_arguments_that_meet_select_the_last_entry
 # Same selection rule, asked of the comparison before revision. Low bit selects 10, high
 # bit 01. Both have value 11 at this step, but not after every past. So the offer is not 1.
 last_day_two_selected_bits_already_make_the_offer_universal
-	open
 	right o3 0
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && o9[t]:bf<bv[2]>[2->1](0,1) = 1 && o9[t]:bf<bv[2]>[2->1](1,0) = 1 && (u[t] = 1 <-> o3[t]:bv[1] = 1))
@@ -88,12 +87,11 @@ last_day_no_member_of_a_join_selects_the_missing_entry
 	> G (o1[t]:bv[1] = 1) && (fex x:bv[2] o9[-1]:bf<bv[2]>[1->1](x * o2[-1]:bv[2])) = 1
 	> F
 
-# README: a comparison that needs a missing sample "can be true or false independently at that
-# step, even `o9[t-1] = o9[t-1]`". Now o2 is {1}, and each x other than 0 selects the missing
-# row. The 1 at x = 0 does not settle a comparison that needs it.
+# Now o2 is {1}, and each x other than 0 selects the entry that nobody played. x = 0 selects a 1, so
+# the join is 1 whatever the other entry was.
 last_day_a_member_of_a_join_selects_the_missing_entry
-	right text no update was performed
-	right o1 0 0
+	right o1 0 1
+	right no no update was performed
 	> i1:tau := in console
 	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[2] = {1} && o9[t]:bf<bv[2]>[1->1](0) = 1)
 	> G (o1[t]:bv[1] = 1) && (fex x:bv[2] o9[-1]:bf<bv[2]>[1->1](x * o2[-1]:bv[2])) = 1
@@ -156,4 +154,4 @@ last_day_a_call_in_a_rule_takes_the_domain_too
 # The same value never equals 1, also at a later step.
 last_day_the_run_clock_crosses_two
 	right F
-	> sat G (u[t] = { G ([run >= 2]) }:tau && (u[t] = 1 <-> [t > 0]))
+	> sat G (u[t] = { G ([t >= 2]) }:tau && (u[t] = 1 <-> [t > 0]))

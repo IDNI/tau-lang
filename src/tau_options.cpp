@@ -204,7 +204,7 @@ const option_set tau_core_option_set{ {
 		"outputs give way together)" },
 	{ "revision-history-steps", "run", std::size_t{ 32 },
 		"played steps a run keeps for its revisions; an update that "
-		"reads an older step performs no update (0 = every step)" },
+		"depends on an older step is refused (0 = every step)" },
 	{ "cache-bound", "run", std::size_t{ cache_bound },
 		"bound the synthesis caches and the verdict memos keyed on a "
 		"start time, FIFO eviction (0 = unbounded)" },

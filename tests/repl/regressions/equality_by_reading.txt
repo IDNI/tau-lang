@@ -1,0 +1,782 @@
+# What two sets of programs share, and what an update takes, answered from the rules alone before a program was asked.
+# README, Comparing updates and Steps without a value.
+
+# Equality asks about every valuation of named samples. A one-bit
+# past sample can be 1. Its equality to 1 is not the empty value.
+braces
+	right T
+	> sat { o1[-1]:bv[1] = 1 }:tau != 0
+
+# The semantic intersection asks the same program for both outputs.
+sides
+	right T
+	> sat { (o1[0]:bv[1] = 0) &&& (o1[0]:bv[1] = 1) }:tau = 0
+
+# On any nonempty finite trace the constant zero program works.
+finite_braces
+	flags --ltl-semantics finite
+	right T
+	> sat { G (o1[t]:bv[1] = 0) }:tau != 0
+
+# Even a run that writes 0 on o1 can write this nonzero value on u.
+# An equality at u does not bind the o1 of the quoted value.
+u_is_output
+	right T
+	> sat o1[0]:bv[1] = 0 && u[0] = { o1[-1]:bv[1] = 1 }:tau && u[0] != 0
+
+# At t = 0 both texts copy precisely the same earlier bit.
+shared_before
+	right T
+	> sat { G ([t = 0] -> o1[t]:bv[1] = i2[t-2]:bv[1]) }:tau = { o1[0]:bv[1] = i2[-2]:bv[1] }:tau
+
+# The two dates of one stream may differ. At 1,0 the first
+# requirement forces 1 and the second forces 0.
+independent_before
+	right F
+	> sat { o1[0]:bv[1] = i2[-1]:bv[1] }:tau <= { o1[0]:bv[1] = i2[-2]:bv[1] }:tau
+
+# Each of O, H, S and T at the start reduces to its last operand.
+# The explicit fixed read in that operand keeps its arbitrary value.
+past_starts
+	right T
+	> sat { O (o1[t]:bv[1] = o2[-1]:bv[1]) }:tau = { H (o1[t]:bv[1] = o2[-1]:bv[1]) }:tau && { (o3[t]:bv[1] = 1) S (o1[t]:bv[1] = o2[-1]:bv[1]) }:tau = { (o3[t]:bv[1] = 0) T (o1[t]:bv[1] = o2[-1]:bv[1]) }:tau
+
+# Copying the current input is a program in neither set. On an input
+# 1 it breaks the left test and on an input 0 it breaks the right.
+union_paths
+	right F
+	> sat { o1[0]:bv[1] = i1[0]:bv[1] }:tau <= ({ o1[0]:bv[1] = 0 }:tau | { o1[0]:bv[1] = 1 }:tau)
+
+# At every date, once(eventually p) holds if p occurs anywhere,
+# including only at date 1. At date 0 it requires eventually p.
+nested_future
+	right T
+	> sat { G (O (F (o1[t]:bv[1] = 1))) }:tau = { F (o1[t]:bv[1] = 1) }:tau
+
+# Take o2 constantly zero on all paths. For skipped word 0 use
+# equality, for each other word use inequality. The meet forces o1.
+skipped_word_switch
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> ({ o2[0]:bv[2] = i2[-1]:bv[2] }:tau | { o2[0]:bv[2] != i2[-1]:bv[2] }:tau) & { o1[0]:bv[1] = 1 }:tau
+	> F
+
+# The first side works for every skipped word with o2 = 0.
+# The other factor says o1 = 1 since the played o3 annihilates o9.
+skipped_word_and_dead_date
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o3[t]:bv[1] = 0)
+	> ({ o2[0]:bv[2] <= i2[-1]:bv[2] }:tau | { o2[0]:bv[2] != i2[-1]:bv[2] }:tau) & { o1[0]:bv[1] != (o9[-2]:bv[1] & o3[-1]:bv[1]) }:tau
+	> F
+
+# Change just o3 to 1. The required o1 now changes with the unknowable
+# o9 at absolute -1, even though o2 = 0 still works for every word.
+skipped_word_and_live_date
+	right o1 0 0
+	right text the update reads o9 at step -1,
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o3[t]:bv[1] = 1)
+	> ({ o2[0]:bv[2] <= i2[-1]:bv[2] }:tau | { o2[0]:bv[2] != i2[-1]:bv[2] }:tau) & { o1[0]:bv[1] != (o9[-2]:bv[1] & o3[-1]:bv[1]) }:tau
+	> F
+
+# The update starts at run step 1. The fixed o9[-2] at absolute -1
+# is multiplied by zero. Only o9[t-3] at absolute -2 matters.
+name_live_date
+	right o1 0 0
+	right text the update reads .*o9\[t-3\]|the update reads o9 at step -2,
+	right no the update reads o9 at step -1,
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0)
+	> o1[0]:bv[1] = 1 && G ([t = 0] -> o9[t-3]:bv[1] = (o9[-2]:bv[1] & o2[-1]:bv[1]))
+	> F
+
+# Two distinct dates before the run can agree or disagree. The
+# update has programs in the first case alone.
+separate_dates
+	right o1 0 0
+	right text the update reads o9 at step -[12],
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> o1[0]:bv[1] = 1 && o9[-2]:bv[1] = o9[-3]:bv[1]
+	> F
+
+# Complementing a test of a fixed past bit is the same as reversing
+# its truth. The moving read at local zero tests that same bit.
+alias_across_parts
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> ({ o9[-2]:bv[1] = 1 }:tau' | { G ([t = 0] -> o9[t-2]:bv[1] = 1) }:tau) & { o1[0]:bv[1] = 1 }:tau
+	> F
+
+# Both sample dates below are relative to the update, which begins
+# at step 2. At step 1 the file has 1. No outer rule asks for i2.
+direct_freeze
+	input i2 0 1 0
+	right o1 0 0 1
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (o1[t]:bv[1] = 0) && u[0] = 0 && u[1] = { o1[0]:bv[1] = i2[-1]:bv[1] }:tau
+
+# Sending the stored quote one step later still takes the bit at
+# delivery. The file's 0 at storage would give a different answer.
+delayed_freeze
+	input i2 0 1 0
+	right o1 0 0 1
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (o1[t]:bv[1] = 0) && u[0] = 0 && o4[0]:tau = { o1[0]:bv[1] = i2[-1]:bv[1] }:tau && u[1] = o4[0]
+
+# At local zero t-1 names the same file sample as fixed -1.
+# Tau does not read an input that only a quoted value names.
+moving_freeze
+	input i2 0 1 0
+	right o1 0 0 1
+	> i2:bv[1] := in file("i2")
+	> run 3 steps G (o1[t]:bv[1] = 0) && u[0] = 0 && u[1] = { G ([t = 0] -> o1[t]:bv[1] = i2[t-1]:bv[1]) }:tau
+
+# The value is nonempty for the prior bit 1. The move therefore
+# writes 0. Applying the offer sees that actual zero, so o3 stays 0.
+# F on the next step makes the move write 1.
+compare_then_take
+	right o1 0 1
+	right o3 0 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && (o1[t]:bv[1] = 1 <-> u[t] = 0) && o3[t]:bv[1] = 0)
+	> o1[-1]:bv[1] = 1 && o3[0]:bv[1] = 1
+	> F
+
+# The quotation works for some word with the high bit clear.
+# This leaves the preferred word with that bit set available to the
+# move, even though taking the offer at that word is impossible.
+preference_word
+	slow
+	flags --time-limit 8 --memory-limit 512
+	right o1 2147483648
+	> set output-prefer "o1=2147483648,o1=0"
+	> i1:tau := in console
+	> run 1 steps G (u[t] = i1[t] && (o1[t]:bv[32] = 0 || o1[t] = {2147483648}:bv[32]) && (u[t] = 0 -> o1[t] = 0))
+	> (o1[-1]:bv[32] & {2147483648}:bv[32]) = 0
+
+# At each date u is asked to copy just one value. The constants
+# can be copied even though they have different earlier samples.
+copy_by_date
+	right T
+	> sat G (([t = 0] -> u[t] = { G (o1[t]:bv[2] = i2[t-1]:bv[2]) }:tau) && ([t > 0] -> u[t] = { G (o1[t]:bv[2] = i2[t-2]:bv[2]) }:tau))
+
+# The two simultaneous copies are possible. Once at step zero
+# tests only its own step, including the explicitly named past bit.
+equal_overlap
+	right T
+	> sat G (u[t] = { O (o1[t]:bv[1] = o2[-1]:bv[1]) }:tau && u[t] = { o1[0]:bv[1] = o2[-1]:bv[1] }:tau)
+
+# The file is already being read. The new rule specifies 0 at
+# divisor 0 and the ordinary quotient 6/2 at divisor 2.
+guarded_division
+	input i2 4 0 2
+	right o1 4 0 3
+	> i2:bv[8] := in file("i2")
+	> i1:tau := in console
+	> overflow off. run 3 steps G (u[t] = i1[t] && o1[t]:bv[8] = i2[t]:bv[8])
+	> G (i2[t]:bv[8] = 0 ? o1[t]:bv[8] = 0 : o1[t]:bv[8] = {6}:bv[8] / i2[t]:bv[8])
+	> F
+	> F
+
+# The call asks for 1 at local step 1. Step 0 of the update
+# still has its own explicit zero.
+forward_call
+	right o1 0 0 1
+	> i1:tau := in console
+	> nextone() := G (o1[t+1]:bv[1] = 1)
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> o1[0]:bv[1] = 0 && nextone()
+	> F
+	> F
+
+# Whatever the missing word, x can be that word. With o2 = 0 the
+# two equations on x are identical. There is only one o9 sample.
+binder_after_fold
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[2] = 0)
+	> o1[0]:bv[1] = 1 && (ex x:bv[2] (x = o9[-2]:bv[2] && x = (o9[-2]:bv[2] | o2[-1]:bv[2])))
+	> F
+
+# i1 is only compared and u is zero. Its nonempty quotation cannot
+# change o1. The comparison alone forces o2 to 1.
+unrelated_offer
+	right o1 0 0
+	right o2 1 0
+	> i1:tau := in console
+	> run 2 steps G (u[t] = 0 && o1[t]:bv[1] = 0 && (o2[t]:bv[1] = 1 <-> i1[t] != 0))
+	> G (o1[t]:bv[1] = 1)
+	> F
+
+# No single o4 copies both skipped i2 bits. The two sides,
+# distinguished by i3, both ask for that copy. Only i2 is an
+# obstacle and some known value for it would permit the offer.
+unread_reason
+	right o1 0 0
+	right text the run did not read it.*i2
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> ({ i3[-1]:bv[1] = 0 && o4[0]:bv[1] = i2[-1]:bv[1] }:tau | { i3[-1]:bv[1] = 1 && o4[0]:bv[1] = i2[-1]:bv[1] }:tau) & { o1[0]:bv[1] = 1 }:tau
+	> F
+
+# A single program can cycle through the four words, so by local
+# date 3 it has printed whichever word was skipped. No knowledge
+# of the word is needed. A single fixed date would be different.
+skipped_word_goal
+	needs ltlsynt
+	right o1 0 1 1 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && F ([t < 4] && o3[t]:bv[2] = i2[-1]:bv[2])
+	> F
+	> F
+	> F
+	> F
+
+# The same four possibilities, written with tests of the prefix
+# alone. Each case can use a different local date.
+skipped_word_goal_by_cases
+	needs ltlsynt
+	right o1 0 1 1 1 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && F ([t < 4] && ((i2[-1]:bv[2] = 0 && o3[t]:bv[2] = 0) || (i2[-1]:bv[2] = {1} && o3[t]:bv[2] = {1}) || (i2[-1]:bv[2] = {2} && o3[t]:bv[2] = {2}) || (i2[-1]:bv[2] = {3} && o3[t]:bv[2] = {3})))
+	> F
+	> F
+	> F
+	> F
+
+# Each fixed input value gives some program, but a word with four
+# possible values cannot be covered in only three dates.
+skipped_word_three_dates
+	needs ltlsynt
+	right o1 0 0
+	right text the run did not read it.*i2
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && F ([t < 3] && o3[t]:bv[2] = i2[-1]:bv[2])
+	> F
+
+# With one retained step the update starts at 4 and can use 3.
+# Step 1 was read and forgotten. The star cannot recreate its bit.
+star_forgotten
+	input i2 0 1 0 1 0
+	right o1 0 0 0 0 0
+	right text the update reads step 1, before step 3.*stream i2
+	> set revision-history-steps 1
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o3[t]:bv[1] = i2[t])
+	> F
+	> F
+	> F
+	> o1[0]:bv[1] = 1 && i2[-3*]:bv[1] = 1
+	> F
+
+# The same step was skipped. The star makes the comparison true,
+# though step 1 is outside the window. No copy of i2 in this run.
+star_skipped
+	input i2 0 0 0 0 0
+	right o1 0 0 0 0 1
+	> set revision-history-steps 1
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> o1[0]:bv[1] = 1 && i2[-3*]:bv[1] = 1
+	> F
+
+# Step 1 was read and forgotten. Either value allows o4 = 1.
+# Only one value also allows o4 = 0. Equality of program sets fails.
+common_program_is_insufficient
+	input i2 0 1 0 1 0
+	right o1 0 0 0 0 0
+	right text the update reads step 1, before step 3.*stream i2
+	> set revision-history-steps 1
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o3[t]:bv[1] = i2[t])
+	> F
+	> F
+	> F
+	> o1[0]:bv[1] = 1 && (i2[-3]:bv[1] = 0 || o4[0]:bv[1] = 1)
+	> F
+
+# The same unknown at a skipped date calls for one program. Write
+# o4 = 1. This works even if the run has since dropped the date.
+common_program_for_skipped
+	right o1 0 0 0 0 1
+	right o4 x x x x 1
+	> set revision-history-steps 1
+	> i1:tau := in console
+	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> F
+	> F
+	> o1[0]:bv[1] = 1 && (i2[-3]:bv[1] = 0 || o4[0]:bv[1] = 1)
+	> F
+
+# Quantify over the skipped bit first. For either missing bit,
+# some skipped value makes the guard true. Both intersections
+# therefore ask for precisely the same first output, 1.
+skipped_before_missing
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> i2[-1]:bv[1] = o9[-2]:bv[1] -> o1[0]:bv[1] = 1
+	> F
+
+# The chosen c is zero. In either branch the unknown drops out
+# and o1 is required to be 1. Quantifying c afresh would be wrong.
+chosen_before_missing
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps <:c>:bv[1] = 0 && G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { o9[-2]:bv[1] = 0 && o1[0]:bv[1] = 1 }:tau | { o9[-2]:bv[1] = 1 && o1[0]:bv[1] != <:c>:bv[1] }:tau
+	> F
+
+# Only 01 and 10 can be selected. Both were 1, so a plain
+# lookup succeeds regardless of the two missing entries.
+two_arguments
+	right o1 0 1
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[2->1](0,1) = 1 && o9[t]:bf<bv[1]>[2->1](1,0) = 1)
+	> o1[0]:bv[1] = 1 && (all x:bv[1] o9[-1]:bf<bv[1]>[2->1](x,x') = 1)
+	> F
+
+# At x=0 the call selects the played 01, whose value 0 breaks
+# the equation. At x=1 the star covers only the missing 10.
+star_selected_row
+	right o1 0 0
+	right no Updated specification
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[2->1](0,1) = 0)
+	> o1[0]:bv[1] = 1 && (all x:bv[1] o9[-1*]:bf<bv[1]>[2->1](x,x') = 1)
+	> F
+
+# Explicit reads of b0 and b1 are two reads, even though their
+# coefficients look like a multiplexer. The missing starred b1
+# makes this whole equation true. It is not a call at address o2.
+# Tau takes the members b0 and b1 of a tuple for the two entries of a function.
+star_two_written_rows
+	open
+	right o1 0 1
+	> type Pair = {b0:bv[1], b1:bv[1]}
+	> o9:Pair := out console
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0 && o9[t].b0 = 0)
+	> o1[0]:bv[1] = 1 && (o2[-1]' & o9[-1*].b0 | o2[-1] & o9[-1*].b1) = 1
+	> F
+
+# The old once remembers step 0. The update begins at step 2
+# and sees no 1 until step 4, even though its operator is identical.
+old_and_new_once
+	input i2 1 0 0 0 1
+	right o1 1 1 1 1 1
+	right o3 0 0 0 0 1
+	> set revision-history-steps 1
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 5 steps G (u[t] = i1[t] && (o1[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1)) && o3[t]:bv[1] = 0)
+	> F
+	> G (o3[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1))
+	> F
+	> F
+	> F
+
+# The first update leaves the once alone. At step 2 this already
+# says o1 is always 1. Sending this back at step 3 preserves it.
+this_after_revision
+	input i2 1 0 0 0 0 0
+	input i3 0 0 0 1 0 0
+	right o1 1 1 1 1 1 1
+	right o5 x x 1 1 1 1
+	right o6 x x 1 1 1 1
+	> set revision-history-steps 1
+	> i2:bv[1] := in file("i2")
+	> i3:bv[1] := in file("i3")
+	> i1:tau := in console
+	> run 6 steps G (o1[t]:bv[1] = 1 <-> O (i2[t]:bv[1] = 1)) && G (o6[t]:bv[1] = 1 <-> this[t]:tau <= { G (o1[t]:bv[1] = 1) }:tau) && G (i3[t]:bv[1] = 1 ? u[t] = this[t] : u[t] = i1[t])
+	> F
+	> G (o5[t]:bv[1] = 1)
+	> F
+	> F
+	> F
+	> F
+
+# Local zero is the only date that matters. The older 1 on o2
+# is invisible to O, so breaking the complemented literal forces
+# o1 = 1 on some path. Its fixed value is forced on all paths by
+# the first literal, which also makes the break possible.
+past_in_complement
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[1] = 1)
+	> { o1[0]:bv[1] = 1 && o2[0]:bv[1] = 0 }:tau & { G ([t = 0] -> (O (o2[t]:bv[1] = 1) || o1[t]:bv[1] = 0)) }:tau'
+	> F
+
+# A moving read of a phantom prefix can affect only finitely many
+# dates. The new constant 1 on o1 supplies infinitely many witnesses.
+tail_moving
+	needs ltlsynt
+	right o1 0 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G F (o1[t-3]:bv[1] = 1)
+	> F
+
+# The same fixed read matters forever. A shared unknown bit can
+# make every witness fail.
+tail_fixed
+	needs ltlsynt
+	right o1 0 0
+	right text the update reads o1 at step -2,
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1) && G F (o1[-3]:bv[1] = 1)
+	> F
+
+# o9 is new, so at local dates 0 and 1 the two-step copy depends
+# on unplayed o9. The guard or star advice must mention the read.
+moving_advice
+	right o1 0 0
+	right text guard the read
+	right text star it
+	right text o9\[t-2\]
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = o9[t-2]:bv[1])
+	> F
+
+# At t = 0 only the side for the skipped bit can hold. Both
+# sides bind exactly o1[0]. The running zero resumes at date 1.
+clock_xor
+	right o1 0 1 0
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> { G ([t = 0] -> (i2[-1]:bv[1] = 0 && o1[t]:bv[1] = 1)) }:tau ^ { G ([t = 0] -> (i2[-1]:bv[1] = 1 && o1[t]:bv[1] = 1)) }:tau
+	> F
+	> F
+
+# No matter which stream supplied the value, at its own step
+# zero s and t are the same clock. The old zero returns after it.
+local_time_names
+	right o1 0 0 1 0
+	> i1:tau := in console
+	> run 4 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> G ([s = 0] -> o1[t]:bv[1] = 1)
+	> F
+	> F
+
+# The next update, written by the new rule, is not the zero
+# value. Its o2[-1] sees o2[1] = 1, so it actually sets o3[2].
+nested_offer_keeps_text
+	right o2 0 1 1
+	right o3 0 0 1
+	> i1:tau := in console
+	> run 3 steps u[0] = i1[0] && G (o2[t]:bv[1] = 0) && G (o3[t]:bv[1] = 0)
+	> G (o2[t]:bv[1] = 1 && u[t] = { o2[-1]:bv[1] = 1 && o3[0]:bv[1] = 1 }:tau && u[t] != 0)
+
+# Both reads of dates before the run disappear
+# after applying the played o3 = 0. No intervening date matters.
+far_dead_read
+	slow
+	flags --time-limit 8 --memory-limit 384
+	right o1 0 1
+	right no time limit reached|memory limit reached|no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o3[t]:bv[1] = 0)
+	> G ([t = 0] -> o1[t]:bv[1] != (o3[-1]:bv[1] & (o8[-2]:bv[1] | o9[t-100000000]:bv[1])))
+	> F
+
+# The first rule forces a nonzero o3, so the second always
+# holds throughout all 17000 dates, for any values on o9.
+far_implied
+	slow
+	flags --time-limit 12 --memory-limit 512
+	right o1 0 1
+	right no time limit reached|memory limit reached|no update was performed
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1 && o3[t]:bv[2] = {2}) && G ([t >= 17000] || o3[t]:bv[2] != 0 || o9[t-17000]:bv[1] = 1)
+	> F
+
+# At local date zero the update needs a past bit which can be
+# 0 or 1. This refusal should not count up to a billion.
+far_live_read
+	slow
+	flags --time-limit 8 --memory-limit 384
+	right o1 0 0
+	right text no update was performed
+	right text o9\[t-1000000000\]
+	right no time limit reached|memory limit reached
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1 && o9[t-1000000000]:bv[1] = 1)
+	> F
+
+# All thirteen earlier bits may be 0. They can also differ.
+# The result is a proper nonempty set even though all current
+# outputs are 1. Comparison alone, no update planning here.
+thirteen_samples
+	slow
+	flags --time-limit 8 --memory-limit 512
+	right T
+	> sat G (o1[t]:bv[1] = 1 && o2[t]:bv[1] = 1 && o3[t]:bv[1] = 1 && o4[t]:bv[1] = 1 && o5[t]:bv[1] = 1 && o6[t]:bv[1] = 1 && o7[t]:bv[1] = 1 && o8[t]:bv[1] = 1 && o9[t]:bv[1] = 1 && o10[t]:bv[1] = 1 && o11[t]:bv[1] = 1 && o12[t]:bv[1] = 1 && o13[t]:bv[1] = 1 && u[t] = { o1[-1]:bv[1] = 0 && o2[-1]:bv[1] = 0 && o3[-1]:bv[1] = 0 && o4[-1]:bv[1] = 0 && o5[-1]:bv[1] = 0 && o6[-1]:bv[1] = 0 && o7[-1]:bv[1] = 0 && o8[-1]:bv[1] = 0 && o9[-1]:bv[1] = 0 && o10[-1]:bv[1] = 0 && o11[-1]:bv[1] = 0 && o12[-1]:bv[1] = 0 && o13[-1]:bv[1] = 0 }:tau && u[t] != 0 && u[t] != 1)
+
+# Twelve predicates of one four-bit sample. G O p holds iff
+# p holds at step zero. Their union includes all programs at
+# past word 1 and none at word 0. It permits o20 = 1, so the
+# inclusion fails and u takes zero.
+twelve_tests
+	slow
+	flags --time-limit 12 --memory-limit 512
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G ((o1[t]:bv[1] = 1 <-> (i1[t] != 0 && i1[t] != 1)) && ((i1[t] <= { G (o20[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { G (O (i2[t-1]:bv[4] = {1})) }:tau | { G (O (i2[t-1]:bv[4] = {2})) }:tau | { G (O (i2[t-1]:bv[4] = {3})) }:tau | { G (O (i2[t-1]:bv[4] = {4})) }:tau | { G (O (i2[t-1]:bv[4] = {5})) }:tau | { G (O (i2[t-1]:bv[4] = {6})) }:tau | { G (O (i2[t-1]:bv[4] = {7})) }:tau | { G (O (i2[t-1]:bv[4] = {8})) }:tau | { G (O (i2[t-1]:bv[4] = {9})) }:tau | { G (O (i2[t-1]:bv[4] = {10})) }:tau | { G (O (i2[t-1]:bv[4] = {11})) }:tau | { G (O (i2[t-1]:bv[4] = {12})) }:tau
+
+# Sixteen independent binary choices. A program copies the last
+# o1 once and keeps each other bit zero. This asks for one
+# witness of nonemptiness without installing the product.
+# It leaves o20 free, so the inclusion fails and u takes zero.
+sixteen_unions
+	slow
+	flags --time-limit 12 --memory-limit 512
+	right o1 1
+	> i1:tau := in console
+	> run 1 steps G ((o1[t]:bv[1] = 1 <-> i1[t] != 0) && ((i1[t] <= { G (o20[t]:bv[1] = 0) }:tau) ? u[t] = i1[t] : u[t] = 0))
+	> { o2[0]:bv[1] = o1[-1]:bv[1] }:tau & ({ G (o3[t]:bv[1] = 0) }:tau | { G (o3[t]:bv[1] = 1) }:tau) & ({ G (o4[t]:bv[1] = 0) }:tau | { G (o4[t]:bv[1] = 1) }:tau) & ({ G (o5[t]:bv[1] = 0) }:tau | { G (o5[t]:bv[1] = 1) }:tau) & ({ G (o6[t]:bv[1] = 0) }:tau | { G (o6[t]:bv[1] = 1) }:tau) & ({ G (o7[t]:bv[1] = 0) }:tau | { G (o7[t]:bv[1] = 1) }:tau) & ({ G (o8[t]:bv[1] = 0) }:tau | { G (o8[t]:bv[1] = 1) }:tau) & ({ G (o9[t]:bv[1] = 0) }:tau | { G (o9[t]:bv[1] = 1) }:tau) & ({ G (o10[t]:bv[1] = 0) }:tau | { G (o10[t]:bv[1] = 1) }:tau) & ({ G (o11[t]:bv[1] = 0) }:tau | { G (o11[t]:bv[1] = 1) }:tau) & ({ G (o12[t]:bv[1] = 0) }:tau | { G (o12[t]:bv[1] = 1) }:tau) & ({ G (o13[t]:bv[1] = 0) }:tau | { G (o13[t]:bv[1] = 1) }:tau) & ({ G (o14[t]:bv[1] = 0) }:tau | { G (o14[t]:bv[1] = 1) }:tau) & ({ G (o15[t]:bv[1] = 0) }:tau | { G (o15[t]:bv[1] = 1) }:tau) & ({ G (o16[t]:bv[1] = 0) }:tau | { G (o16[t]:bv[1] = 1) }:tau) & ({ G (o17[t]:bv[1] = 0) }:tau | { G (o17[t]:bv[1] = 1) }:tau) & ({ G (o18[t]:bv[1] = 0) }:tau | { G (o18[t]:bv[1] = 1) }:tau)
+
+# At past bit 0, constant zero on both outputs meets the
+# equalities to the earlier bit. A path with i1 always 1 breaks
+# the copy and a path with i1 always 0 breaks the inverted copy.
+# Each path belongs to the same program.
+two_paths_zero_history
+	slow
+	flags --time-limit 8 --memory-limit 512
+	right T
+	> sat { G (o1[t]:bv[1] = o1[t-1]:bv[1] && o2[t]:bv[1] = o1[t-1]:bv[1]) }:tau & { o1[0]:bv[1] = i1[0]:bv[1] }:tau' & { o2[0]:bv[1] != i1[0]:bv[1] }:tau' != 0
+
+# Only date 1 copies the table rule to u. Sixteen entries keep
+# repeating their last 0. At date 2 the extra demand sets o1 to 1.
+table_copy
+	slow
+	flags --time-limit 12 --memory-limit 512
+	right o1 0 0 1
+	right o9.b0000 0 0 0
+	right o9.b1111 0 0 0
+	> run 3 steps G (o9[t]:bf<bv[1]>[4->1] = 0 && o1[t]:bv[1] = 0) && G ([t != 1] -> u[t] = 0) && u[1] = { G (o9[t]:bf<bv[1]>[4->1] = o9[t-1]:bf<bv[1]>[4->1]) && o1[0]:bv[1] = 1 }:tau
+
+# With an empty submitted set the bound succeeds and the move
+# copies zero. With T it fails since writing 1 on o2 violates
+# the bound on some inputs. The move can always be made.
+guarded_copy
+	slow
+	flags --time-limit 12 --memory-limit 512
+	right o1 1 0
+	> i1:tau := in console
+	> run 2 steps G ((i1[t] <= { G (O (i2[t]:bv[1] = 1) -> o2[t]:bv[1] = 0) }:tau) ? (u[t] = i1[t] && o1[t]:bv[1] = 1) : (u[t] = 0 && o1[t]:bv[1] = 0))
+	> F
+	> T
+
+# Each of the four disjunctions inside the since is false at
+# zero. The recurring goals conflict with the future invariant,
+# and the alternatives conflict with the historical one.
+impossible_recurring
+	slow
+	needs ltlsynt
+	flags --time-limit 12 --memory-limit 512
+	right T
+	> sat { G (o1[t]:bv[3] = 0) && H (o2[t]:bv[3] = 0) && ((o3[t]:bv[1] = 0) S ((G F (o1[t]:bv[3] = {1}) || o2[t]:bv[3] = {1}) && (G F (o1[t]:bv[3] = {2}) || o2[t]:bv[3] = {2}) && (G F (o1[t]:bv[3] = {3}) || o2[t]:bv[3] = {3}) && (G F (o1[t]:bv[3] = {4}) || o2[t]:bv[3] = {4}))) }:tau = 0
+
+# Nested GF repetitions express infinitely many witnesses. If the
+# bit is true only once then eventually it is true at zero but
+# recurring truth never holds. The outer O cannot create a witness.
+goal_under_goal
+	slow
+	needs ltlsynt
+	flags --time-limit 12 --memory-limit 512
+	right T
+	> sat { o1[0]:bv[1] = 1 && G ([t > 0] -> o1[t]:bv[1] = 0) && O (F (o1[t]:bv[1] = 1) && G F G F G F G F G F G F G F G F G F G F (o1[t]:bv[1] = 1)) }:tau = 0
+
+# Distributing conjunction in the right operand changes no trace
+# at any date. Wrapping the same condition in since and then
+# always, even with a lookback, preserves equality.
+temporal_identity
+	slow
+	needs ltlsynt
+	flags --time-limit 12 --memory-limit 512
+	right T
+	> sat { G ((o1[t]:bv[1] = 1) S (o2[t-1]:bv[1] = 1 && (F (o3[t]:bv[1] = 1) || F (o4[t]:bv[1] = 1) || F (o5[t]:bv[1] = 1) || F (o6[t]:bv[1] = 1) || F (o7[t]:bv[1] = 1) || F (o8[t]:bv[1] = 1)))) }:tau = { G ((o1[t]:bv[1] = 1) S ((o2[t-1]:bv[1] = 1 && F (o3[t]:bv[1] = 1)) || (o2[t-1]:bv[1] = 1 && F (o4[t]:bv[1] = 1)) || (o2[t-1]:bv[1] = 1 && F (o5[t]:bv[1] = 1)) || (o2[t-1]:bv[1] = 1 && F (o6[t]:bv[1] = 1)) || (o2[t-1]:bv[1] = 1 && F (o7[t]:bv[1] = 1)) || (o2[t-1]:bv[1] = 1 && F (o8[t]:bv[1] = 1)))) }:tau
+
+# Both ends of the interval read the same word. No single
+# word equals all four x. The set is empty for every history,
+# so blaming the missing o9 would be wrong.
+interval
+	right o1 0 0
+	right no the update reads o9|Updated specification
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> o1[0]:bv[1] = 1 && (all x:bv[2] (o9[-2]:bv[2] <= x <= o9[-2]:bv[2]))
+	> F
+
+# The running copy to o3 still needs step 1 for step 4, so
+# i2[1] is known even with only one step saved for revision.
+live_lookback
+	input i2 0 1 0 0 0
+	right o1 0 0 0 0 1
+	right o3 x x x 0 1
+	> set revision-history-steps 1
+	> i2:bv[1] := in file("i2")
+	> i1:tau := in console
+	> run 5 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0) && G (o2[t]:bv[1] = i2[t]) && G ([t > 2] -> o3[t]:bv[1] = i2[t-3]:bv[1])
+	> F
+	> F
+	> F
+	> o1[0]:bv[1] = i2[-3]:bv[1]
+	> F
+
+# Copying i3 falls outside each set that requires a constant
+# first word v on o2. For v = 0 take the path with i3 = 2,
+# and for every other v take i3 = 0. Both are paths of one copy.
+word_complement
+	input i3 0 2
+	right o1 0 1
+	right o2 0 2
+	> i3:bv[2] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o2[t]:bv[2] = i3[t]:bv[2])
+	> { o2[0]:bv[2] = i2[-1]:bv[2] }:tau' & { o1[0]:bv[1] = 1 && o2[0]:bv[2] = i3[0]:bv[2] }:tau
+	> F
+
+# The first o1 changes with the bit before the run. Guarding
+# outside once can still let it remember that bit on later dates.
+inside_once
+	right o1 0 0
+	right text guard the read
+	right text inside the operand|inside the past operator
+	right text o9\[t-2\]
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> G (o1[t]:bv[1] = 1 <-> O (o9[t-2]:bv[1] = 1))
+	> F
+
+# If the bit was 0 the offer is false. If it was 1 a program
+# would have to predict tomorrow's independent input. Both
+# sets are empty, even when the file happens to contain zeros.
+impossible_both_ways
+	input i3 0 0 0
+	right o1 0 0
+	right no the update reads o9|Updated specification
+	> i3:bv[1] := in file("i3")
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> o1[0]:bv[1] = 1 && o9[-2]:bv[1] = 1 && o3[0]:bv[1] = i3[1]:bv[1]
+	> F
+
+# Time has to be bound as written in an update, even if the
+# only free relative read disappears from the submitted value.
+# Tau reduces the equation to T before it looks for a time that nothing binds.
+folded_time
+	open
+	right o1 0 0
+	right text too open|Time t occurs outside
+	right no Updated specification
+	> i1:tau := in console
+	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> o1[0]:bv[1] = 1 && o9[t-1]:bv[1] = o9[t-1]:bv[1]
+	> F
+
+# At local zero the right operand is the whole test of since.
+# The inner release still ranges over the continuation.
+nested_release
+	needs ltlsynt
+	right T
+	> sat { (o1[t]:bv[1] = 0) S ((o2[t]:bv[1] = 1) R ((o3[t]:bv[1] = 1) R (o4[t]:bv[1] = 1))) }:tau = { (o2[t]:bv[1] = 1) R ((o3[t]:bv[1] = 1) R (o4[t]:bv[1] = 1)) }:tau
+
+# The only move on o1 is 0, and the copy requires no answer
+# about the quantified future. At installation the played zero
+# contradicts the first conjunct and the rule on o2 survives.
+quantified_copy
+	slow
+	flags --time-limit 12 --memory-limit 512
+	right o1 0 0
+	right o2 0 0
+	right no time limit reached|memory limit reached|Updated specification
+	> run 2 steps G (o1[t]:bv[1] = 0 && o2[t]:bv[1] = 0 && u[t] = { o1[-1]:bv[1] = 1 && o2[0]:bv[1] = 1 && G (all x:sbf F (i4[t]:sbf = x)) }:tau)
+
+# The supplied 1 cannot make once true at the new start, where
+# o2 must be zero. There is no missing value to ask the user for.
+after_once
+	right F
+	> realizable G (o2[t]:bv[1] = 0) && O (o2[t]:bv[1] = 1) after o2[0]:bv[1] = 1
+
+# In contrast the named sample is given. Once is asked at its
+# own zero and its operand looks back one step from there.
+after_once_with_read
+	right T
+	> realizable G (o2[t]:bv[1] = 0) && O (o2[t-1]:bv[1] = 1) after o2[0]:bv[1] = 1
+
+# The same four-date strategy as in skipped_word_goal.
+# Here the text reaches can_extend directly, with no value on u.
+after_word_goal
+	needs ltlsynt
+	right T
+	> realizable F ([t < 4] && o3[t]:bv[2] = i2[-1]:bv[2]) after o1[0]:bv[1] = 0
+
+# Only step 1 is given. With an output at step 0 of 0 all
+# programs qualify, with 1 the first new output is restricted.
+# There is a common program, but the two sets differ.
+after_hole
+	right refused
+	right text whose value was not given
+	> realizable (o2[-2]:bv[1] = 0 || o3[0]:bv[1] = 1) after o2[1]:bv[1] = 1
+
+# The missing step of an input is a skipped input instead.
+# The same program can meet both readings by writing 1.
+after_skipped
+	right T
+	> realizable (i2[-2]:bv[1] = 0 || o3[0]:bv[1] = 1) after i2[1]:bv[1] = 1
+
+# The set is empty for both values of o9. Only one side can
+# be ruled out by the clock alone. At the other value the
+# next input always has a way to break today's prediction.
+after_impossible
+	right F
+	> realizable o9[-2]:bv[1] = 1 && o3[0]:bv[1] = i3[1]:bv[1] after o1[0]:bv[1] = 0
+
+# The zero is given, hence the factor multiplying the whole
+# unknown expression is zero. This asks the decoder directly.
+after_far_dead_read
+	slow
+	flags --time-limit 8 --memory-limit 384
+	right T
+	right no time limit reached|memory limit reached
+	> realizable G ([t = 0] -> o1[t]:bv[1] != (o3[-1]:bv[1] & (o8[-2]:bv[1] | o9[t-100000000]:bv[1]))) after o3[0]:bv[1] = 0
+
+# Continuously copying the last bit permits constantly zero at
+# past bit 0 and constantly one at past bit 1. Keeping o1 at zero
+# gives a nonempty proper subset on an existing output (README,
+# Atomlessness and split streams). No fresh output is needed.
+split_relative
+	right text x :=
+	right no o__split
+	> solve x:tau != 0 && x < { G (o1[t]:bv[1] = o1[t-1]:bv[1]) }:tau

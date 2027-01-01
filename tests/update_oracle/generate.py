@@ -7,8 +7,8 @@ from pathlib import Path
 from random import Random
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from judge import Update, SeesPlayed, TAKEN, HISTORY, UNREAD, IMPOSSIBLE
-from oracle_common.repl import Quota, write
+from judge import Update, Specification, SeesPlayed, TAKEN, HISTORY, UNREAD, IMPOSSIBLE
+from oracle_common.repl import Quota, begin_at, write
 from oracle_common.syntax import stream
 
 SEED = 12292026
@@ -16,29 +16,29 @@ UNREAD_SEED = 29122026
 QUESTIONS_SEED = 653701
 EACH = 2  # taken, and refused, in each family of the suite
 FAMILIES = {
-    'self': 'Self-equality is guaranteed only where the sample exists.',
-    'zero': 'Meeting with zero cannot settle a comparison on a missing row.',
-    'twice': 'The two occurrences beside the negation can disagree.',
+    'self': 'A sample equals itself, also one that nobody played.',
+    'zero': 'Meeting with zero settles the comparison, also on a missing row.',
+    'twice': 'The two occurrences beside the negation ask one sample.',
     'before': 'A played bit guards a read just before the run began.',
-    'clocks': 'The local clock starts at zero while run counts the played rows.',
-    'iff': 'Each side of the equivalence has its own comparison.',
+    'clocks': 'The clock starts at zero with the update. Its two bounds can leave no step.',
+    'iff': 'Both sides of the equivalence ask one sample.',
     'branches': 'The condition is written once even when both branches use it.',
-    'quantifier': 'Try both bits with the same truth for the independent comparison.',
+    'quantifier': 'Try both bits with the same value of the sample.',
     'once': 'The once begins at step 0 of the update, so no played step is its witness.',
     'historically': 'The history begins at step 0 of the update, where its guard holds.',
     'since': 'A witness at a played step is none for a since that begins at step 0 of the update.',
-    'nested': 'The outer once has no witness from step 0 of the update on.',
+    'nested': 'Both operators begin at step 0 of the update, where the history has one step.',
     'goal': 'The goal can wait only until its clock expires.',
     'change': 'The first change can witness the goal after a missing comparison.',
     'fixed': 'Fixed negative positions count back from the new origin.',
-    'ahead': 'Both witnesses are played steps, and the once does not see them.',
+    'ahead': 'The one witness left is step 0, and the outputs of step 1 decide it.',
     'call': 'Expand the predicate before looking for missing operands.',
     'meet': 'Both offers have the same past and constrain the same outputs.',
     'other_input': 'The first future input can also differ from the file.',
     'played_input': 'The copy in the running rule made the earlier input known.',
     'second': 'The first update introduced a stream with just one played bit.',
     'continuation': 'A played bit can rule out every continuation independently of the gap.',
-    'revisit': 'The once is false at every step, so only a step after the first meets the goal.',
+    'revisit': 'A new output can keep the once false at step 0, and that meets the goal.',
     'later': 'The next step constrains the trace on which the comparison would count.',
     'prediction': 'A program cannot promise the next input before seeing it.',
 }
@@ -57,7 +57,7 @@ HISTORIES = {
     'since': 'The since has no witness before step 0 of the update.',
     'goal': 'Two dates allow both outputs, one date requires a common answer.',
     'quantifier': 'The bound bit is fixed by the input in each history. The output must work in both.',
-    'new': 'Unless the two input tests cover both bits, a never-played comparison can decide.',
+    'new': 'Unless the two input tests cover both bits, a sample that never was can decide.',
     'clock_new': 'Starting one step later shields the new stream and the unread input together.',
     'dropped': 'Two tests of a discarded output still refer to one value.',
     'boundary': 'Only a retained step can supply the old output, even when it was constant.',
@@ -122,7 +122,7 @@ def draw(family, rng):
             row['i2'] = row['o2'] = data[i]
 
     if family == 'self':
-        guard = rng.choice((f'[t >= {v+k-1}]', f'[run >= {n+v+k-1}]'))
+        guard = rng.choice((f'[t >= {v+k-1}]', f'[{v+k-1} <= t]'))
         clause = f'G ({guard} -> {self_eq})'
     elif family == 'zero':
         clause = f'G (({new} & 0) = 0 || {check} || [t > {q}])'
@@ -134,7 +134,7 @@ def draw(family, rng):
                            f'({missing} & o1[t-1]:bv[1]) = 0'))
         clause = f'G ([t = 0] -> ({old} || {atom}))'
     elif family == 'clocks':
-        clause = f'G (([run < {n+v}] && [t < {k}]) -> {p})'
+        clause = f'G (([t < {v}] && [t < {k}]) -> {p})'
     elif family == 'iff':
         other = rng.choice((p, f'{new} = o1[t-1]:bv[1]'))
         clause = f'G ([t > 0] || (({p}) <-> ({other})) || {check})'
@@ -148,13 +148,13 @@ def draw(family, rng):
             body = f'all x:bv[1] (x != {v} || x = o1[t-1]:bv[1] || {p})'
         clause = f'G ([t = 0] -> ({body}))'
     elif family == 'once':
-        clause = f'O (([run = {j}] && o9[t]:bv[1] = {q}) || ([t = 0] && {check}))'
+        clause = f'O (([t <= {j}] && o9[t]:bv[1] = {q}) || ([t = 0] && {check}))'
     elif family == 'historically':
-        clause = f'H ([run < {j}] || [t >= 0] || {check} || o9[t]:bv[1] = {q})'
+        clause = f'H ([t > {j}] || {check} || o9[t]:bv[1] = {q})'
     elif family == 'since':
-        clause = f'(({check} || {p}) S [run = {n-v}])'
+        clause = f'({stream("o9", 1-k)}:bv[1] = {q} S {check})'
     elif family == 'nested':
-        clause = f'O ([run = {j}] && H ({check} || o9[t]:bv[1] = {q}))'
+        clause = f'O ([t <= {j}] && H ({check} || o9[t]:bv[1] = {q}))'
     elif family == 'goal':
         clause = f'F ([t < {k+v}] && {self_eq})'
     elif family == 'change':
@@ -166,9 +166,8 @@ def draw(family, rng):
     elif family == 'fixed':
         clause = f'(o1[-{j+1}]:bv[1] = {v} || o9[-{k}]:bv[1] = {q})'
     elif family == 'ahead':
-        # The last played step sees the first output of the update.
-        clause = (f'O (([run = {n-2}] && o9[t+1]:bv[1] = {q}) || '
-                  f'([run = {n-1}] && o1[t+1]:bv[1] = {v}))')
+        # If the once saw the last played step, that step would see the first output.
+        clause = f'O ([t < 1] && o9[t+1]:bv[1] = {q} && o1[t+1]:bv[1] = {v})'
     elif family == 'call':
         definitions.append('same(x:bv[1]) := ' + rng.choice(('x = x', '(x & 0) = 0')))
         clause = f'G ([t >= {k-1+v}] -> same({new}))'
@@ -185,7 +184,7 @@ def draw(family, rng):
     elif family == 'continuation':
         clause = f'G ([t = 0] -> {old}) && F ([t <= {k}] && {self_eq})'
     elif family == 'revisit':
-        clause = f'F ([t < {1+v}] && (O ([run = {j}] && o9[t]:bv[1] = {q}) <-> [t = 0]))'
+        clause = f'F ([t < {1+v}] && (O ([t <= {j}] && o9[t]:bv[1] = {q}) <-> [t > 0]))'
     elif family == 'later':
         clause = (f'G ([t = 1] -> o3[t-1]:bv[1] = {q}) && '
                   f'G ([t = 0] -> (o3[t]:bv[1] = {v} || {self_eq}))')
@@ -260,7 +259,7 @@ def draw_history(family, rng, probes):
     bit = f'{last} = {q}'
     send = f'o3[t]:bv[1] = {v}'
     join = rng.choice(('||', '<->'))
-    first = f'[run = {n}]' if probes else '[t = 0]'
+    first = '[t = 0]'
     if family == 'two_tests':
         body = f'({bit} -> {send}) && ({last} != {q} -> o3[t]:bv[1] = {w})'
     elif family == 'fixed':
@@ -273,10 +272,10 @@ def draw_history(family, rng, probes):
         op = rng.choice(('=', '!='))
         body = f'{send} <-> (i2[t-1*]:bv[1] {op} {w} || {bit})'
     elif family == 'clock':
-        start = rng.choice((f'[t >= {w}]', f'[run >= {n+w}]'))
+        start = rng.choice((f'[t >= {w}]', f'[{w} <= t]'))
         body = f'{start} -> ({send} <-> i2[t-2]:bv[1] = {q})'
     elif family == 'once':
-        once = f'O ([run = {n-1}] && i2[t]:bv[1] = {w})'
+        once = f'O ([t < 1] && i2[t]:bv[1] = {w})'
         body = f'{first} -> ({send} <-> ({once} || {bit}))'
     elif family in ('once_now', 'ahead'):
         read = stream('o3', int(family == 'ahead'))
@@ -335,14 +334,16 @@ def question(sample, judge=Update):
     else:
         # A copy gated to one old date does not persist after refusal.
         rows = [{k: v for k, v in past[-1].items() if k != 'o2'}] * 2
-        checks = ['text no update was performed']
+        # A value without a program after any past is 0, and u = 0 asks for nothing.
+        zero = answer == IMPOSSIBLE and not update.nonempty()
+        checks = ['text ' + ('the rule was not applied' if zero else 'no update was performed')]
         if answer == UNREAD:
             name, = {name for _, name in update.unread}
             checks.append('text ' + name)
-        elif answer == HISTORY and not update.dropped:
+        elif answer == HISTORY and update.never.issuperset(update.dropped):
             checks.append('text the update reads|a past operator of the update depends|the revision cannot read')
         elif answer == IMPOSSIBLE:
-            checks.append('text no program|is unsat|reduces to F')
+            checks.append('text ' + ('solved to 0' if zero else 'no program|is unsat|reduces to F'))
     # README: "The parts an update does not touch play on as if
     # there had been none". Preserve the independent copy and any rule
     # that resumes after a forced step.
@@ -357,34 +358,13 @@ def question(sample, judge=Update):
     return answer, '\n'.join('\t' + line for line in block)
 
 
-# Questions whose right answer the program does not give yet.
-OPEN = {
-    'unplayed_once_from_step_0_01',
-    'unplayed_once_from_step_0_03',
-    'unplayed_historically_from_step_0_01',
-    'unplayed_historically_from_step_0_04',
-    'unplayed_since_from_step_0_01',
-    'unplayed_since_from_step_0_04',
-    'unplayed_nested_from_step_0_01',
-    'unplayed_nested_from_step_0_02',
-    'unplayed_nested_from_step_0_03',
-    'unplayed_nested_from_step_0_04',
-    'unplayed_ahead_from_step_0_01',
-    'unplayed_ahead_from_step_0_02',
-    'unplayed_ahead_from_step_0_03',
-    'unplayed_ahead_from_step_0_04',
-    'unplayed_revisit_from_step_0_01',
-    'unplayed_revisit_from_step_0_02',
-    'unread_once_from_step_0_01',
-    'unread_once_from_step_0_02',
-    'unread_once_now_from_step_0_01',
-    'unread_once_now_from_step_0_04',
-    'unread_ahead_from_step_0_01',
-    'unread_ahead_from_step_0_02',
-    'unread_historically_from_step_0_02',
-    'unread_historically_from_step_0_03',
-    'unread_since_from_step_0_02',
-    'unread_since_from_step_0_04',
+# Where the draws of each family begin in the numbers of the seed.
+BEGIN = {
+    'self': 0, 'zero': 137, 'twice': 176, 'before': 232, 'clocks': 275, 'iff': 362,
+    'branches': 403, 'quantifier': 460, 'once': 509, 'historically': 559, 'since': 617,
+    'nested': 672, 'goal': 705, 'change': 761, 'fixed': 828, 'ahead': 867, 'call': 970,
+    'meet': 1051, 'other_input': 1109, 'played_input': 1216, 'second': 1346,
+    'continuation': 1414, 'revisit': 1507, 'later': 1580, 'prediction': 1616,
 }
 
 
@@ -396,6 +376,8 @@ def corpus(seed, each=EACH, unread=False, probes=False):
     prefix = 'probe' if probes else 'unread' if unread else 'unplayed'
     for family, reason in families.items():
         quota = Quota(each)
+        if not unread:
+            begin_at(rng, seed, BEGIN[family])
         for _ in quota.attempts(1000):
             sample = draw_history(family, rng, probes) if unread else draw(family, rng)
             key = tuple(sample.files + sample.commands)
@@ -403,15 +385,18 @@ def corpus(seed, each=EACH, unread=False, probes=False):
                 continue
             seen.add(key)
             answer, block = question(sample)
-            chosen = question(sample, SeesPlayed)[0] if family in OWN_START else answer
+            # Half of the offers ask a comparison at a step that never was. It is taken where
+            # its value cannot matter there, as in `p || !p`.
+            chosen = question(sample, SeesPlayed if family in OWN_START else Specification)[0]
             index = quota.take(chosen == TAKEN)
             if index:
                 counts[answer] += 1
                 name = f'{prefix}_{family}_{answer.replace(" ", "_")}_{index:02}'
                 if family in OWN_START:
                     name = f'{prefix}_{family}_from_step_0_{sum(quota.count.values()):02}'
-                mark = '\topen\n' if name in OPEN else ''
-                blocks.append(f'# {reason}\n{name}\n{mark}{block}')
+                elif chosen != answer:
+                    name = f'{prefix}_{family}_at_a_missing_step_{index:02}'
+                blocks.append(f'# {reason}\n{name}\n{block}')
     print('seed', seed, dict(counts))
     return '\n\n'.join(blocks) + '\n'
 

@@ -1517,11 +1517,8 @@ inline void count_abstraction_strategy(report& rep) {
 	rep.count("ltl_abstraction_strategy", (size_t) 1);
 }
 
-enum class constants_needed { one_win, full_region };
-
 template <NodeType node>
-static result<tref> winning_constants(tref fm, constants_needed need)
-{
+result<tref> ltl_constant_witness(tref fm) {
 	using tau = tree<node>;
 	result<tref> r;
 	ltl_verdict_scope verdict_scope;
@@ -1533,7 +1530,7 @@ static result<tref> winning_constants(tref fm, constants_needed need)
 		tref as_constants = output_reads_before_start_as_constants<node>(
 			inputs_before_start_as_outputs<node>(fm), &before);
 		if (!before.empty()) {
-			TAU_TRY(tref w, winning_constants<node>(as_constants, need));
+			TAU_TRY(tref w, ltl_constant_witness<node>(as_constants));
 			TAU_TRY(tref condition,
 				some_values_before_start<node>(w, before));
 			return r.with_value(condition);
@@ -1599,7 +1596,7 @@ static result<tref> winning_constants(tref fm, constants_needed need)
 	if (!game) return r;
 	// Even a single choice has to prefer the least winning values.
 	// Keep a proper subset only as a witness if the exact game
-	// gives no region. It can never answer a full-region question.
+	// gives no region.
 	htref fallback;
 	if (sufficient_only && game->verdict == realizable) {
 		auto covered = winning(*game);
@@ -1609,7 +1606,7 @@ static result<tref> winning_constants(tref fm, constants_needed need)
 			r.append(std::move(covered).report());
 			return r.with_value(region);
 		}
-		if (need == constants_needed::one_win && covered.has_value()
+		if (covered.has_value()
 			&& covered.value() && !tau::get(covered.value()).equals_F())
 			fallback = tau::geth(covered.value());
 	}
@@ -1641,16 +1638,6 @@ static result<tref> winning_constants(tref fm, constants_needed need)
 	TAU_TRY(tref condition, winning(*game));
 	if (!condition && fallback) condition = fallback->get();
 	return r.with_value(condition);
-}
-
-template <NodeType node>
-result<tref> ltl_constants_condition(tref fm) {
-	return winning_constants<node>(fm, constants_needed::full_region);
-}
-
-template <NodeType node>
-result<tref> ltl_constant_witness(tref fm) {
-	return winning_constants<node>(fm, constants_needed::one_win);
 }
 
 // ── Multi-state Mealy → safety formula ───────────────────────────────────────

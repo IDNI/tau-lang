@@ -50,13 +50,11 @@ time_bounds_one_step
 	> nnf [t >= 2] && [t < 3] && [t < 4]
 
 # A fixed read between the bounds does not split the disjunction.
-# The update's clock and the run's clock need their own bounds.
-time_bounds_each_clock_across_a_fixed_read
-	right text %1: [^\n]*\[t < 3\]
-	right text %1: [^\n]*\[run < 4\]
+time_bounds_across_a_fixed_read
+	right text %1: [^\n]*\[t < 4\]
 	right text %1: [^\n]*o1\[0\]
-	right no %1: [^\n]*\[(run|t) < [12]\]
-	> nnf ([run < 1] || [t < 2]) || (o1[0]:bv[1] = 0 || [t < 3] || [run < 4])
+	right no %1: [^\n]*\[t < [123]\]
+	> nnf ([t < 1] || [t < 2]) || (o1[0]:bv[1] = 0 || [t < 3] || [t < 4])
 
 # At step 2 the rule first compares o1[2] with o1[0]. Neither earlier
 # step asks for a missing read. Keeping only the shorter guard would do so.

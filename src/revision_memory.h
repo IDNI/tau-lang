@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <limits>
 #include <numeric>
 #include <set>
 #include <string>
@@ -248,7 +249,8 @@ private:
 /// something else is left; and what the bits alone tell of it, by the fewest of them.
 /// What the rules of the bits and the other parts tell already need not be said. So the
 /// parts take their texts one after the other, each beside those that have one and the
-/// rules of the others.
+/// rules of the others. A text that reads a bit a step back comes last: the operator that
+/// says it counts from the first step of this run, and `this[t]` can start at another.
 template <NodeType node, typename R>
 std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 	const std::vector<typename revision_rule<R>::part>& parts,
@@ -319,7 +321,11 @@ std::vector<std::vector<asked_steps>> said_beside_bits(R& r,
 			auto offer = [&](const region& x) {
 				if (!fits(x)) return;
 				const tref f = r.shown(x);
-				best.offer({ f, rule_text<node>::compared_in(f) });
+				const bool back = tau::get(f).find_top([&](tref v) {
+					return is_child<node, tau::io_var>(v) && get_io_var_shift<node>(v)
+						&& memory.names.contains(get_var_name<node>(v)); });
+				best.offer({ f, rule_text<node>::compared_in(f)
+					+ (back ? std::numeric_limits<double>::max() / 2 : 0) });
 			};
 			// the text of the steps after these, where it says it here too
 			if (!out[i].empty() && fits(r.said(out[i].back().asks)))

@@ -8,14 +8,10 @@
 # negation normal form, so an implication is a disjunction, and a comparison
 # that still reads before step 0 stands for a truth value of its own: valid
 # accepts a T, and sat an F, that holds for every choice of these values,
-# and any other verdict is refused, naming the reads. Each occurrence of
-# such a read is bounded on its own, by its polarity, so an implication
-# whose consequent reads before step 0 is refused although it holds for
-# every choice. An always statement over a conjunction with a sometimes is not
-# started at step 0 beside a read back: refused as not supported. Where
-# the rule decides a case the interpreter refuses, the test accepts the
-# refusal or the rule's verdict, never the other verdict. The joint cases 18,
-# 31, 47, 51, 77 and 78 ask for the refusal alone: it is meant so here.
+# and any other verdict is refused, naming the reads. The same read at two
+# places has two truth values, so an implication whose consequent reads
+# before step 0 is refused. An always statement over a conjunction with a sometimes is not
+# started at step 0 beside a read back: refused as not supported.
 set(_split_pairs_verdict ": [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
 set(_split_pairs_not_F ": F(\r|\n|$)|Assertion|Segmentation fault|terminate called")
 set(_split_pairs_not_T ": T(\r|\n|$)|Assertion|Segmentation fault|terminate called")
@@ -54,13 +50,13 @@ add_repl_test(always_split_pairs-16_split "valid ((G(o3[t-1] = 1)) && (G(o1[t] =
 add_repl_test(always_split_pairs-17_joint "valid (G((o2[t] != 0) && (o1[t-2] != 0))) -> (G(o2[t] != 0))" ": T")
 add_repl_test(always_split_pairs-17_split "valid ((G(o2[t] != 0)) && (G(o1[t-2] != 0))) -> (G(o2[t] != 0))" ": T")
 add_repl_test(always_split_pairs-18_joint "valid (G((o3[t-1] != 0) && (F(o1[t-2] = 0)))) -> (G(o3[t-1] != 0))" "reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}" REQUIRES ltlsynt)
-add_repl_test(always_split_pairs-18_split "valid ((G(o3[t-1] != 0)) && (G(F(o1[t-2] = 0)))) -> (G(o3[t-1] != 0))" "o3\\[t-1\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}" REQUIRES ltlsynt)
+add_repl_test(always_split_pairs-18_split "valid ((G(o3[t-1] != 0)) && (G(F(o1[t-2] = 0)))) -> (G(o3[t-1] != 0))" "o3\\[t-1\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-19_joint "valid (G((o3[t] = 0) && (o2[t-2] != 1))) -> (G(o3[t] = 0))" ": T")
 add_repl_test(always_split_pairs-19_split "valid ((G(o3[t] = 0)) && (G(o2[t-2] != 1))) -> (G(o3[t] = 0))" ": T")
 add_repl_test(always_split_pairs-20_joint "valid (G((o2[t-1] != 0) && (o1[t] != 0))) -> (G(o1[t] != 0))" ": T")
 add_repl_test(always_split_pairs-20_split "valid ((G(o2[t-1] != 0)) && (G(o1[t] != 0))) -> (G(o1[t] != 0))" ": T")
-add_repl_test(always_split_pairs-21_joint "valid (G((o1[t-1] = 0) && (o1[t-2] != 1))) -> (G(o1[t-1] = 0))" "o1\\[t-1\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}")
-add_repl_test(always_split_pairs-21_split "valid ((G(o1[t-1] = 0)) && (G(o1[t-2] != 1))) -> (G(o1[t-1] = 0))" "o1\\[t-1\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}")
+add_repl_test(always_split_pairs-21_joint "valid (G((o1[t-1] = 0) && (o1[t-2] != 1))) -> (G(o1[t-1] = 0))" "o1\\[t-1\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}")
+add_repl_test(always_split_pairs-21_split "valid ((G(o1[t-1] = 0)) && (G(o1[t-2] != 1))) -> (G(o1[t-1] = 0))" "o1\\[t-1\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}")
 add_repl_test(always_split_pairs-22_joint "valid (G((o1[t] = 0) && (F(o1[t-1] != 1)))) -> (G(o1[t] = 0))" ": T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-22_split "valid ((G(o1[t] = 0)) && (G(F(o1[t-1] != 1)))) -> (G(o1[t] = 0))" ": T" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-23_joint "valid (G((o2[t-2] != 1) && (o1[t] != 0))) -> (G(o1[t] != 0))" ": T")
@@ -73,18 +69,18 @@ add_repl_test(always_split_pairs-26_joint "valid (G((o1[t] != 1) && (o2[t-2] = 0
 add_repl_test(always_split_pairs-26_split "valid ((G(o1[t] != 1)) && (G(o2[t-2] = 0))) -> (G(o1[t] != 1))" ": T")
 add_repl_test(always_split_pairs-27_joint "valid (G((o3[t-2] != 0) && (o2[t] = 1))) -> (G(o2[t] = 1))" ": T")
 add_repl_test(always_split_pairs-27_split "valid ((G(o3[t-2] != 0)) && (G(o2[t] = 1))) -> (G(o2[t] = 1))" ": T")
-add_repl_test(always_split_pairs-28_joint "valid (G((o2[t-2] != 1) && (o3[t-1] = 1))) -> (G(o3[t-1] = 1))" "o3\\[t-1\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}")
-add_repl_test(always_split_pairs-28_split "valid ((G(o2[t-2] != 1)) && (G(o3[t-1] = 1))) -> (G(o3[t-1] = 1))" "o3\\[t-1\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}")
+add_repl_test(always_split_pairs-28_joint "valid (G((o2[t-2] != 1) && (o3[t-1] = 1))) -> (G(o3[t-1] = 1))" "o3\\[t-1\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}")
+add_repl_test(always_split_pairs-28_split "valid ((G(o2[t-2] != 1)) && (G(o3[t-1] = 1))) -> (G(o3[t-1] = 1))" "o3\\[t-1\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}")
 add_repl_test(always_split_pairs-29_joint "valid (G((o2[t] = 1) && (o1[t-2] != 0))) -> (G(o2[t] = 1))" ": T")
 add_repl_test(always_split_pairs-29_split "valid ((G(o2[t] = 1)) && (G(o1[t-2] != 0))) -> (G(o2[t] = 1))" ": T")
 add_repl_test(always_split_pairs-30_joint "valid (G((o2[t-1] != 0) && (o3[t] = 1))) -> (G(o3[t] = 1))" ": T")
 add_repl_test(always_split_pairs-30_split "valid ((G(o2[t-1] != 0)) && (G(o3[t] = 1))) -> (G(o3[t] = 1))" ": T")
 add_repl_test(always_split_pairs-31_joint "valid (G((F(o1[t-2] = 0)) && (o2[t-1] != 0))) -> (G(o2[t-1] != 0))" "reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}" REQUIRES ltlsynt)
-add_repl_test(always_split_pairs-31_split "valid ((G(F(o1[t-2] = 0))) && (G(o2[t-1] != 0))) -> (G(o2[t-1] != 0))" "o2\\[t-1\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}" REQUIRES ltlsynt)
+add_repl_test(always_split_pairs-31_split "valid ((G(F(o1[t-2] = 0))) && (G(o2[t-1] != 0))) -> (G(o2[t-1] != 0))" "o2\\[t-1\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-32_joint "valid (G((F(o2[t-1] != 0)) && (o2[t] != 0))) -> (G(o2[t] != 0))" ": T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-32_split "valid ((G(F(o2[t-1] != 0))) && (G(o2[t] != 0))) -> (G(o2[t] != 0))" ": T" REQUIRES ltlsynt)
-add_repl_test(always_split_pairs-33_joint "valid (G((o1[t-1] != 1) && (o1[t-2] != 0))) -> (G(o1[t-1] != 1))" "o1\\[t-1\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}")
-add_repl_test(always_split_pairs-33_split "valid ((G(o1[t-1] != 1)) && (G(o1[t-2] != 0))) -> (G(o1[t-1] != 1))" "o1\\[t-1\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}")
+add_repl_test(always_split_pairs-33_joint "valid (G((o1[t-1] != 1) && (o1[t-2] != 0))) -> (G(o1[t-1] != 1))" "o1\\[t-1\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}")
+add_repl_test(always_split_pairs-33_split "valid ((G(o1[t-1] != 1)) && (G(o1[t-2] != 0))) -> (G(o1[t-1] != 1))" "o1\\[t-1\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}")
 add_repl_test(always_split_pairs-34_joint "valid (G((o3[t] = 1) && (o1[t-2] = 1))) -> (G(o3[t] = 1))" ": T")
 add_repl_test(always_split_pairs-34_split "valid ((G(o3[t] = 1)) && (G(o1[t-2] = 1))) -> (G(o3[t] = 1))" ": T")
 add_repl_test(always_split_pairs-35_joint "valid (G((o1[t] != 1) && (o3[t-1] = 1))) -> (G(o1[t] != 1))" ": T")
@@ -113,7 +109,7 @@ add_repl_test(always_split_pairs-45_split "sat (G(o3[t-1] = 0)) && (G(o1[t] = 0)
 add_repl_test(always_split_pairs-46_joint "valid (G((o1[t] != 0) && (o2[t] = 1))) && (o2[0] = 1)" ": F")
 add_repl_test(always_split_pairs-46_split "valid (G(o1[t] != 0)) && (G(o2[t] = 1)) && (o2[0] = 1)" ": F")
 add_repl_test(always_split_pairs-47_joint "valid (G((F(o3[t-2] = 1)) && (o2[t-1] = 1))) -> (G(o2[t-1] = 1))" "reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}" REQUIRES ltlsynt)
-add_repl_test(always_split_pairs-47_split "valid ((G(F(o3[t-2] = 1))) && (G(o2[t-1] = 1))) -> (G(o2[t-1] = 1))" "o2\\[t-1\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}" REQUIRES ltlsynt)
+add_repl_test(always_split_pairs-47_split "valid ((G(F(o3[t-2] = 1))) && (G(o2[t-1] = 1))) -> (G(o2[t-1] = 1))" "o2\\[t-1\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-48_joint "valid (G((F(o2[t-2] != 0)) && (o3[t-2] = 0))) -> (G(F(o2[t-2] != 0)))" ": T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-48_split "valid ((G(F(o2[t-2] != 0))) && (G(o3[t-2] = 0))) -> (G(F(o2[t-2] != 0)))" ": T" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-49_joint "sat (G((o1[t] != 0) && (o1[t-1] != 0))) && (o1[0] = 0)" ": F")
@@ -144,8 +140,8 @@ add_repl_test(always_split_pairs-61_joint "valid (G((o1[t] != 1) && (o1[t] != 0)
 add_repl_test(always_split_pairs-61_split "valid (G(o1[t] != 1)) && (G(o1[t] != 0)) && (o1[1] = 0)" ": F")
 add_repl_test(always_split_pairs-62_joint "valid (G((o2[t] != 1) && (F(o3[t-1] != 0)))) -> (G(o2[t] != 1))" ": T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-62_split "valid ((G(o2[t] != 1)) && (G(F(o3[t-1] != 0)))) -> (G(o2[t] != 1))" ": T" REQUIRES ltlsynt)
-add_repl_test(always_split_pairs-63_joint "valid (G((o1[t-1] = 1) && (o3[t-2] != 1))) -> (G(o3[t-2] != 1))" "o3\\[t-2\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}")
-add_repl_test(always_split_pairs-63_split "valid ((G(o1[t-1] = 1)) && (G(o3[t-2] != 1))) -> (G(o3[t-2] != 1))" "o3\\[t-2\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}")
+add_repl_test(always_split_pairs-63_joint "valid (G((o1[t-1] = 1) && (o3[t-2] != 1))) -> (G(o3[t-2] != 1))" "o3\\[t-2\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}")
+add_repl_test(always_split_pairs-63_split "valid ((G(o1[t-1] = 1)) && (G(o3[t-2] != 1))) -> (G(o3[t-2] != 1))" "o3\\[t-2\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}")
 add_repl_test(always_split_pairs-64_joint "sat (G((o2[t-1] = 1) && (F(o2[t-1] = 0)))) && (o3[1] = 0)" ": F(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_T}" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-64_split "sat (G(o2[t-1] = 1)) && (G(F(o2[t-1] = 0))) && (o3[1] = 0)" ": F" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-65_joint "sat (G((o3[t] = 1) && (o1[t] = 1))) && (F(o3[t] != 0))" ": T")
@@ -164,8 +160,8 @@ add_repl_test(always_split_pairs-71_joint "valid (G((o1[t-1] != 1) && (o2[t-1] !
 add_repl_test(always_split_pairs-71_split "valid (G(o1[t-1] != 1)) && (G(o2[t-1] != 0)) && (F(o3[t-2] != 0))" "o1\\[t-1\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}")
 add_repl_test(always_split_pairs-72_joint "valid (G((F(o2[t-2] = 1)) && (o2[t] = 1))) -> (G(o2[t] = 1))" ": T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-72_split "valid ((G(F(o2[t-2] = 1))) && (G(o2[t] = 1))) -> (G(o2[t] = 1))" ": T" REQUIRES ltlsynt)
-add_repl_test(always_split_pairs-73_joint "valid (G((o2[t-1] != 0) && (o3[t] != 1))) -> (G(o2[t-1] != 0))" "o2\\[t-1\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}")
-add_repl_test(always_split_pairs-73_split "valid ((G(o2[t-1] != 0)) && (G(o3[t] != 1))) -> (G(o2[t-1] != 0))" "o2\\[t-1\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}")
+add_repl_test(always_split_pairs-73_joint "valid (G((o2[t-1] != 0) && (o3[t] != 1))) -> (G(o2[t-1] != 0))" "o2\\[t-1\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}")
+add_repl_test(always_split_pairs-73_split "valid ((G(o2[t-1] != 0)) && (G(o3[t] != 1))) -> (G(o2[t-1] != 0))" "o2\\[t-1\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}")
 add_repl_test(always_split_pairs-74_joint "sat (G((o1[t-1] = 0) && (o1[t-1] != 0))) && (F(o1[t] = 1))" ": F")
 add_repl_test(always_split_pairs-74_split "sat (G(o1[t-1] = 0)) && (G(o1[t-1] != 0)) && (F(o1[t] = 1))" ": F")
 add_repl_test(always_split_pairs-75_joint "sat (G((o3[t] != 0) && (F(o1[t] != 0)))) && (F(o3[t] != 1))" ": T" REQUIRES ltlsynt)
@@ -173,9 +169,9 @@ add_repl_test(always_split_pairs-75_split "sat (G(o3[t] != 0)) && (G(F(o1[t] != 
 add_repl_test(always_split_pairs-76_joint "valid (G((o2[t-2] != 1) && (o2[t] != 1))) && (F(o3[t-1] != 1))" "o2\\[t-2\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}")
 add_repl_test(always_split_pairs-76_split "valid (G(o2[t-2] != 1)) && (G(o2[t] != 1)) && (F(o3[t-1] != 1))" "o2\\[t-2\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}")
 add_repl_test(always_split_pairs-77_joint "valid (G((o1[t-1] != 1) && (F(o3[t-2] != 1)))) -> (G(o1[t-1] != 1))" "reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}" REQUIRES ltlsynt)
-add_repl_test(always_split_pairs-77_split "valid ((G(o1[t-1] != 1)) && (G(F(o3[t-2] != 1)))) -> (G(o1[t-1] != 1))" "o1\\[t-1\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}" REQUIRES ltlsynt)
+add_repl_test(always_split_pairs-77_split "valid ((G(o1[t-1] != 1)) && (G(F(o3[t-2] != 1)))) -> (G(o1[t-1] != 1))" "o1\\[t-1\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-78_joint "valid (G((o3[t-2] = 1) && (F(o1[t-1] != 0)))) -> (G(o3[t-2] = 1))" "reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}" REQUIRES ltlsynt)
-add_repl_test(always_split_pairs-78_split "valid ((G(o3[t-2] = 1)) && (G(F(o1[t-1] != 0)))) -> (G(o3[t-2] = 1))" "o3\\[t-2\\] at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX "${_split_pairs_not_F}" REQUIRES ltlsynt)
+add_repl_test(always_split_pairs-78_split "valid ((G(o3[t-2] = 1)) && (G(F(o1[t-1] != 0)))) -> (G(o3[t-2] = 1))" "o3\\[t-2\\] at step 0.*reads? before step 0" FAIL_REGEX "${_split_pairs_verdict}" REQUIRES ltlsynt)
 add_repl_test(always_split_pairs-79_joint "sat (G((o3[t-1] = 0) && (o1[t] != 1))) && (o1[1] = 1)" ": F")
 add_repl_test(always_split_pairs-79_split "sat (G(o3[t-1] = 0)) && (G(o1[t] != 1)) && (o1[1] = 1)" ": F")
 

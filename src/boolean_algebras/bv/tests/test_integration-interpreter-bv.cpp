@@ -192,14 +192,13 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		CHECK( o1->get_values().empty() );
 	}
 
-	// An update proposal whose widened arithmetic would exceed the cap
-	// cannot be decided: the step that reads it has no solvable
-	// alternative and the run stops with the cap in its report, as a spec
-	// exceeding the cap does. The stream names are fresh
+	// An update whose widened arithmetic would exceed the cap cannot be
+	// decided. No update ends a run: the cap is a warning in the report, and the
+	// run goes on under its rules. The stream names are fresh
 	// (o7/i8/i9): the tau-typed o1/i1 of the update cases above linger in
 	// the process-wide stream type registry and make a bv-typed o1 update
 	// proposal unparseable when the suite runs in file order.
-	TEST_CASE("update exceeding the widening cap stops the run with the cap error") {
+	TEST_CASE("update exceeding the widening cap is refused with the cap as a warning") {
 		bv_widening_scope widen;
 		bv_max_width_scope cap(12);
 		auto spec = spec_or_fail("always (u[t] = i8[t] && o7[t]:bv[8] = i9[t]:bv[8]).");
@@ -217,11 +216,11 @@ TEST_SUITE("with inputs and outputs (bv)") {
 		ctx.add_output("o7", bv_type_id<node_t>(8), o1);
 		ctx.add_output("u",  tau_type_id<node_t>(), u);
 		auto maybe_i = run<node_t>(spec, ctx, 3);
-		REQUIRE( !maybe_i.has_value() );
+		REQUIRE( maybe_i.has_value() );
 		std::stringstream ss;
 		ss << maybe_i.report();
 		CHECK( ss.str().find("exceeds the widest bitvector type") != std::string::npos );
-		CHECK( o1->get_values() == strings{ "5" } );
+		CHECK( o1->get_values() == strings{ "5", "6", "7" } );
 	}
 
 	// bv widening: prove the widened semantics through a live

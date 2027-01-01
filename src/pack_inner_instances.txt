@@ -936,10 +936,6 @@ lower_inferred bv_sbf
 lower_inferred sbf_Bool
 lower_int_comparison bv_Bool
 lower_int_comparison bv_sbf
-ltl_constants_condition Bool
-ltl_constants_condition bv_Bool
-ltl_constants_condition bv_sbf
-ltl_constants_condition sbf_Bool
 ltl_output_groups Bool
 ltl_output_groups bv_Bool
 ltl_output_groups bv_sbf

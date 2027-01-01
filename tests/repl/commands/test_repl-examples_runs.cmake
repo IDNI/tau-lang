@@ -274,8 +274,3 @@ add_multiline_repl_test(examples_runs-update_by_a_complement_that_the_old_rule_m
 	STDIN "i1:tau := in console\\ni2:bv[1] := in console\\nrun 4 steps G(u[t] = i1[t]) && G([t > 0] -> o2[t]:bv[1] = o2[t-1]:bv[1]) && o2[0]:bv[1] = 1\\n{ G(o2[t]:bv[1] = i2[t]:bv[1]') }:tau'\\n1\\nT\\n1\\nT\\n1\\nT\\n1\\nq\\n"
 	FAIL_REGEX "o2\\[[0-9]\\] := 0|no update was performed"
 	REQUIRES bv)
-
-# Known fault: a past operator of an update that is taken sees the steps that the
-# run played before the update. It begins at step 0 of the update.
-tau_repl_open(
-	examples_runs-past_operator_in_an_update)

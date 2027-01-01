@@ -71,18 +71,6 @@ void check_kept(const char* original) {
 	CHECK( has_past_over_future(r) );
 }
 
-// past_apart_from_future leaves no past operator over a future operand in
-// @p original and keeps its value at every step.
-void check_apart(const char* original) {
-	tref o = fm(original);
-	tref r = past_apart_from_future<node_t>(o);
-	CAPTURE( original );
-	CHECK( has_past_over_future(o) );
-	CHECK( !has_past_over_future(r) );
-	CHECK( equivalent(tau::build_wff_always(tau::build_wff_equiv(o, r)),
-		tau::_T()) == T );
-}
-
 // The formula @p s as the parser gives it, its implications kept: the
 // preparation of a specification rewrites `->` and `<-` into disjunctions.
 tref raw_fm(const std::string& s) {
@@ -286,77 +274,5 @@ TEST_SUITE("past over future: shapes no identity covers") {
 	POF_CASE("a past operator over a future-free operand is not touched") {
 		tref o = fm("G ((o1[t]:sbf = 1) -> O (i1[t]:sbf = 1))");
 		CHECK( rewrite_past_over_future<node_t>(o, true) == o );
-	}
-}
-
-TEST_SUITE("past apart from the future: the same value at every step") {
-
-	POF_CASE("the oracle tells two formulas apart that agree at step 0") {
-		CHECK( equivalent(fm("G ((O ((o1[t]:sbf = 1) && (F (i1[t]:sbf = 1))))"
-			" <-> ((o1[t]:sbf = 1) && (F (i1[t]:sbf = 1))))"),
-			tau::_T()) == F );
-	}
-	POF_CASE("goals inside once") {
-		check_apart("O ((o1[t]:sbf = 1) && (F (i1[t]:sbf = 1)))");
-		check_apart("O ((F (i1[t]:sbf = 1)) && (F (i2[t]:sbf = 1)))");
-	}
-	POF_CASE("what holds from the step on inside once") {
-		check_apart("O ((o1[t]:sbf = 1) && (G (i1[t]:sbf = 1)))");
-	}
-	POF_CASE("a goal inside a since with a condition") {
-		check_apart("(o1[t]:sbf = 1) S ((i2[t]:sbf = 1) && (F (i1[t]:sbf = 1)))");
-	}
-	POF_CASE("a condition over the future") {
-		check_apart("(G (i1[t]:sbf = 1)) S (o1[t]:sbf = 1)");
-	}
-	POF_CASE("one goal on both sides of a since") {
-		check_apart("(F (i1[t]:sbf = 1)) S (O ((o1[t]:sbf = 1) && (F (i1[t]:sbf = 1))))");
-		check_apart("(F (i1[t]:sbf = 1)) S ((i2[t]:sbf = 1)"
-			" && (O ((o1[t]:sbf = 1) && (F (i1[t]:sbf = 1)))))");
-	}
-	POF_CASE("what holds from the step on, on the left of a since") {
-		check_apart("(G (i1[t]:sbf = 1)) S (F (o1[t]:sbf = 1))");
-		check_apart("(G (i1[t]:sbf = 1)) S ((F (o1[t]:sbf = 1)) && (F (i2[t]:sbf = 1)))");
-		check_apart("((o1[t]:sbf = 1) && (G (i1[t]:sbf = 1)) && (F (i2[t]:sbf = 1)))"
-			" S ((i2[t]:sbf = 0) && (F (o1[t]:sbf = 0)))");
-	}
-	POF_CASE("goals that come again and again, on either side of a since") {
-		check_apart("O ((o1[t]:sbf = 1)"
-			" && (G ((F (i1[t]:sbf = 1)) && (F (i2[t]:sbf = 1)))))");
-		check_apart("(G (F (i1[t]:sbf = 1))) S (o1[t]:sbf = 1)");
-		check_apart("(o1[t]:sbf = 1) S ((G (F (i1[t]:sbf = 1)))"
-			" && ((i2[t]:sbf = 1) || (F (i2[t]:sbf = 0))))");
-	}
-	POF_CASE("historically, and an equivalence") {
-		check_apart("H ((o1[t]:sbf = 1) || (F (i1[t]:sbf = 1)))");
-		check_apart("O ((o1[t]:sbf = 1) <-> (G (i1[t]:sbf = 1)))");
-	}
-	POF_CASE("one past operator inside another") {
-		check_apart("O ((i2[t]:sbf = 1) && (O ((o1[t]:sbf = 1) && (F (i1[t]:sbf = 1)))))");
-	}
-	POF_CASE("an until, and one inside another") {
-		check_apart("O ((o1[t]:sbf = 1) U (i1[t]:sbf = 1))");
-		check_apart("(o1[t]:sbf = 1) S ((i2[t]:sbf = 1) W ((o1[t]:sbf = 0) U (i1[t]:sbf = 1)))");
-		check_apart("(o1[t]:sbf = 1) S ((i2[t]:sbf = 1) U (G (i1[t]:sbf = 1)))");
-	}
-	POF_CASE("a release, and one inside another") {
-		check_apart("O ((o1[t]:sbf = 1) R (i1[t]:sbf = 1))");
-		check_apart("(o1[t]:sbf = 1) S ((o1[t]:sbf = 0)"
-			" && ((i2[t]:sbf = 1) R ((o1[t]:sbf = 1) R (i1[t]:sbf = 1))))");
-		check_apart("H ((o1[t]:sbf = 1) U ((i2[t]:sbf = 1) U (i1[t]:sbf = 1)))");
-		check_apart("H ((o1[t]:sbf = 0) || ((o1[t]:sbf = 1) U (i1[t]:sbf = 1)))");
-	}
-	POF_CASE("what no rule reaches stays, and so does a formula without it") {
-		for (const char* s : {
-			"O ((i2[t]:sbf = 1) && ((o1[t]:sbf = 1) U (i1[t]:sbf = 1)))",
-			"O (((o1[t]:sbf = 1) R (i1[t]:sbf = 1)) && (F (i2[t]:sbf = 1)))",
-			"O (((o1[t]:sbf = 1) || (F (i1[t]:sbf = 1)))"
-				" && ((i2[t]:sbf = 1) || (G (i1[t]:sbf = 0))))",
-			"((o1[t]:sbf = 1) || (G (i1[t]:sbf = 1))) S (F (i2[t]:sbf = 1))",
-			"G ((o1[t]:sbf = 1) -> O (i1[t]:sbf = 1))" })
-		{
-			tref o = fm(s);
-			CHECK( past_apart_from_future<node_t>(o) == o );
-		}
 	}
 }

@@ -4,14 +4,15 @@
 
 | Earlier sample | What the judge varies |
 | --- | --- |
-| Never existed (`.` or absent) | One truth per written comparison and evaluation date, shared on revisits. |
-| Played and dropped | One bit per stream and date, shared by every read. |
+| Never existed (`.` or absent), or played and dropped | One bit per stream and date, shared by every read. |
 | Unread input (`?`, Python `None`) | One shared bit too. A single program must work for all assignments. |
 | Kept | The actual bit, including one forced by an earlier update. |
 
-For each unread past the judge varies missing comparisons and dropped bits **on the same trace** ([Lookback initialization](../../README.md#lookback-initialization)). Any change to the whole formula's truth means refusal. Otherwise one program must choose a common output after seeing today's input. Goals can be met on different dates. A second offer reads the step actually forced by the first.
+For each unread past the judge varies these bits **on the same trace** ([Lookback initialization](../../README.md#lookback-initialization)). Any change to the whole formula's truth means refusal. Otherwise one program must choose a common output after seeing today's input. Goals can be met on different dates. A second offer reads the step actually forced by the first.
 
-[Generate](generate.py) with `--unread` for [80 suite cases](../repl/regressions/updates_unread.txt) (seed 29122026) or `--questions` to write 280 separate cases (653701) to `questions.txt`, which is not kept here. Each of 20 families splits evenly. Plain `--check` covers both suite files including [the original 100](../repl/regressions/updates_unplayed.txt). [Self-checks](test_judge.py) use 104 named prompts and four deliberately wrong rules.
+[Generate](generate.py) with `--unread` for [80 suite cases](../repl/regressions/updates_unread.txt) (seed 29122026) or `--questions` to write 280 separate cases (653701) to `questions.txt`, which is not kept here. Each of 20 families splits evenly. Plain `--check` covers both suite files including [the original 100](../repl/regressions/updates_unplayed.txt). [Self-checks](test_judge.py) use 104 named prompts and three deliberately wrong rules.
+
+A specification from step 0 has another rule for a step that never was: each written comparison is true or false there on its own (`Specification`). The questions named `at_a_missing_step` are taken as updates and would be refused by that rule.
 
 An input nobody read refuses an update only where no output fits every value. `G (o2[t+1] = 0 || i2[t-1] = 1)` can always write zero. `G (o2[t] = 1 <-> i2[t-1] = 1)` cannot answer both values of the unread row.
 
@@ -31,10 +32,9 @@ complement travels with its operand. For inclusion the judge asks both direction
 
 The run reads offers on the console. The file for `i2` gives it rows to skip.
 The judge never uses their contents. It tries both bits independently at each
-of one to three unread dates. Within a date the same bit supplies both sets,
-including a call of `lit`. The clock under `O`, `H` and `S` asks for the first
-rows of the run. The operator begins with the offer and does not see them, also
-where it stands in a quotation of the running rule (`recall()`). A late fixed
+of one to three unread dates. Within a date the same bit supplies both sets.
+`O`, `H` and `S` begin with the offer and do not see the rows played, also
+where they stand in a quotation of the running rule (`recall()`). A late fixed
 read of an expired output varies one bit for the date.
 All of this is for taking an offer.
 
@@ -63,12 +63,11 @@ to neither set of programs with a fixed first reply.
   discarded sample also leaves no common program.
 * In six draws both sides of a meet ask for the same reply, one where a
   sample is a bit p and the other where a past operator does not find p at
-  the date of that sample. The operator begins later and never finds it, so
-  the offer hangs on the first side alone.
+  its own first step.
 * A comparison does not ask what the run has played
   ([Comparing updates](../../README.md#comparing-updates)). Past operators begin at
   step 0 of the value. Each sample read before it is one unknown bit, the same in both
-  values, and `run` can have counted any number of steps (`pasts`).
+  values (`pasts`).
   For `<=` and `=` the bit `o3` reports
   whether **every** past passes. `!=` holds exactly where `=` does not, so there one
   past that tells the two sets apart is enough. To tell them apart is to find a
@@ -76,8 +75,8 @@ to neither set of programs with a fixed first reply.
   (`some_program`). In a meet of two complements two words are owed, perhaps behind
   different inputs.
 
-The generator checks the split of 32 true and 52 false comparisons and 42
-taken and 42 refused offers. In 8 of the refused ones no value of the unknown samples
-leaves a program. Of the refusals, 28
+The generator checks the split of 45 true and 39 false comparisons and 36
+taken and 48 refused offers. In 12 of the refused ones no value of the unknown samples
+leaves a program. Of the refusals, 32
 require the warning to name `i2`. No draw needs a ruling on a single sample that was
 both unread and discarded.

@@ -64,29 +64,36 @@ add_repl_test(realizable_after-no_type_at_all
 	"realizable G (o1[t] = o1[t-1] && o1[t] = 0) after o1[0] = 1" "%1: F[\r\n]")
 add_repl_test(realizable_after-no_type_at_all_and_met
 	"realizable G (o1[t] = o1[t-1]) after o1[0] = 1" "%1: T[\r\n]")
-# a past operator reads the given steps, in whatever order they are given
+# a past operator begins at the first step of the formula, as in an update: o1 is 0
+# there, and that it was 1 at a given step does not help
 add_after_test(once_before
 	"G ([t = 0] -> O (o1[t]:bv[1] = 1)) && G ([t = 0] -> o1[t]:bv[1] = 0)"
-	"o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0 && o1[2]:bv[1] = 0" T)
+	"o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0 && o1[2]:bv[1] = 0" F)
 add_after_test(once_before_in_reverse
 	"G ([t = 0] -> O (o1[t]:bv[1] = 1)) && G ([t = 0] -> o1[t]:bv[1] = 0)"
-	"o1[2]:bv[1] = 0 && o1[1]:bv[1] = 0 && o1[0]:bv[1] = 1" T)
+	"o1[2]:bv[1] = 0 && o1[1]:bv[1] = 0 && o1[0]:bv[1] = 1" F)
 add_after_test(never_before
 	"G ([t = 0] -> O (o1[t]:bv[1] = 1)) && G ([t = 0] -> o1[t]:bv[1] = 0)"
 	"o1[0]:bv[1] = 0 && o1[1]:bv[1] = 0 && o1[2]:bv[1] = 0" F)
+add_after_test(always_before
+	"G (H (o1[t]:bv[1] = 1))" "o1[0]:bv[1] = 0 && o1[1]:bv[1] = 0" T)
 # the number of steps a run keeps is no matter of steps that are given
 add_repl_test(realizable_after-all_given_steps_are_read
 	"set revision-history-steps 1. realizable G ([t = 0] -> O (o1[t]:bv[1] = 1)) && G ([t = 0] -> o1[t]:bv[1] = 0) after o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0 && o1[2]:bv[1] = 0"
+	"%1: F[\r\n]" REQUIRES bv)
+add_repl_test(realizable_after-all_given_steps_are_read_by_name
+	"set revision-history-steps 1. realizable G ([t = 0] -> o1[t-3]:bv[1] = 1) after o1[0]:bv[1] = 1 && o1[1]:bv[1] = 0 && o1[2]:bv[1] = 0"
 	"%1: T[\r\n]" REQUIRES bv)
 # a union is one formula with a program of either side
 add_repl_test(realizable_after-a_union
 	"realizable (G (o1[t]:bv[1] = 0 && o1[t-1]:bv[1] = 0)) ||| (G (o1[t]:bv[1] = 1)) after o1[0]:bv[1] = 1"
 	"%1: T[\r\n]" REQUIRES bv)
 
+# a past operator needs no value of a step before the formula: i1 can be 0 at the first
+add_after_test(a_past_value_is_missing
+	"G (o1[t]:bv[1] = 1 -> O (i1[t]:bv[1] = 1)) && G ([t = 0] -> o1[t]:bv[1] = 1)"
+	"o1[0]:bv[1] = 0" F)
 # what the formula can depend on has to be given
-add_repl_test(realizable_after-a_past_value_is_missing
-	"realizable G (o1[t]:bv[1] = 1 -> O (i1[t]:bv[1] = 1)) && G ([t = 0] -> o1[t]:bv[1] = 1) after o1[0]:bv[1] = 0"
-	"whose value was not given" NO_FAIL_REGEX REQUIRES bv)
 add_repl_test(realizable_after-a_value_is_missing
 	"realizable G (o1[t]:bv[1] = o1[t-1]:bv[1]) after i1[0]:bv[1] = 1"
 	"whose value was not given" NO_FAIL_REGEX REQUIRES bv)

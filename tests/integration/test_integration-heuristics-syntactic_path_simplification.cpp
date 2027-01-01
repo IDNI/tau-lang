@@ -1167,16 +1167,16 @@ TEST_SUITE("syntactic_path_simplification_ranges") {
 
 	TEST_CASE("the path's time range decides bounds inside another connective") {
 		// Before 3 the first alternative holds. After 2 the second
-		// conjunction cannot hold. The other clock stays independent.
+		// conjunction cannot hold. What o1 is stays open.
 		CHECK(matches_tree_mod_and_or(
-			swept("[t < 3] && ([t <= 2] || [run < 1])."),
+			swept("[t < 3] && ([t <= 2] || o1[t]:sbf = 0)."),
 			parsed("[t < 3].")));
 		CHECK(matches_tree_mod_and_or(
-			swept("[t <= 2] || ([t < 3] && [run < 1])."),
+			swept("[t <= 2] || ([t < 3] && o1[t]:sbf = 0)."),
 			parsed("[t <= 2].")));
 		CHECK(matches_tree_mod_and_or(
-			swept("[t > 2] && ([3 > t] || [run < 1])."),
-			parsed("[t > 2] && [run < 1].")));
+			swept("[t > 2] && ([3 > t] || o1[t]:sbf = 0)."),
+			parsed("[t > 2] && o1[t]:sbf = 0.")));
 	}
 
 #ifdef TAU_PACK_HAS_BA_BV

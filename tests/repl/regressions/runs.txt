@@ -486,7 +486,6 @@ trigger_one_step_later_that_reads_two_files
 # The update is taken at step 1 and speaks of the step after. The since starts there too and does not
 # see the i1 = 1 of step 1, and i1 is 0 from step 2 on.
 update_with_a_since_whose_left_side_brings_a_file_and_does_not_see_the_past
-	open
 	right o4 x x 0 0 0
 	right no no update was performed
 	input i1 0 1 0 0 0
@@ -1775,7 +1774,7 @@ output_below_an_output_that_follows_the_input
 # From step 1 on the goal cannot come any more, so o1 is 0 there.
 goal_at_the_first_step_of_the_run_beside_a_choice
 	right o1 x 0
-	> run 2 steps always (o1[t]:bv[1] = 0 || (sometimes ([run < 1] && o2[t]:bv[1] = 1)))
+	> run 2 steps always (o1[t]:bv[1] = 0 || (sometimes ([t < 1] && o2[t]:bv[1] = 1)))
 
 goal_at_the_first_step_beside_a_choice
 	right o1 x 0
@@ -1786,7 +1785,7 @@ goal_at_the_first_step_of_the_run_beside_a_choice_and_an_input
 	right o3 1 1
 	input i3 1 1
 	> i3:bv[1] := in file("i3")
-	> run 2 steps always ((o1[t]:bv[1] = 0 || (sometimes ([run < 1] && o2[t]:bv[1] = 1))) && o3[t]:bv[1] = i3[t]:bv[1])
+	> run 2 steps always ((o1[t]:bv[1] = 0 || (sometimes ([t < 1] && o2[t]:bv[1] = 1))) && o3[t]:bv[1] = i3[t]:bv[1])
 
 # Complementing the input at each step makes exactly one operand true.
 the_self_check_reads_exclusive_or_over_a_bit_and_its_complement

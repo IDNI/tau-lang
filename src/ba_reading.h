@@ -18,22 +18,6 @@ struct run_values_scope : scoped_value<unsigned> {
 	run_values_scope() : scoped_value(run_values_depth, run_values_depth + 1) {}
 };
 
-/**
- * @brief Depth of a run in progress (run_update_scope): its construction,
- * a step or an update. There an update the run carries (tau_ba::run_update)
- * is not decided from step 0, since whether it has a program depends on
- * the steps before the one it takes effect at, which the revision reads
- * (interpreter::read_history). Every other tau value is a
- * formula, read as one inside a run as outside it.
- */
-inline thread_local unsigned run_update_depth = 0;
-
-/// Marks a run's construction, step or update for its lifetime
-/// (run_update_depth).
-struct run_update_scope : scoped_value<unsigned> {
-	run_update_scope() : scoped_value(run_update_depth, run_update_depth + 1) {}
-};
-
 } // namespace idni::tau_lang
 
 #endif // __IDNI__TAU__BA_READING_H__

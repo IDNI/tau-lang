@@ -4087,21 +4087,18 @@ struct known_steps {
 	}
 };
 
-// An update can also need step `run` of the run's clock, lack a sample
-// at the steps in `but`, or never have it. The formulas `more` say where further samples
-// exist (samples_read). Keep these out of the walk's keys.
+// An update can also lack a sample at the steps in `but`, or never have it. The formulas
+// `more` say where further samples exist (samples_read). Keep these out of the walk's keys.
 struct needed_steps : known_steps {
-	int_t run = 0;
 	std::set<int_t> but;
 	bool never = false;
 	trefs more{};
 	bool operator==(const needed_steps&) const = default;
 	bool only_from() const {
-		return !ahead && !fixed && !run && but.empty() && !never && more.empty(); }
+		return !ahead && !fixed && but.empty() && !never && more.empty(); }
 	bool none() const { return !from && only_from(); }
 	void also(const needed_steps& k) {
 		known_steps::also(k);
-		run = std::max(run, k.run);
 		but.insert(k.but.begin(), k.but.end());
 		never = never || k.never;
 		more.insert(more.end(), k.more.begin(), k.more.end());
@@ -4116,15 +4113,13 @@ struct needed_steps : known_steps {
 	void beside(const needed_steps& k) {
 		if (k.never) { *this = {}; return; }
 		but_for(k);
-		if (run <= k.run) run = 0;
 		std::erase_if(but, [&k](int_t j) { return k.but.contains(j); });
 	}
 };
 
 // Whether the read @p v (a variable), at step @p j of the formula it stands
 // in, reads a step that does not exist. For an update, `start` is the step
-// of the run its step 0 is, and @p j can be negative: a past operator of an
-// update reads the steps of the run before it.
+// of the run its step 0 is.
 struct step_missing {
 	std::function<bool(tref v, int_t j)> at;
 	int_t start = 0;
@@ -4136,33 +4131,20 @@ struct step_missing {
 	explicit operator bool() const { return static_cast<bool>(at); }
 };
 
-// Inside a past operator the steps before the update count: a
-// stream the run has is missing before step 0 of the run, and one it never had at
-// every step before the update. One it had at some of them only has no clock: it is
-// read there as at the steps from the update on.
+// The steps of the update at which the read @p v finds a sample, inside a past
+// operator too, which begins at the update's own step 0.
 template <NodeType node>
-static needed_steps steps_of_update(tref v, const step_missing& missing,
-	bool in_past)
-{
+static needed_steps steps_of_update(tref v, const step_missing& missing) {
 	needed_steps needs;
 	if (is_io_initial<node>(v)) return needs.never = missing(v, 0), needs;
 	const int_t k = get_io_shift<node>(v);
-	if (in_past && !missing(v, k - 1)) return needs.run = k, needs;
-	bool had = false;
-	for (int_t j = k - missing.start; in_past && !had && j < k; ++j)
-		had = !missing(v, j);
-	if (in_past && !had) return needs.from = k, needs;
 	// the steps that read before step 0 of the run
 	int_t j = std::max(int_t{ 0 }, k - missing.start);
 	if (j > 0 && missing(v, 0)) needs.from = j;
 	for (; j < k; ++j) if (missing(v, j)) {
-		// (a past operator reads steps before the update that are there)
-		if (j == needs.from && (j || !in_past)) ++needs.from;
+		if (j == needs.from) ++needs.from;
 		else needs.but.insert(j);
 	}
-	// A restart can ask the comparison before the update's first
-	// step. The beginning of the run stays on the run's own clock.
-	if (!needs.from) needs.run = k;
 	return needs;
 }
 
@@ -4488,9 +4470,9 @@ struct comparison_steps {
 	using tau = tree<node>;
 	needed_steps plain, starred;
 	// Each entry of a stream of functions is a stream of its own, and an update can find one
-	// of them played at a step and another not. Those that the comparison needs for some
+	// of them played at a step and another not. Those that a star asks for some
 	// arguments alone stand here, with the condition on the arguments (where_it_misses).
-	struct entries { bool star; needed_steps steps; tref where; };
+	struct entries { needed_steps steps; tref where; };
 	std::vector<entries> selected;
 	std::string time = "t";
 	bool future, wait = false;
@@ -4508,20 +4490,21 @@ struct comparison_steps {
 		for (tref v : of.reads) {
 			if (is_ltl_guard_stream(get_var_name<node>(v))) continue;
 			const bool star = is_weak_read<node>(v);
+			if (is_io_shift<node>(v) || is_io_ahead<node>(v))
+				time = get_var_name<node>(time_of_read<node>(v));
+			// A plain read of an update has a value at each step, known or not.
+			if (g.update && !star) continue;
 			needed_steps k;
 			k.from = lookback_of_trace<node>(v);
 			if (g.update && (k.from || fixed_before_start<node>(v)))
-				k = steps_of_update<node>(v, *g.update, here.position == trace_position::past);
+				k = steps_of_update<node>(v, *g.update);
 			else if (!g.infinite && !k.from) k.need_end<node>(v);
 			else if (g.infinite && star && fixed_before_start<node>(v)) wait = true;
-			if (is_io_shift<node>(v) || is_io_ahead<node>(v))
-				time = get_var_name<node>(time_of_read<node>(v));
 			if (selects && !k.none()) {
 				size_t i = 0;
-				while (i < selected.size() && !(selected[i].star == star
-					&& selected[i].steps == k)) ++i;
+				while (i < selected.size() && selected[i].steps != k) ++i;
 				if (i == selected.size()) {
-					selected.push_back({ star, k, nullptr });
+					selected.push_back({ k, nullptr });
 					reads.emplace_back();
 				}
 				reads[i].insert(v);
@@ -4536,14 +4519,11 @@ struct comparison_steps {
 			x.where = where_it_misses<node>(in, [&](tref v) {
 				return reads[i].contains(v); }).first;
 			if (tau::get(x.where).equals_T())
-				(x.star ? starred : plain).also(std::exchange(x.steps, {}));
+				starred.also(std::exchange(x.steps, {}));
 			else if (tau::get(x.where).equals_F()) x.steps = {};
 		}
-		// An update checks missing plain samples against the played history.
-		if (g.update) starred.beside(plain);
 		for (auto& x : selected) {
-			x.steps.beside(plain);
-			if (x.star) x.steps.beside(starred);
+			x.steps.beside(starred);
 			x.steps.but_for(here.known);
 		}
 		std::erase_if(selected, [](const entries& x) { return x.steps.none(); });
@@ -4567,7 +4547,6 @@ struct comparison_steps {
 			? tau::build_wff_sometimes(step_clock<node>(tau::ctn_gteq, time, k.fixed))
 			: trace_alive_at<node>(tau::get_integer(k.fixed)));
 		if (k.from) add(step_clock<node>(tau::ctn_gteq, time, k.from));
-		if (k.run) add(step_clock<node>(tau::ctn_gteq, run_time_variable, k.run));
 		for (tref x : k.more) add(x);
 		for (int_t j : k.but) add(step_clock<node>(tau::ctn_neq, time, j));
 		return all;
@@ -4584,31 +4563,27 @@ struct comparison_steps {
 			: tau::build_wff_and(present(k), x);
 	}
 	bool has_all(bool star) const {
-		return (star ? starred : plain).none() && std::ranges::none_of(selected,
-			[star](const entries& x) { return x.star == star; });
+		return star ? starred.none() && selected.empty() : plain.none();
 	}
 	// Whether a star decides at every step and for all arguments.
 	bool star_always() const { return starred.never && has_all(false); }
-	// On infinite traces the comparison stays open if a plain sample
-	// is missing, even where a starred one is missing too.
+	// On infinite traces the comparison of a specification stays open if a
+	// plain sample is missing, even where a starred one is missing too.
 	tref star_decides() const {
-		tref has = present(plain), lacks = starred.never || starred.none()
+		const tref has = present(plain);
+		tref lacks = starred.never || starred.none()
 			? nullptr : absent(starred);
 		for (const entries& x : selected) {
 			const tref at = x.steps.never ? x.where
 				: tau::build_wff_and(absent(x.steps), x.where);
-			if (x.star) lacks = lacks ? tau::build_wff_or(lacks, at) : at;
-			else {
-				const tref no = tau::build_wff_neg(at);
-				has = has ? tau::build_wff_and(has, no) : no;
-			}
+			lacks = lacks ? tau::build_wff_or(lacks, at) : at;
 		}
 		return !lacks ? has : has ? tau::build_wff_and(has, lacks) : lacks;
 	}
 };
 
-// A fixed starred read which an update never has can take any value.
-// It survives only where a missing plain read decides first.
+// A fixed starred read which an update never has can take any value:
+// the star decides wherever its comparison needs it.
 template <NodeType node>
 static tref unmarked_read(tref x, const step_missing* update) {
 	if (update) x = replace_read_values<node>(x, false, [&](tref v) {
@@ -5023,17 +4998,16 @@ static tref guarded_statement(const tree<node>& op, const auto& bound,
 		? tau::get(op.value, a, operand(1)) : tau::get(op.value, a));
 }
 
-// A since or trigger still ranges from its original step 0. Only an
-// update needs the left operand guarded too, since its reads of the
-// omitted steps may not exist. Its clock counts from the start of the run.
+// A since or trigger still ranges from its original step 0. Only a value needs
+// the left operand guarded too (@p guard_left), since its reads of the omitted
+// steps may not exist.
 template <NodeType node>
 tref keep_past_ranges(tref part, int_t delta, const std::string& tvar,
-	bool of_run = false)
+	bool guard_left = false)
 {
 	using tau = tree<node>;
 	if (delta <= 0 || !holds_past_operator<node>(part)) return part;
-	tref ctn = tau::get(tau::ctnvar,
-		of_run ? std::string(run_time_variable) : tvar);
+	tref ctn = tau::get(tau::ctnvar, tvar);
 	tref num = tau::get_num(static_cast<uint64_t>(delta));
 	tref from = tau::build_wff_ctn_gteq(ctn, num);
 	tref before = tau::build_wff_ctn_lt(ctn, num);
@@ -5044,7 +5018,7 @@ tref keep_past_ranges(tref part, int_t delta, const std::string& tvar,
 		if (!is_child_past_quantifier<node>(m)) return m;
 		return guarded_statement<node>(tau::get(m)[0], [&](bool holds, tref x) {
 			return holds ? tau::build_wff_or(x, before) : tau::build_wff_and(x, from);
-		}, of_run);
+		}, guard_left);
 	};
 	return keep(part);
 }
@@ -5206,9 +5180,10 @@ struct step_requirements {
 	static value iff(value a, value b) { return ite(a, b, { b.second, b.first }); }
 };
 
-// Only the clocks constrain the step. Compute both answers on one descent
-// since `<->` and `^^` need both of each side. A formula that many calls bring shares its
-// parts, so @p done keeps what each connective says and each part is read once.
+// Only the clocks constrain the step, those below a temporal operator where @p Steps enters
+// it. Compute both answers on one descent since `<->` and `^^` need both of each side. A
+// formula that many calls bring shares its parts, so @p done keeps what each operator says
+// and each part is read once.
 template <NodeType node, typename Steps>
 static typename Steps::value asked_of_the_step(tref w,
 	std::unordered_map<tref, typename Steps::value>& done)
@@ -5225,9 +5200,15 @@ static typename Steps::value asked_of_the_step(tref w,
 	if (t.is(tau::wff_f)) return { Steps::none(), Steps::all() };
 	if (t.is(tau::constraint)) return Steps::clock(w, o);
 	if (is_quantifier<node>(o)) return of(t.children_size() - 1);
-	if (!tau_lang::is_connective(t.value.nt)) return { Steps::all(), Steps::all() };
+	constexpr bool enters = requires { Steps::enters_temporal; };
+	const bool temporal = enters && is_temporal_op(t.value.nt);
+	if (!temporal && !tau_lang::is_connective(t.value.nt))
+		return { Steps::all(), Steps::all() };
 	if (auto it = done.find(o); it != done.end()) return it->second;
-	typename Steps::value both = connective_value(t.value.nt,
+	typename Steps::value both;
+	if constexpr (enters) if (temporal)
+		both = Steps::temporal(t.value.nt, t.children_size(), of);
+	if (!temporal) both = connective_value(t.value.nt,
 		step_truth<Steps>{ {}, t.is(tau::wff_rimply) }, of);
 	return done.emplace(o, std::move(both)).first->second;
 }

@@ -51,6 +51,14 @@ def groups(suite, description, entries, render, unit):
     return failed
 
 
+def begin_at(rng, seed, words):
+    """Put `rng` where the numbers of `seed` stand after `words` numbers of 32 bits. A family
+    of draws that begins at a place of its own moves none of those after it."""
+    rng.seed(seed)
+    if words:
+        rng.getrandbits(32 * words)
+
+
 class Quota:
     """Count rows in draw order, stopping when both verdicts have enough."""
     def __init__(self, each, negatives=None):

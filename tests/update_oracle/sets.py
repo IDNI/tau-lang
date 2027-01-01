@@ -36,11 +36,11 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from operators_oracle import oracle as algebra
-from oracle_common.repl import Quota, write
+from oracle_common.repl import Quota, begin_at, write
 from oracle_common.syntax import SPELL, fold
 from temporal_oracle import game_oracle as game
 from temporal_oracle.finite_traces import Parser, Judge, parts
-from update_oracle.judge import Update, SeesPlayed, HISTORY, IMPOSSIBLE, TAKEN
+from update_oracle.judge import Update, Specification, SeesPlayed, HISTORY, IMPOSSIBLE, TAKEN
 
 SEED = 30122026
 BITS = (0, 1)
@@ -80,8 +80,9 @@ def drawn(make, rng):
     return first[1], make(rng)
 
 
-def bounded_cells(texts, past=None):
-    """Sets of possible membership masks at each node of the input tree."""
+def bounded_cells(texts, past=None, beyond=0):
+    """Sets of possible membership masks at each node of the input tree. A text that still
+    asks something after its last clock is followed `beyond` further steps."""
     formulas, types = [], {}
     for text in texts:
         p = Parser(text.replace('[]', 'G').replace('<>', 'F'), types)
@@ -101,7 +102,7 @@ def bounded_cells(texts, past=None):
     if past is not None:
         old = []
     end = max(f[2] + (f[1] != '<') for f in nodes if f[0] == 'con')
-    horizon = max([end] + [i + (end if k == 't' else 1) for _, k, i in reads])
+    horizon = beyond + max([end] + [i + (end if k == 't' else 1) for _, k, i in reads])
     names = sorted({n for n, _, _ in reads})
     inputs, outputs = (columns[0].steps([n for n in names if n.startswith(d)])
                        for d in ('i', 'o'))
@@ -389,7 +390,7 @@ def draw_missing(rng):
     why = describe('a ' + cmp, cells) + ' '
     if value == (join == '||'):
         return verdict(verb, question, value, why + 'This fixes the whole formula on every trace.')
-    status, _ = Update(text, [{}]).judge(0)
+    status, _ = Specification(text, [{}]).judge(0)
     if status == HISTORY:
         return (why + 'Two readings of missing comparisons disagree on the same trace.',
                 'refused', (verb + ' ' + question,), ())
@@ -404,8 +405,8 @@ def offer(rng, n):
     fixed, moving = f'{name}[-{k}]:bv[1]', f'{name}[t-{k}]:bv[1]'
     b, d = (rng.randrange(2) for _ in BITS)
     eq = rng.choice(('=', '!='))
-    point = f'[run = {n-k}]'
-    clock = f'[run >= {n + d}]'
+    point = f'[t < {k}]'
+    clock = f'[t >= {d}]'
     seen = rng.choice((f'O ({point} && {name}[t]:bv[1] = {b})',
                        f'H (!{point} || {name}[t]:bv[1] = {b})',
                        f'({O} = {b}) S {point}'))
@@ -421,7 +422,7 @@ def offer(rng, n):
         f'G (([t = 0] && {clock}) -> {O} = i2[t+1]:bv[1])',
         f'F ([t < 2] && {O} != {moving}) && G ({O} = {d})',
         f'G ([t = 0] -> ({I} = {fixed} || {moving} = {d}))',
-        f'G ([run < {n+d}] -> {I} = {b}) && {rule}',
+        f'G ([t < {d}] -> {I} = {b}) && {rule}',
     ))
 
 
@@ -446,8 +447,7 @@ def draw_after(rng, live):
     test = rng.choice(('=', '!='))
     # A comparison asks every past, whatever the run has played.
     empty = not Update(text, past).nonempty()
-    if not re.search(r'\brun\b', text):
-        assert empty == (not any(row[0] for row in bounded_cells([text])))
+    assert empty == (not any(row[0] for row in bounded_cells([text], beyond=2)))
     why = 'The offer has ' + ('no program after any past.' if empty else 'a program after some past.')
     signal = int(empty == (test == '='))
     spec = f'G ({O} = {I} && u[t] = i1[t] && (({source} {test} 0) <-> o1[t]:bv[1] = 1))'
@@ -495,9 +495,9 @@ def draw_carried(rng):
     name = rng.choice(('o2', 'i2'))
     rhs = rng.choice((f'{name}[-{lag}]:bv[1]', f'{name}[t-{lag}]:bv[1]'))
     body = f'G (o1[t]:bv[1] {rng.choice(("=", "!="))} {rhs})'
-    extra = rng.choice(('', 'G ([run >= 2])', f'F ([t = 0] && {rhs} = {old})',
+    extra = rng.choice(('', 'G ([t >= 0])', f'F ([t = 0] && {rhs} = {old})',
                         f'G ([t > 0] || {name}[t-3]:bv[1] = {first})',
-                        f'G ([run >= 2] || {name}[t-3]:bv[1] = {first})'))
+                        f'G ([t >= 0] || {name}[t-3]:bv[1] = {first})'))
     if extra:
         body += ' && ' + extra
     status, rows = Update(body, past).judge()
@@ -569,13 +569,13 @@ def draw_chain(rng):
     replies = []
     for n in range(1, count + 1):
         k, b = rng.randint(1, n), rng.randrange(2)
-        point = f'[run = {n-k}]'
+        point = f'[t < {k}]'
         pick = rng.choice((
             f'G ({O} != o2[t-{k}]:bv[1])',
             f'G ({O} = o2[-{k}]:bv[1])',
             f'G (({O} = {b}) <-> O ({point} && {O} = 1))',
             f'G (({O} = {b}) <-> H (!{point} || {O} = 0))',
-            f'G (({O} = {b}) <-> [run = {n}])',
+            f'G (({O} = {b}) <-> [t = 0])',
             f'G (([t = 0] && {O} != o2[-{k}]:bv[1]) || ([t > 0] && {O} = {b}))',
         ))
         status, forced = judge(pick, rows).judge(1 if n < count else 2)
@@ -671,11 +671,11 @@ def later():
     """Seventeen questions of updates.txt and lasting_rule.txt, offered with a sufficient
     prefix. The reason of each is written by hand. Give every stream visited in the past a value.
 
-    Where a body has a program after some past it is not 0, and o1 reports that. All
-    witnesses can also write o6 = 1, so the guard never forwards the proposal and o1
-    observes the comparison alone. The second question of each pair offers the body with
-    this demand, and o6 shows whether the run has taken it. In each pair the run plays
-    what would let the body's past operators hold if they saw it.
+    Where a body has a program it is not 0, and o1 reports that. All witnesses can also
+    write o6 = 1, so the guard never forwards the proposal and o1 observes the comparison
+    alone. The second question of each pair offers the body with this demand, and o6 shows
+    whether the run has taken it. In each pair the run plays what would let the body's
+    past operators hold if they saw it.
     """
     gate = '((i1[t] <= { always o6[t]:bv[1] = 0 }:tau) ? u[t] = i1[t] : u[t] = 0)'
 
@@ -692,8 +692,7 @@ def later():
             replies.append('F')
         # F equals 0 and no other value here. The body equals itself and is not 0.
         answer = 'o1 ' + ' '.join(['0'] * (n - 1) + ['1', '0'] if compare else ['1'] * (n - 1) + [str(int(empty))])
-        why = ('No past leaves it a program: ' if empty else
-               f'It is compared after every past. One of {n} steps leaves it a program: ') + proof
+        why = ('It has no program: ' if empty else 'It has a program: ') + proof
         return name, (why, answer, (*setup, f'run {len(replies)} steps always ({spec})', *replies), extras)
 
     def take(name, body, proof, pins=(), n=2, compare=False, copy=False, empty=False):
@@ -706,7 +705,7 @@ def later():
         why = 'The run refuses it. ' + proof if empty else (
             f'First eligible start at run step {n}. ' + proof + ' The run takes it.')
         if empty:
-            extras += ('right text no update was performed',)
+            extras += ('right text the rule was not applied',)
         return name + ('_refused' if empty else '_taken'), (
             why, 'o6 ' + '0 ' * n + str(int(not empty)),
             (*setup, f'run {n + 1} steps always ({spec})', *replies), extras)
@@ -717,15 +716,14 @@ def later():
 
 def starts(ask):
     yield ask('update_that_asks_for_an_input_early_in_the_run_is_not_empty',
-              'always ([run < 3] -> i2[t]:bv[1] = 1)',
+              'always ([t < 0] -> i2[t]:bv[1] = 1)',
               'The antecedent is false at every date from here on.', n=3)
     yield ask('update_with_an_eventuality_that_only_the_input_decides_after_the_run',
-              '(always (o2[t]:bv[1] = 0 && ([run >= 3]))) && '
+              '(always (o2[t]:bv[1] = 0)) && '
               '((O (o2[t]:bv[1] = 1 && (sometimes (i2[t]:bv[1] = 1)))) <-> (sometimes (i2[t]:bv[1] = 1)))',
               'The once begins at step 0 and o2 stays 0, so its side is false. The other side is for the inputs to decide.',
               ('o2[t]:bv[1] = 1', 'o5[t]:bv[1] = i2[t]:bv[1]'), n=3, copy=True, empty=True)
 
-    clock = '(G [run >= 2]) && '
     for width, suffix in ((1, ''), (4, '_and_sixteen_onces'), (1, '_that_starts_once')):
         w = f'bv[{width}]'
         goal3 = '(F (o3[t]:bv[1] = 1))'
@@ -735,12 +733,12 @@ def starts(ask):
             right = f'((o4[t]:bv[1] = 1) && {right})'
             pins.append('o4[t]:bv[1] = 0')
         yield ask('update_with_one_goal_on_both_sides_of_a_since' + suffix,
-                  clock + f'({goal3} S {right})',
+                  f'({goal3} S {right})',
                   'At step 0 the right operand has to hold, and no word on o2 differs there from every x.',
                   pins, empty=True)
 
     yield ask('once_with_a_future_for_each_word_after_two_steps',
-              clock + 'O (o2[t]:bv[1] = 1 && (all x:bv[4] F (o3[t]:bv[4] != x)))',
+              'O (o2[t]:bv[1] = 1 && (all x:bv[4] F (o3[t]:bv[4] != x)))',
               'Set o2 to 1 now and write two different words on o3. Every x differs from at least one.',
               ('o2[t]:bv[1] = 1', 'o3[t]:bv[4] = 0'))
 
@@ -749,16 +747,16 @@ def starts(ask):
         every = f'(all x:{w} F (o3[t]:{w} = x))'
         since = f'((G (o4[t]:bv[1] = 1)) S {every})'
         yield ask('since_with_an_always_on_the_left' + ('_sixteen_goals' if width == 4 else ''),
-                  clock + since,
+                  since,
                   f'Cycle through all {1 << width} words on o3. The right operand holds at local zero.',
                   (f'o3[t]:{w} = 0', 'o4[t]:bv[1] = 0'))
         if width == 1:
             yield ask('since_with_an_always_on_the_left_that_only_the_run_can_start',
-                      clock + '(G (o3[t]:bv[1] = 0)) && ' + since,
+                      '(G (o3[t]:bv[1] = 0)) && ' + since,
                       'At step 0 the right operand asks for both bits on o3, which stays 0.',
                       ('o3[t]:bv[1] = 1', 'o4[t]:bv[1] = 1'), empty=True)
         yield ask('once_beside_sixteen_recurring_goals' if width == 4 else 'once_beside_a_recurring_goal_for_each_word',
-                  clock + f'O (o2[t]:bv[1] = 1 && G {every})',
+                  f'O (o2[t]:bv[1] = 1 && G {every})',
                   f'Set o2 to 1 now and cycle forever through all {1 << width} words on o3.',
                   ('o2[t]:bv[1] = 0', f'o3[t]:{w} = 0'))
 
@@ -766,10 +764,10 @@ def starts(ask):
     for j in range(10, 2, -1):
         until = f'((o{j}[t]:bv[1] = 1) U {until})'
     yield ask('once_over_8_nested_untils_after_two_steps',
-              clock + f'O (o2[t]:bv[1] = 1 && {until})',
+              f'O (o2[t]:bv[1] = 1 && {until})',
               'Write o2 = o11 = 1 at local zero. All eight right operands hold immediately.',
               [f'o{j}[t]:bv[1] = 0' for j in range(2, 12)])
-    zero = clock + 'G (o4[t]:bv[1] = 0) && '
+    zero = 'G (o4[t]:bv[1] = 0) && '
     until = '((o3[t]:bv[1] = 1) U ((o5[t]:bv[1] = 1) U (o4[t]:bv[1] = 1)))'
     pins = ('o2[t]:bv[1] = 1', 'o3[t]:bv[1] = 0', 'o4[t]:bv[1] = 1', 'o5[t]:bv[1] = 0')
     yield ask('once_over_nested_untils_that_only_the_run_met',
@@ -782,6 +780,17 @@ def starts(ask):
               zero + 'O ((o3[t]:bv[1] = 1) R ((o5[t]:bv[1] = 1) R (o4[t]:bv[1] = 1)))',
               'Both releases ask for o4 = 1 at the step where they begin, and o4 stays 0.',
               [f'o{j}[t]:bv[1] = 1' for j in (3, 4, 5)], empty=True)
+
+
+# Where the draws of each family begin in the numbers of the seed.
+BEGIN = {
+    'pair': 0, 'joint': 1409, 'branch': 4473, 'predict': 6180, 'past': 8003,
+    'symbol': 11068, 'nested': 13261, 'quantify': 15537, 'calls': 17760,
+    'semantic': 20208, 'forever': 22217, 'given': 24018, 'missing': 25135,
+    'stream': 25994, 'this': 33550, 'played': 34043, 'relay': 34625, 'guard': 35117,
+    'union': 35246, 'meet': 35316, 'complement': 35392, 'goals': 35472,
+    'carried': 35754, 'move': 36164,
+}
 
 
 def corpus(seed):
@@ -805,10 +814,11 @@ def corpus(seed):
         return True
 
     for family in ('pair', 'joint', 'branch', 'predict', 'past', 'symbol',
-                   'nested', 'quantify', 'calls', 'semantic', 'forever', 'after'):
+                   'nested', 'quantify', 'calls', 'semantic', 'forever', 'given'):
         quota = Quota(16)
+        begin_at(rng, seed, BEGIN[family])
         for _ in quota.attempts(1000):
-            first, row = drawn(lambda r: draw_after(r, False) if family == 'after'
+            first, row = drawn(lambda r: draw_after(r, False) if family == 'given'
                                else draw_sets(r, family), rng)
             if row[2:] in seen:
                 continue
@@ -817,7 +827,7 @@ def corpus(seed):
 
     for family, count, make in (
         ('missing', 28, draw_missing), ('stream', 16, draw_stream), ('this', 12, draw_this),
-        ('played', 24, lambda r: draw_after(r, True)), ('chain', 16, draw_chain),
+        ('played', 24, lambda r: draw_after(r, True)), ('relay', 16, draw_chain),
         ('guard', 8, lambda r: draw_combine(r, 'guard')),
         ('union', 8, lambda r: draw_combine(r, 'union')),
         ('meet', 8, lambda r: draw_combine(r, 'meet')),
@@ -826,9 +836,10 @@ def corpus(seed):
         ('carried', 16, draw_carried), ('move', 16, draw_move),
     ):
         taken = 0
+        begin_at(rng, seed, BEGIN[family])
         for _ in range(1000):
             row = drawn(make, rng)
-            if row and add(f'{family}_{taken+1:02}', row[1]):
+            if row and row[1] and add(f'{family}_{taken+1:02}', row[1]):
                 taken += 1
                 if taken == count:
                     break

@@ -56,7 +56,7 @@ CLOCK	1	src/limited_reading.h	-	a limit the user sets
 STDHASH	1	src/ltl_aba.h	-	a fingerprint of options, compared for equality only
 CLOCK	1	src/ltl_aba_data_game.tmpl.h	-	a limit the user sets
 HASH	1	src/ltl_aba_data_game.tmpl.h	vs.insert(vs.end(), read.begin(), read.end());	a vector in the order of the formula
-HASH	1	src/ltl_aba_data_game.tmpl.h	for (uint32_t v : read) if (s == SIZE_MAX || !codes(v)) {	an ordered set of numbers
+HASH	1	src/ltl_aba_data_game.tmpl.h	for (uint32_t v : read) if (!codes(v)) {	an ordered set of numbers
 COUNTER	1	src/ltl_aba_limits.h	inline size_t data_game_early_stops = 0;	for tests and reports only
 COUNTER	1	src/ltl_aba_limits.h	inline size_t data_game_labels_read = 0, data_game_comparisons_read = 0;	for tests and reports only
 COUNTER	1	src/ltl_aba_limits.h	inline thread_local size_t early_steps_written = 0;	read as a difference around work that no memo answers

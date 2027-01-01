@@ -2421,26 +2421,23 @@ result<tref> apply_defs_to_spec(tref spec) {
  * (tau_constant_shift).
  * @tparam node Tree node type.
  * @param nso_rr The definitions of the constant and its main formula.
- * @param as_value Whether the constant is a stream value (tau_value_shift).
  * @return The formula with every call that a definition applies to expanded.
  * @endinternal
  */
 template <NodeType node>
-result<tref> apply_defs_to_constant(const rr<node>& nso_rr,
-	bool as_value = false)
-{
+result<tref> apply_defs_to_constant(const rr<node>& nso_rr) {
 	// an indexed definition reaches its base case only when the hooks fold
 	// the offset of each call
 	use_hooks_guard<node> hooks_on(true);
-	tau_constant_shift_scope constant_shift(!as_value);
+	tau_constant_shift_scope constant_shift(true);
 	return apply_defs_to_spec<node>(nso_rr);
 }
 
 // The formula of apply_defs_to_constant for a constant that is decided (settled_divisions).
 template <NodeType node>
-result<tref> decided_constant(const rr<node>& nso_rr, bool as_value = false) {
+result<tref> decided_constant(const rr<node>& nso_rr) {
 	result<tref> r;
-	TAU_TRY(tref fm, apply_defs_to_constant<node>(nso_rr, as_value));
+	TAU_TRY(tref fm, apply_defs_to_constant<node>(nso_rr));
 	return settled_divisions<node>(fm);
 }
 
@@ -5716,26 +5713,6 @@ result<tref> normalizer(const rr<node>& nso_rr) {
 		<< LOG_FM(fm);
 	finish_normalization<node, true>(r, fm);
 	return r;
-}
-
-/**
- * @internal
- * @brief The normalized main formula of a constant of type tau, its own
- * definitions and the session's applied first (decided_constant).
- * @tparam node Tree node type.
- * @param nso_rr The definitions of the constant and its main formula.
- * @param as_value Whether the constant is a stream value.
- * @return The normalized formula.
- * @endinternal
- */
-template <NodeType node>
-result<tref> normalized_constant(const rr<node>& nso_rr,
-	bool as_value = false)
-{
-	result<tref> r;
-	TAU_TRY_OR(tref fm, decided_constant<node>(nso_rr, as_value),
-		code::internal_error, "Failed to apply recurrence relations");
-	return normalizer<node>(fm);
 }
 
 /** @internal @copydoc normalizer(tref) @endinternal */

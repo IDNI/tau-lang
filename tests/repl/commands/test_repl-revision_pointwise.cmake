@@ -633,7 +633,7 @@ add_multiline_repl_test(revision_pointwise-update_refused_by_the_played_values_f
 # [t > 0], which is false at its first step, it is accepted, and o1[2] =
 # o2[0] = 1.
 add_multiline_repl_test(revision_pointwise-read_before_step_0_is_refused
-	"reads a step that does not exist.*no update was performed"
+	"the update reads o2 at step -1, which does not exist.*no update was performed"
 	STDIN "run 3 steps G(u[t] = i1[t] && o2[t]:bv[1] = 1)\\nalways o1[t]:bv[1] = o2[t-2]:bv[1]\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|Assertion|Aborted"
 	REQUIRES bv)
@@ -656,7 +656,7 @@ add_multiline_repl_test(revision_pointwise-new_input_has_no_step_before_the_upda
 	FAIL_REGEX "Updated specification|Assertion|Aborted"
 	REQUIRES bv)
 add_multiline_repl_test(revision_pointwise-new_output_has_no_step_before_the_update
-	"reads a step that does not exist.*no update was performed.*Execution step: 2"
+	"the update reads o5 at step 0, which does not exist.*no update was performed.*Execution step: 2"
 	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways o5[t]:bv[1] != o5[t-1]:bv[1]\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|Assertion|Aborted"
 	REQUIRES bv)
@@ -761,7 +761,7 @@ foreach(_case
 	math(EXPR _bar "${_bar} + 1")
 	string(SUBSTRING "${_case}" ${_bar} -1 _update)
 	add_multiline_repl_test(revision_pointwise-new_stream_${_name}
-		"reads a step that does not exist.*no update was performed.*Execution step: 2"
+		"the update reads o5 at step 0, which does not exist.*no update was performed.*Execution step: 2"
 		STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\n${_update}\\nF\\nF\\nq\\nq\\nq\\n"
 		FAIL_REGEX "Updated specification|Assertion|Aborted"
 		REQUIRES bv)
@@ -877,7 +877,7 @@ foreach(_case
 		REQUIRES ltlsynt bv)
 endforeach()
 add_multiline_repl_test(revision_pointwise-new_stream_beside_a_goal_unguarded
-	"reads a step that does not exist.*no update was performed.*Execution step: 2"
+	"the update reads o5 at step 0, which does not exist.*no update was performed.*Execution step: 2"
 	STDIN "run 3 steps G(u[t] = i1[t] && o1[t]:bv[1] = 0)\\nalways ((o5[t-1]:bv[1] = 1) -> (sometimes o6[t]:bv[1] = 1))\\nF\\nF\\nq\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification|Assertion|Aborted"
 	REQUIRES ltlsynt bv)
@@ -954,23 +954,9 @@ add_multiline_repl_test(revision_pointwise-implied_by_two_rules
 	STDIN "run 3 steps (always u[t] = i1[t]) && (always ((o1[t]:sbf = 0 || o2[t]:sbf = 0) && (o1[t]:sbf = 0 || o2[t]:sbf = 1))).\\nF.\\nalways (o1[t]:sbf = 0 || o3[t]:sbf = 1).\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "Updated specification[^\n]*o3|no update was performed|Error|Assertion|Aborted")
 
-# Whether x[t-k] in an update reads the steps the run played before it
-# (interpreter::update_lookback_reads_run), written at step 0 of a run with
-# o2 = 1. ON: at step 1 it reads o2[0]. OFF: it reads no step before the
-# update, as for a new stream, and only the fixed step o2[-1] does. The two
-# readings agree under a time constraint and on a fixed step.
-set(_update_lookback_reads_run ON)
-if(_update_lookback_reads_run)
-	set(_plain "Updated specification.*o1\\[1\\] *:= (\\{ )?1( \\})?\n")
-	set(_plain_fail "no update")
-	set(_star "Updated specification.*o1\\[1\\] *:= (\\{ )?1( \\})?\n")
-	set(_star_fail "o1\\[1\\] *:= (\\{ )?0")
-else()
-	set(_plain "reads a step that does not exist.*no update was performed")
-	set(_plain_fail "Updated specification")
-	set(_star "Updated specification.*o1\\[1\\] *:= (\\{ )?0( \\})?\n.*o1\\[2\\] *:= (\\{ )?1( \\})?\n")
-	set(_star_fail "o1\\[1\\] *:= (\\{ )?1")
-endif()
+# x[t-k] in an update reads the steps the run played before it. Written at step 0 of a run
+# with o2 = 1, it reads o2[0] at step 1, as the fixed step o2[-1] does.
+set(_played "Updated specification.*o1\\[1\\] *:= (\\{ )?1( \\})?\n")
 function(update_lookback_test name update expected fail)
 	add_multiline_repl_test(revision_pointwise-update_lookback_${name}
 		"${expected}"
@@ -980,9 +966,9 @@ function(update_lookback_test name update expected fail)
 		REQUIRES bv)
 endfunction()
 update_lookback_test(plain "always o1[t]:bv[1] = o2[t-1]:bv[1]"
-	"${_plain}" "${_plain_fail}")
+	"${_played}" "no update")
 update_lookback_test(starred "always o1[t]:bv[1] = o2[t-1*]:bv[1]"
-	"${_star}" "${_star_fail}")
+	"${_played}" "o1\\[1\\] *:= (\\{ )?0")
 update_lookback_test(guarded
 	"always ([t > 0] -> o1[t]:bv[1] = o2[t-1]:bv[1])"
 	"Updated specification.*o1\\[2\\] *:= (\\{ )?1( \\})?\n" "no update")
@@ -1533,7 +1519,7 @@ add_multiline_repl_test(revision_pointwise-update_of_its_first_step_that_looks_b
 # step 0 only, which the update, from step 1 on, does not see. i2 can be 0 at step 1,
 # so neither operand has a program, and o5 goes on following i2.
 add_multiline_repl_test(revision_pointwise-update_whose_operand_calls_once
-	"no update was performed.*o5\\[1\\] := 0\n.*o5\\[2\\] := 0\n.*o5\\[3\\] := 0\n"
+	"the rule was not applied.*o5\\[1\\] := 0\n.*o5\\[2\\] := 0\n.*o5\\[3\\] := 0\n"
 	STDIN "p() := G (once (i2[t]:bv[1] = 1) && o5[t]:bv[1] = 1).\\nrun 4 steps G (u[t]:tau = i0[t]:tau) && G (o5[t]:bv[1] = i2[t]:bv[1])\\n{ p() }:tau | { p() && G (o7[t]:bv[1] = 1) }:tau\\n1\\nF\\n0\\nF\\n0\\nF\\n0\\nq\\nq\\n"
 	FAIL_REGEX "Error|Updated specification|Assertion|Aborted" REQUIRES bv)
 # Two complements in one update: o1 is 1 for ever for some inputs, and 0 for ever for
@@ -1860,7 +1846,7 @@ fixed_step_beside_a_goal(without_a_goal "${_o2_is_1_at_5}" "o2[0]:bv[1] = 1" 0 0
 # --- a union whose operands read back differently ----------------------------
 # No program keeps the operand that reads back, so the other one is played from
 # the first step of the update. It asks nothing of the step before, where o1 has
-# no value ("the update reads a step that does not exist") or was 0 by the rule
+# no value ("the update reads o1 at step 0, which does not exist") or was 0 by the rule
 # ("the updated specification is unsat").
 # reads_back_differently(<name> <rule about o1> <update>)
 set(_never "G (o3[t]:bv[1] = i1[t-1]:bv[1] && o3[t]:bv[1] = i1[t]:bv[1])")
@@ -3302,9 +3288,3 @@ add_multiline_repl_test(revision_pointwise-a_comparison_that_reads_nothing
 	STDIN "i0:tau := in console. run 4 steps (always u[t]:tau = i0[t]:tau) && (always {1}:bv[2] + (o2[t]:bv[2] & {2}:bv[2]) = o2[t]:bv[2]) && (always ([t > 0] -> (o1[t-1]:bv[2] ^ o1[t-1]:bv[2] * o2[t]:bv[2]) < o2[t]:bv[2]))\\nF\\nalways o1[t]:bv[2] != {0}:bv[2]\\nF\\nF\\nq\\n"
 	FAIL_REGEX "no update was performed|not supported|Error|Assertion|Aborted"
 	REQUIRES bv)
-
-# Known fault: a past operator of an update that is taken sees the steps that the
-# run played before the update. It begins at step 0 of the update.
-tau_repl_open(
-	revision_pointwise-read_ahead_since_beside_an_invariant
-	revision_pointwise-update_whose_operand_calls_once)

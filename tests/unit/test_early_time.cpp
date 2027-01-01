@@ -270,6 +270,32 @@ TEST_SUITE("early_time_uncovered_reads") {
 			.empty() );
 	}
 
+	// README: `a U b` asks a until b first holds, and `a S b` since b last held.
+	TEST_CASE("an operand that settles an operator ends what it asks") {
+		check_reads(0, {
+			"G ((o1[t-1] = 0) U ([t < 1] || o2[t] = 0))",
+			"G ((o1[t-1] = 0) W ([t = 0] || o2[t] = 0))",
+			"G ((o1[t-1] = 0) R ([t > 0] && o2[t] = 0))",
+			"G ([t = 0] -> ((o1[t-2] = 0) U [t = 0]))",
+			"G ([t = 3] -> ([t > 2] S (o1[t-2] = 0)))",
+			"G ([t = 3] -> ([t = 3] T (o1[t-3] = 0)))",
+			"G ((o1[t-2] = 0) S ([t = 1] || o2[t] = 0))",
+			"G ([t = 3] -> ((o1[t-2] = 0) S ([t = 2] || o2[t] = 0)))",
+			"G ([t = 3] -> ((o1[t-3] = 0) T ([t = 3] && o2[t] = 0)))",
+			// an operand is a temporal operator itself
+			"G ((o1[t-1] = 0) U ((o2[t] = 0) U ([t < 1] || o3[t] = 0)))",
+			"G ((o1[t-1] = 0) U (F [t = 1]))", "G ((F [t = 0]) || o1[t-1] = 0)",
+			"G ((o1[t-1] = 0) R (G ([t > 0] && o2[t] = 0)))",
+			"G ((o1[t-1] = 0) U ((o2[t] = 0) S [t = 0]))",
+			"G ((o1[t-1] = 0) R ((o2[t] = 0) S ([t > 0] && o3[t] = 0)))" });
+		check_reads(1, {
+			"G ((o1[t-1] = 0) U ([t = 1] || o2[t] = 0))",
+			"[t < 2] U (o1[t-2] = 0)", "[t = 1] R (o1[t-1] = 0)",
+			"G ([t = 3] -> ((o1[t-2] = 0) S ([t = 0] || o2[t] = 0)))",
+			"G ((o1[t-1] = 0) U ((o2[t] = 0) U ([t = 1] || o3[t] = 0)))",
+			"G ((o1[t-1] = 0) U ([t < 1] W (o2[t] = 0)))" });
+	}
+
 	TEST_CASE("fixed positions and forward reads need no cover") {
 		check_reads(0, {
 			"G (o1[3] = 0 && o2[t+1] = o2[t])", "o1[0] = 0 && G o1[t+1] = o1[t]" });

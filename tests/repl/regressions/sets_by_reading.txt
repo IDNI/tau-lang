@@ -4,9 +4,8 @@
 # - The complement of `{ S }:tau` contains the programs that break `S` on some input.
 # - A comparison of `u` is that of any output of type `tau`: every past counts, and the
 #   steps a run has played do not.
-# - At the first step of an update `t` is 0 and `run` counts on; a read of `o1[-1]` in it
-#   sees the `o1` of the step that wrote it. In a value that is compared such a read is one
-#   unknown value.
+# - At the first step of an update `t` is 0; a read of `o1[-1]` in it sees the `o1` of the step
+#   that wrote it. In a value that is compared such a read is one unknown value.
 # See ../check_regressions.cmake.
 
 # A program outside the set breaks it on some input. Writing 1 does: on the input 0 the
@@ -55,10 +54,10 @@ all_sets_share_one_write_of_their_meet_with_an_empty_sample
 	right F
 	> sat o1[0]:bv[1] = 0 && (all x:tau u[0] = x & { o1[-1]:bv[1] = 1 }:tau)
 
-# At step 0 `run` is 0, so the factor is 0 and only u[0] = 0 has such an x.
+# The factor has no program, so it is 0 and only u[0] = 0 has such an x.
 an_existential_set_can_copy_every_write_under_the_run_clock
 	right F
-	> valid ex x:tau u[0] = x & { G ([run >= 1]) }:tau
+	> valid ex x:tau u[0] = x & { G ([t >= 1]) }:tau
 
 # The factor is not 0, whatever o1[0] is. So u[0] would have to know the offer of step 1.
 one_write_of_a_meet_can_avoid_predicting_the_next_offer
@@ -100,7 +99,6 @@ minimum_when_one_input_can_break_the_write
 # The value that reaches `u` through o4 reads the bit at the step that writes it, so the
 # first update asks for o3[1] = 1.
 the_input_named_only_by_the_copy_must_be_played_before_revision
-	open
 	right o3 x 1
 	input i1 1 0
 	> i1:bv[1] := in file("i1")
@@ -143,13 +141,13 @@ this_is_supplied_even_when_only_the_write_reads_it
 	right o1 0
 	> run 1 steps u[0] = { this[-1] = 0 }:tau && (o1[0]:bv[1] = 1 <-> u[0] = 0)
 
-# Only the second offer goes to `u`. The first is compared for every past. After a past of one
-# step every program is in it, so it is not the empty set.
+# Only the second offer goes to `u`. The first is compared. Every program is in it, so it is not the
+# empty set.
 only_the_second_offer_is_an_update
 	right o1 0
 	> i1:tau := in console
 	> run 2 steps u[1] = i1[1] && (o1[0]:bv[1] = 1 <-> i1[0] = 0)
-	> G ([run >= 1])
+	> G ([t >= 0])
 	> F
 
 # The same where a time constraint says which offer goes to u.
@@ -157,7 +155,7 @@ only_the_offer_under_its_clock_is_an_update
 	right o1 0
 	> i1:tau := in console
 	> run 2 steps G ([t = 1] -> u[t] = i1[t]) && (o1[0]:bv[1] = 1 <-> i1[0] = 0)
-	> G ([run >= 1])
+	> G ([t >= 0])
 	> F
 
 # b0 and b1 are two ordinary members of a tuple, and only b0 was played. A star on the
@@ -172,11 +170,11 @@ a_star_on_a_tuple_field_is_not_a_function_application
 	> G (o1[t]:bv[1] = 1) && (o1[-1]' & o9[-1*].b0 | o1[-1] & o9[-1*].b1) = 1
 	> F
 
-# With plain reads the comparison can be true or false where a member is missing, so the
-# update is refused.
+# With plain reads the member that is missing has one unknown value. The played 0 of o1 leaves it
+# out, and the other member is 1.
 a_plain_missing_field_is_needed_even_in_a_product_by_zero
-	right o1 0 0
-	right text no update was performed
+	right o1 0 1
+	right no no update was performed
 	> type Pair = {b0x:bv[1], b1x:bv[1]}
 	> o9 : Pair := out console
 	> i1:tau := in console
@@ -283,10 +281,9 @@ a_side_that_holds_answers_beside_an_open_bound
 # H starts with the update, so what is in the first set holds it, and is outside the complement. The
 # o1[0] = 0 of the run is not seen, and no program is left.
 a_complement_asks_the_steps_played_beside_a_read_two_steps_back
-	open
 	right o1 0 1 1 1
 	right o3 x x x x
-	right text no update was performed
+	right text the rule was not applied
 	> i1:tau := in console
 	> run 4 steps G (u[t] = i1[t]) && o1[0]:bv[1] = 0 && G ([t > 0] -> o1[t]:bv[1] = 1)
 	> { G (o1[t]:bv[1] = 1 && o3[t]:bv[1] = 1) }:tau & { G ([t = 1] -> (o1[t-2]:bv[1] = 1 || H (o1[t]:bv[1] = 1))) }:tau'
@@ -305,3 +302,13 @@ a_past_operator_over_a_future_one_in_a_complement_foretells_nothing
 	> F
 	> F
 	> F
+
+# At its step 0 both reads find the 0 that o2 had before, so the second rule fails.
+sets_judged_after_25
+	right T
+	> unrealizable G (o2[t]:bv[1] != o2[-1]:bv[1]) && G ([t = 0] -> (o2[-1]:bv[1] != o2[t-1]:bv[1])) after i2[0]:bv[1] = 1 && o2[0]:bv[1] = 0
+
+# i2 was 0 at the first of the three steps given, and that is i2[t-3] at step 0.
+sets_judged_after_27
+	right T
+	> realizable G (o2[t]:bv[1] = 1) && G ([t = 0] -> i2[t-3]:bv[1] = 0) after i2[0]:bv[1] = 0 && o2[0]:bv[1] = 1 && i2[1]:bv[1] = 1 && o2[1]:bv[1] = 1 && i2[2]:bv[1] = 1 && o2[2]:bv[1] = 1

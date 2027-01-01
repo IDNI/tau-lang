@@ -554,7 +554,8 @@ TEST_CASE("a specification keeps its first refusal at each entry point") {
 			if (expected == 'U' || expected == 'A' || expected == 'B') {
 				CHECK(tag == code::invalid_argument);
 				CHECK(message.starts_with(expected == 'U' ? "the formula has a free variable"
-					: "the formula can depend on a step before its first one whose value was not given"));
+					: expected == 'A' ? "the formula can depend on o203 at step 0, whose value was not given"
+					: "the formula can depend on o204 at step 0, whose value was not given"));
 				return;
 			}
 			CHECK(tag == code::unsupported_operation);
@@ -612,8 +613,8 @@ TEST_CASE("a specification keeps its first refusal at each entry point") {
 				+ " The update is not applied.") != std::string::npos);
 			if (q.update == 'A') CHECK(said.find("the update reads o203 at step -1")
 				!= std::string::npos);
-			if (q.update == 'B') CHECK(said.find("the update reads a step that "
-				"does not exist") != std::string::npos);
+			if (q.update == 'B') CHECK(said.find("the update reads o204 at step -1, "
+				"which does not exist") != std::string::npos);
 			CHECK(a::spec_revision(i) == 0);
 		};
 		revision(a::can_extend(i, text));

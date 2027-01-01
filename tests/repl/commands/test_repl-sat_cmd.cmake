@@ -562,9 +562,9 @@ add_repl_test(sat_cmd-warm_up_partial_clause_always_kept "sat (${_kept}) && o1[0
 add_repl_test(sat_cmd-warm_up_partial_clause_always_kept_one "sat ((F(o3[t] = 1) && G(o2[t-1] = 0)) && F(o4[t] = 1)) && G(o1[t] = 0) && o1[0] = 1" ": F(\r|\n|$)" FAIL_REGEX ": T(\r|\n|$)|Assertion|Segmentation fault")
 add_repl_test(sat_cmd-warm_up_split_always_valid_joint "valid (G(o1[t] = 0 && o2[t-1] = 1)) -> (G(o1[t] = 0))" "%1: T[\r\n]" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
 add_repl_test(sat_cmd-warm_up_split_always_valid "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0))" "%1: T[\r\n]" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
-# the consequent reads o2[t-1] before step 0: T for every choice, which the
-# interpreter may refuse
-add_repl_test(sat_cmd-warm_up_split_always_valid_same_lookback "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o2[t-1] = 1))" "o2\\[t-1\\][^ ]* at step 0.*reads? before step 0|: T(\r|\n|$)" FAIL_REGEX ": F(\r|\n|$)|Assertion|Segmentation fault|terminate called")
+# o2[t-1] is read before step 0 at two places, each with a truth of its own,
+# so the text can be false: refused
+add_repl_test(sat_cmd-warm_up_split_always_valid_same_lookback "valid ((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o2[t-1] = 1))" "o2\\[t-1\\][^ ]* at step 0.*reads? before step 0" FAIL_REGEX ": [TF](\r|\n|$)|Assertion|Segmentation fault|terminate called")
 add_repl_test(sat_cmd-warm_up_split_always_negated_valid "sat !(((G(o1[t] = 0)) && (G(o2[t-1] = 1))) -> (G(o1[t] = 0)))" "%1: F[\r\n]" FAIL_REGEX "%1: T|Assertion|Segmentation fault")
 add_repl_test(sat_cmd-warm_up_split_always_valid_temporal_lookback "valid ((G(o1[t] = 0)) && (G(F(o1[t-2] = o1[t-2])))) -> (G(o1[t] = 0))" "%1: T(\r|\n)" FAIL_REGEX "%1: F|Assertion|Segmentation fault")
 

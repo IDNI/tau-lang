@@ -143,12 +143,10 @@ star_where_the_plain_read_is_missing_for_another_argument
 	> G (o1[t]:bv[1] = 1) && (all a:bv[1] (a = 1 || o9[-1*]:bf<bv[1]>[1->1](a) = o8[-1]:bf<bv[1]>[1->1](a)))
 	> F
 
-# At a = 1 both are missing. The plain read leaves the comparison open there, and the update
-# depends on it.
-star_does_not_settle_a_missing_plain_read
-	right text the update reads
-	right text no update was performed
-	right o1 0 0
+# At a = 1 both are missing. Whatever o8 was there, the star makes the comparison true.
+star_settles_a_missing_plain_read_too
+	right no no update was performed
+	right o1 0 1
 	> i1:tau := in console
 	> run 2 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0 && o9[t]:bf<bv[1]>[1->1](0) = 1 && o8[t]:bf<bv[1]>[1->1](0) = 1)
 	> G (o1[t]:bv[1] = 1) && (all a:bv[1] o9[-1*]:bf<bv[1]>[1->1](a) = o8[-1]:bf<bv[1]>[1->1](a))
@@ -161,3 +159,46 @@ star_on_one_entry_does_not_make_an_offer_universal
 	> i1:tau := in console
 	> run 1 steps G (u[t] = i1[t] && o9[t]:bf<bv[1]>[1->1](0) = 0 && (u[t] = 1 <-> o3[t]:bv[1] = 1))
 	> all a:bv[1] o9[-1*]:bf<bv[1]>[1->1](a) = 1
+
+# Nobody wrote o8 or o9 at these steps. The star makes the whole comparison true, whatever the plain
+# read beside it was, so the update asks for o3.
+star_beside_a_plain_read_of_a_step_that_never_was
+	right o1 0 0 0
+	right o3 x x 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> (o9[-1*]:bv[2] = o8[-1]:bv[2]) -> o3[0]:bv[1] = 1
+	> F
+
+# `!=` is the negation of `=` and false there, so nothing is asked for and nothing refused.
+star_beside_a_plain_read_of_a_step_that_never_was_negated
+	right o1 0 0 0
+	right no no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> (o9[-1*]:bv[2] != o8[-1]:bv[2]) -> o3[0]:bv[1] = 1
+	> F
+
+# The star is read on `<` as it is written. Taken apart into `<=` and `!=` it would be false.
+star_on_a_strict_order_of_functions
+	right o1 0 0 0
+	right o3 x x 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> (o9[-1*]:sbf < {x}:sbf) -> o3[0]:bv[1] = 1
+	> F
+
+star_on_a_strict_order_taken_apart
+	right o1 0 0 0
+	right o3 x x 1
+	right no no update was performed
+	> i1:tau := in console
+	> run 3 steps G (u[t] = i1[t] && o1[t]:bv[1] = 0)
+	> F
+	> (o9[-1*]:sbf <= {x}:sbf && o9[-1*]:sbf != {x}:sbf) || o3[0]:bv[1] = 1
+	> F

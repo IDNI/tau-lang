@@ -60,7 +60,6 @@ four_place_table_keeps_the_write_at_1010
 # Only 01101 is written. Its numbered read stays high from step 2 on,
 # even when the input selects 11101. The first argument distinguishes them.
 five_place_table_agrees_on_numbered_and_input_reads
-	open
 	input i1 0 0 0 1 0 1
 	input i2 1 1 1 1 1 1
 	input i3 1 1 1 1 1 1
@@ -78,8 +77,8 @@ five_place_table_agrees_on_numbered_and_input_reads
 	> i6 : bv[1] := in file("i6")
 	> run 6 steps (all a0:bv[1] all a1:bv[1] all a2:bv[1] all a3:bv[1] all a4:bv[1] o3[0]:bf<bv[1]>[5->1](a0,a1,a2,a3,a4) = 0) && (always ([t > 0] -> (all a0:bv[1] all a1:bv[1] all a2:bv[1] all a3:bv[1] all a4:bv[1] (o3[t]:bf<bv[1]>[5->1](a0,a1,a2,a3,a4) = 1 <-> (o3[t-1]:bf<bv[1]>[5->1](a0,a1,a2,a3,a4) = 1 || (a0 = i1[t]:bv[1] && a1 = i2[t]:bv[1] && a2 = i3[t]:bv[1] && a3 = i4[t]:bv[1] && a4 = i5[t]:bv[1] && i6[t]:bv[1] = 1)))) && (o1[t]:bv[1] = 1 <-> o3[t]:bf<bv[1]>[5->1](i1[t]:bv[1],i2[t]:bv[1],i3[t]:bv[1],i4[t]:bv[1],i5[t]:bv[1]) = 1) && o2[t]:bv[1] = o3[t]:bf<bv[1]>[5->1](0,1,1,0,1) && o4[t]:bv[1] = o3[t]:bf<bv[1]>[5->1](1,1,1,0,1))) && o1[0]:bv[1] = 0
 
-# Write 100110 at step 1 and 101001 at step 3. Step 4 reads the first
-# write again. The initial address 000000 was never written after the reset.
+# Write 100110 at step 1 and 101001 at step 3. Step 4 reads the first write again. The initial
+# address 000000 was never written after the reset.
 six_place_table_remembers_two_different_writes
 	input i1 0 1 1 1 1 0
 	input i2 0 0 0 0 0 0

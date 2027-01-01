@@ -14,12 +14,6 @@
 
 namespace idni::tau_lang {
 
-// A constant can supply an update, even through a Boolean operation.
-// Its reader asks for the same typed tree that a command can retain
-// (get_options::before_shift). Consume the request only for this build.
-template <NodeType node>
-inline thread_local tref* constant_before_shift = nullptr;
-
 // Like the mode directives of a saved text, a declaration travels with
 // the text when its original spelling is needed. A tuple or alias can
 // refer to another declaration, so keep the group in declaration order.
@@ -174,8 +168,6 @@ result<tref> tau_spec<node>::build() {
 	const bool flatten = added_unflattened(declared.defs);
 	if (flatten) record_added_formals(declared.defs);
 	auto opts = get_options(); // transform to tau tree
-	if (constant_before_shift<node>)
-		opts.before_shift = std::exchange(constant_before_shift<node>, nullptr);
 	tref as_written = nullptr;
 	opts.as_written = &as_written;
 	auto parsed = r.merge_take(tau::get(tau_parser::tree::get(ptree), opts));

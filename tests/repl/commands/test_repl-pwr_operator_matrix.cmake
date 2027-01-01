@@ -184,9 +184,3 @@ add_multiline_repl_test(pwr_matrix-game_revises_by_the_first_clause
 	"${_next_clause_kept}"
 	STDIN "run 5 steps ${_next_clause_spec}.\\nF.\\n${_next_clause_right} || ${_next_clause_left}.\\nF.\\nF.\\nF.\\nq\\nq\\n"
 	FAIL_REGEX "${_next_clause_wrong}" REQUIRES ltlsynt)
-
-# Known fault: a past operator of an update that is taken sees the steps that the
-# run played before the update. It begins at step 0 of the update.
-tau_repl_open(
-	pwr_matrix-H_H
-	pwr_matrix-G_GH)

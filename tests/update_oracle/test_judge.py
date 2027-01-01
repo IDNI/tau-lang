@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from judge import Update, SeesPlayed, HISTORY, UNREAD, IMPOSSIBLE, TAKEN
+from judge import Update, Specification, SeesPlayed, HISTORY, UNREAD, IMPOSSIBLE, TAKEN
 
 SOURCE = Path(__file__).resolve().parents[1] / 'repl/regressions/updates.txt'
 BLOCKS = dict(re.findall(r'^([a-z0-9_]+)\n((?:\t[^\n]*\n?)+)', SOURCE.read_text(), re.M))
@@ -129,9 +129,8 @@ def one_bit(text):
     # distinguish zero from nonzero only (the read is missing at run=0).
     text = re.sub(r':(?:bv\[[23]\]|sbf)', ':bv[1]', text)
     text = text.replace('o9[t-1] &', 'o9[t-1]:bv[1] &')
-    # The shift's only live comparison reads absent o9[0]. Its other
-    # operands cannot affect the free truth bit.
-    text = text.replace('o1[t]:bv[1] + (o9[t-1]:bv[1] >> {3})', 'o9[t-1]:bv[1]')
+    # The shift moves all three bits out. It is 0 whatever o9 was before the update.
+    text = text.replace('o1[t]:bv[1] + (o9[t-1]:bv[1] >> {3})', 'o1[t]:bv[1]')
     # In the file fixtures with sbf inputs the only predicate on a
     # sample is "equals 1". Its two answers are represented by 1 and 0.
     text = text.replace('a[t]', 'o1[t]').replace('b[t-', 'i2[t-')
@@ -215,19 +214,6 @@ def fixture(name, cls=Update):
     return update, past, inputs
 
 
-class FoldFirst(Update):
-    def comparison(self, f, trace, t):
-        if f[2] == f[3]:
-            return f[1] == '='
-        return super().comparison(f, trace, t)
-
-
-class ShareByText(Update):
-    def comparison(self, f, trace, t):
-        key = super().comparison(f, trace, t)
-        return f if type(key) is int else key
-
-
 class UnreadAsNew(Update):
     def __init__(self, text, past, *args, **kwargs):
         past = [{k: bit for k, bit in row.items() if bit is not None} for row in past]
@@ -241,7 +227,7 @@ class JudgeTests(unittest.TestCase):
                 update, past, inputs = fixture(name)
                 block = BLOCKS[name]
                 expected = TAKEN
-                if re.search(r'\tright text .*(no update|refus)', block):
+                if re.search(r'\tright text .*(no update|refus|not applied)', block):
                     expected = (IMPOSSIBLE if name in IMPOSSIBLE_CASES else
                                 UNREAD if name in INPUT_CASES else HISTORY)
                 outputs = re.findall(r'\tright (o\d+|a) ([01x ]+)', block)
@@ -259,9 +245,11 @@ class JudgeTests(unittest.TestCase):
                         if value != 'x':
                             row = rows[i] if answer == TAKEN else past[-1]
                             # After an actual 0 the one-way implication
-                            # leaves the output free. The run chooses 0.
+                            # leaves the output free, as an update that asks
+                            # nothing does. The run chooses 0.
                             if (name.startswith('an_input_not_read_before_an_update_') or
-                                    name == 'update_that_looks_back_two_steps_at_an_input_nobody_read') and value == '0':
+                                    name in ('update_that_looks_back_two_steps_at_an_input_nobody_read',
+                                             'missing_step_in_a_side_that_nothing_excludes')) and value == '0':
                                 self.assertNotIn(stream, row, block)
                                 continue
                             self.assertEqual(row.get(stream), int(value), block)
@@ -338,7 +326,8 @@ class JudgeTests(unittest.TestCase):
         past = [{'o1': 1}, {'o1': 0}]
         same = 'G ([t = 0] -> o1[-2]:bv[1] = o1[t-2]:bv[1])'
         self.assertEqual(Update(same, past, keep=1).judge()[0], TAKEN)
-        self.assertEqual(Update(same, [{}, past[1]], keep=1).judge()[0], HISTORY)
+        # A step that never was has one unknown value too.
+        self.assertEqual(Update(same, [{}, past[1]], keep=1).judge()[0], TAKEN)
         copy = 'G (o2[t]:bv[1] = o1[-2]:bv[1])'
         self.assertEqual(Update(copy, past, keep=1).judge()[0], HISTORY)
         self.assertEqual(Update(copy, past, keep=2).judge(), (TAKEN, [{'o2': 1}]))
@@ -350,11 +339,11 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(Update(goal, past).judge(2), (TAKEN, [{}, {}]))
         self.assertEqual(Update(goal.replace('< 2', '< 1'), past).judge()[0], UNREAD)
 
-    def test_four_wrong_rules_lose_on_agreed_questions(self):
+    def test_three_wrong_rules_lose_on_agreed_questions(self):
         for mutant, name, right, wrong in [
-            (FoldFirst, 'missing_stream_compared_with_itself_in_a_live_update', HISTORY, TAKEN),
-            (ShareByText, 'missing_stream_beside_its_own_negation_in_a_live_update', HISTORY, TAKEN),
-            (SeesPlayed, 'once_at_a_step_before_the_stream_was_there', IMPOSSIBLE, HISTORY),
+            (Specification, 'missing_stream_compared_with_itself_in_a_live_update', TAKEN, HISTORY),
+            (Specification, 'missing_stream_beside_its_own_negation_in_a_live_update', TAKEN, HISTORY),
+            (SeesPlayed, 'once_at_a_step_before_the_stream_was_there', IMPOSSIBLE, TAKEN),
             (UnreadAsNew, 'update_that_looks_back_at_an_input_nobody_read', TAKEN, HISTORY),
         ]:
             with self.subTest(rule=mutant.__name__):
@@ -364,7 +353,7 @@ class JudgeTests(unittest.TestCase):
     def test_one_occurrence_keeps_its_choice_when_revisited(self):
         # The once at steps 0 and 1 sees just one possible witness. Either
         # it agrees with [t = 0] now, or it agrees at the next step.
-        goal = 'F ([t < 2] && (O ([run = 0] && o9[t]:bv[1] = 1) <-> [t = 0]))'
+        goal = 'F ([t < 2] && (O ([t = 0] && o9[t]:bv[1] = 1) <-> [t = 0]))'
         self.assertEqual(Update(goal, [{}]).judge()[0], TAKEN)
         # Now two *different* dates of the same comparison may disagree
         # with the clock at both steps.

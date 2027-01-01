@@ -1327,7 +1327,6 @@ TEST_SUITE("Normalizer entry points") {
 			tau::clear_caches();
 			for (int i = 0; i < 3; ++i) {
 				scoped_value step(run_values_depth, unsigned(i == 1));
-				scoped_value update(run_update_depth, unsigned(i == 1));
 				auto r = normalize_non_temp<node_t>(fm);
 				REQUIRE( r.has_value() );
 				CHECK( count_messages(r.report(), "normalization walks") == 1 );

@@ -61,13 +61,6 @@ std::weak_ordering atomless_value_order(const typename node::constant& a,
 using game_atoms = std::vector<std::pair<tref, std::string>>;
 enum class data_game_verdict { realizable, unrealizable, undecided };
 
-// While a move is being chosen, an update can ask for steps which the
-// strategy itself never reads. The interpreter supplies them on demand.
-// The reader returns a literal on the update's own clock, or null when
-// the run has no value for a read.
-template <NodeType node>
-inline thread_local const std::function<tref(tref)>* update_at_step = nullptr;
-
 // A revision borrows the same reader that starts the winning strategy.
 // Inner questions (in particular the meaning of a value of type tau) start
 // on their own clock.
@@ -528,9 +521,6 @@ struct formula_regions {
 	};
 	using arena = data_arena<node>;
 	const arena& a;
-	// When the game on arbitrary inputs was too strong, leave the
-	// original comparisons in the moves for formula_strategy::at_step.
-	bool keep_moves = false;
 	bool failed = false;
 	data_quantifier<node> dq;
 	// Reports of the checks that answer through `failed`; merged by the caller.
@@ -775,11 +765,6 @@ struct formula_regions {
 			return tau::build_wff_and(e.label,
 				target(e, Y[e.dst].*text, text, C, falls));
 		};
-		if (keep_moves && !closed_type) {
-			const use_hooks_guard<node> keep(false);
-			const tref f = of(&region::shown);
-			return { f, f, true };
-		}
 		tref asked = norm(of(&region::asked));
 		return { asked, Y[e.dst].one()
 			&& (!C || ((*C)[e.dst].one() && falls.one()))
@@ -1097,9 +1082,6 @@ struct code_window {
 	// per equality-only type, the points of codes 0, 1, 2, ..., the ones
 	// the atoms name after the first two and in the type's order
 	std::map<size_t, std::vector<htref>> named;
-	// Where the step only copies sets, their names stand for the texts
-	// copied. No decision about the programs in a text is needed.
-	size_t copy_type = SIZE_MAX;
 	// The types and those of their constants 0 and 1 that an equality of the atoms
 	// names. The others are values like any other to the game.
 	std::set<std::pair<size_t, size_t>> compared;
@@ -1611,8 +1593,7 @@ static bool is_set_constant(tref n) {
 }
 
 /// Give 0, 1 and the constants of @p read a code each for equality over @p tid.
-/// False when it is not decided that no two constants are equal. For
-/// copies different texts already have different names.
+/// False when it is not decided that no two constants are equal.
 template <NodeType node>
 bool number_values(code_window& w, size_t tid, const trefs& read,
 	report& rep)
@@ -1622,14 +1603,12 @@ bool number_values(code_window& w, size_t tid, const trefs& read,
 	for (tref cmp : read) for (tref c : tau::get(cmp).select_top(is_set_constant<node>)) {
 		if (std::ranges::any_of(values, [&](tref x) {
 			return tau::subtree_equals(x, c); })) continue;
-		if (tid != w.copy_type) {
-			for (tref x : values) {
-				auto same = normalize_non_temp<node>(tau::build_bf_eq(x, c));
-				const bool other = same.has_value() && same.value()
-					&& tau::get(same.value()).equals_F();
-				rep.append(std::move(same).report());
-				if (!other) return false;
-			}
+		for (tref x : values) {
+			auto same = normalize_non_temp<node>(tau::build_bf_eq(x, c));
+			const bool other = same.has_value() && same.value()
+				&& tau::get(same.value()).equals_F();
+			rep.append(std::move(same).report());
+			if (!other) return false;
 		}
 		values.push_back(c);
 	}
@@ -2363,8 +2342,7 @@ struct window_builder {
 		bool equal, flip;
 		const size_t tid = w.streams[read.front()].tid;
 		const auto sides = code_equality<node>(c, equal, flip,
-			tid == w.copy_type || (pack_type_is_atomless<node>(tid)
-				&& !is_spec_type<node>(tid)));
+			pack_type_is_atomless<node>(tid) && !is_spec_type<node>(tid));
 		if (!sides) {
 			for (size_t i : read) {
 				const auto& s = w.streams[i];
@@ -2665,23 +2643,15 @@ struct window_builder {
 // to the bounds that choose between codes and formula regions.
 template <NodeType node>
 std::optional<code_window> make_code_window(const game_atoms& atoms,
-	report& rep, bool preferred, bool sets, size_t copy_type)
+	report& rep, bool preferred, bool sets = true)
 {
 	code_window w;
-	w.copy_type = copy_type;
 	data_quantifier<node> dq;
 	window_builder<node> builder{ w, atoms, rep, preferred };
 	const bool ok = builder.build(dq, sets);
 	rep.append(std::move(dq.rep));
 	if (!ok) return std::nullopt;
 	return w;
-}
-
-template <NodeType node>
-std::optional<code_window> make_code_window(const game_atoms& atoms,
-	report& rep, bool preferred, bool sets = true)
-{
-	return make_code_window<node>(atoms, rep, preferred, sets, SIZE_MAX);
 }
 
 // Points p and q of `w` in relation r: -1 p below q, 0 equal, 1 above. Every
@@ -3309,8 +3279,7 @@ struct code_regions {
 			r = bdd.conj(r, bdd.disj(bdd.conj(p, q),
 				bdd.conj(bdd.neg(p), bdd.neg(q))));
 		}
-		// A forced copy reads its name straight from the bits (first_number).
-		if (bdd.full || r <= data_bdd::T || x.tid == w.copy_type
+		if (bdd.full || r <= data_bdd::T
 			|| ((k || x.comparisons < 2) && (k2 || w.streams[s2].comparisons < 2)))
 				return r;
 		two_readings = true;
@@ -4639,13 +4608,11 @@ struct data_game_strategy {
 		int_t)>;
 
 	// `own`: a stream the strategy keeps to itself, a bit in which the game
-	// remembers what is asked (is_remembered_bit_name) or an input that stands
-	// for a value of the rules (is_written_value_name), which is `written`
+	// remembers what is asked (is_remembered_bit_name)
 	struct stream {
 		std::string name;
 		size_t tid = 0;
 		bool input = false, own = false;
-		htref written{};
 	};
 	struct vertex { int picks = -1; std::vector<size_t> dst; };
 
@@ -4787,21 +4754,6 @@ struct data_game_strategy {
 		return names;
 	}
 
-	// All winning moves at the very position step() will play. Keep
-	// the output slots together, before projecting onto any one of
-	// them. The caller can intersect this with a condition on several
-	// outputs, then let step() play a witness. Queries leave p alone.
-	result<tref> moves_at(place p, const value_fn& get, int_t t,
-		const solver_fn& solve)
-	{
-		[[maybe_unused]] pack_own_width_scopes<node> widths;
-		result<tref> r;
-		TAU_TRY(window w, known_at(p, get, t, solve));
-		if (v[p.at].picks != 1) return r.with_value(tau::_T());
-		TAU_TRY(tref moves, values_left(p.at, w, SIZE_MAX, nullptr));
-		return r.with_value(moves);
-	}
-
 	// The outputs of absolute step `t`, keyed like the solver keys them,
 	// played from `p`, which moves on. After an error `p` can be anywhere
 	// between: the player goes back to a copy. `wishes` are values for
@@ -4809,8 +4761,7 @@ struct data_game_strategy {
 	// with those before it.
 	result<values> step(place& p, const value_fn& get, int_t t,
 		const solver_fn& solve,
-		const std::vector<std::pair<std::string, tref>>& wishes = {},
-		const values* required = nullptr)
+		const std::vector<std::pair<std::string, tref>>& wishes = {})
 	{
 		// The game's atoms already have their widths. Keep them through
 		// the choice of each value and the check of the resulting move.
@@ -4820,13 +4771,6 @@ struct data_game_strategy {
 		size_t& at = p.at;
 		// at a sink the play is decided and every value keeps it won
 		const bool sink = v[at].picks != 1;
-		// Coordinates of a witness of moves_at() are already joint
-		// choices. Complete the move around them, including own bits.
-		if (required) for (size_t s : outputs_in_order()) {
-			if (streams[s].own) continue;
-			if (auto it = required->find(asked_output(s)); it != required->end())
-				w[s][0] = it->second;
-		}
 		// what a move leaves to output `s` beside the values `w` has, and to the
 		// outputs after it, `wish` for s where that is no nullptr
 		auto left = [&](size_t s, tref wish) -> result<std::optional<values>> {
@@ -4842,9 +4786,7 @@ struct data_game_strategy {
 			const size_t s = it->second;
 			if (streams[s].input || streams[s].own || w[s][0]) continue;
 			if (!sink) {
-				auto trial = left(s, x);
-				if (update_at_step<node> && !trial.has_value()) continue;
-				TAU_TRY(const auto kept, std::move(trial));
+				TAU_TRY(const auto kept, left(s, x));
 				if (!kept) continue;
 			}
 			w[s][0] = x;
@@ -4854,7 +4796,7 @@ struct data_game_strategy {
 		// a wish and a rule that reads the number of the step (own_rule). So what
 		// was chosen there is not asked for again.
 		choice now{ at, {}, {} };
-		const bool same = !sink && !required && !update_at_step<node> && wishes.empty()
+		const bool same = !sink && wishes.empty()
 			&& std::ranges::none_of(outputs,
 			[&](size_t s) { return own_rule(s); });
 		if (same) {
@@ -4995,7 +4937,6 @@ protected:
 	tref value_at(const place& p, const value_fn& get, size_t s, size_t k,
 		int_t t) const
 	{
-		if (streams[s].written) return streams[s].written->get();
 		const int_t time = t - (int_t)k;
 		if (time < 0) return p.ready
 			? p.before[s][(size_t)(-time - 1)]->get() : nullptr;
@@ -5118,8 +5059,7 @@ protected:
 	// said of `x`, asked_output(s): some move is left for just these,
 	// the values `w` has, and some values of the outputs it has none for. Where
 	// the strategy speaks of the outputs `together`, the formula names the
-	// others too, and its solutions are the moves. With s == SIZE_MAX
-	// every strategy keeps all outputs, named by asked_output.
+	// others too, and its solutions are the moves.
 	virtual result<tref> values_left(size_t i, const window& w, size_t s,
 		tref x) = 0;
 	virtual bool together() const { return true; }
@@ -5604,7 +5544,6 @@ protected:
 	// Whether two values are equal; nullopt when undecided.
 	std::optional<bool> same(tref x, tref y) {
 		if (tau::subtree_equals(x, y)) return true;
-		if (w.copy_type != SIZE_MAX && find_ba_type<node>(x) == w.copy_type) return false;
 		return normalized_truth<node>(tau::build_bf_eq(x, y), rep);
 	}
 
@@ -6162,10 +6101,6 @@ protected:
 		equalities.mark(gone);
 		f = bdd.quantify(equalities.separate(bdd, w, f), gone, true);
 		for (auto [cells, v] : partial) f = cells->for_some(bdd, f, v);
-		// With several symbolic outputs even a deferred equality can
-		// read two unknown codes. Translate its definition with them.
-		if (s == SIZE_MAX && !equalities.tests.empty() && !bdd.full)
-			f = equalities.expand(bdd, w.vars(), f);
 		if (bdd.full) regions_left.erase(it);
 		else it->second = f;
 		return f;
@@ -6183,10 +6118,6 @@ protected:
 		auto value = [&](size_t s2, size_t k) {
 			return s2 == s && !k ? x : win[s2][k]; };
 		if (v < w.code_vars()) {
-			if (s == SIZE_MAX) {
-				s = w.slot(v).first;
-				x = win[s][0];
-			}
 			size_t b = 0;
 			while (w.var(s, 0, b) != v) ++b;
 			const auto& ws = w.streams[s];
@@ -6362,7 +6293,7 @@ protected:
 				said.emplace(v, part ? tau::build_bf_neq_0(part) : tau::_F());
 			}
 		}
-		for (uint32_t v : read) if (s == SIZE_MAX || !codes(v)) {
+		for (uint32_t v : read) if (!codes(v)) {
 			TAU_TRY(tref what, says(v, win, s, x));
 			said.emplace(v, what);
 		}
@@ -6371,8 +6302,7 @@ protected:
 	// The values the moves of vertex i leave to output `s` of the step, said of
 	// `x` alone: some move is left for just these and some values of the
 	// outputs that `all` has no value for. A stream that the moves read bit by
-	// bit is said bit by bit. For moves_at (SIZE_MAX) all the output
-	// variables stay in the same relation.
+	// bit is said bit by bit.
 	bool together() const override { return false; }
 	result<tref> values_left(size_t i, const window& all, size_t s, tref x)
 		override
@@ -6381,63 +6311,33 @@ protected:
 		const window win = values_read(with_unread_sets(all), i);
 		TAU_TRY(auto known, encode(win));
 		if (!known) return not_compared(std::move(r), win);
-		// A slot containing its own variable stays in left_to. Encode
-		// only the known values, then read the relation with these
-		// variables in place. Words, order relations, set cells and
-		// predicate tables translate directly. Only equality codes
-		// depend on how the other slots are named.
-		window named;
-		std::vector<std::tuple<size_t, size_t, tref>> slots;
-		if (s == SIZE_MAX) {
-			named = win;
-			const auto& read = this->slots_at(i);
-			for (size_t j = 0; j < streams.size(); ++j) {
-				if (streams[j].input) continue;
-				named[j][0] = this->asked_output(j);
-				if (w.streams[j].numbered() && read[j * (w.depth + 1)])
-					slots.emplace_back(j, 0, named[j][0]);
-			}
-		} else if (!w.streams[s].modular && w.streams[s].individual())
-			slots.emplace_back(s, 0, x);
-		const auto& beside = s == SIZE_MAX ? named : win;
-		if (slots.empty()) return left_in_words(i, beside, s, x, *known);
+		if (w.streams[s].modular || !w.streams[s].individual())
+			return left_in_words(i, win, s, x, *known);
+		// One case for each code of the output.
 		tref any = tau::_F();
 		subtree_set<node> seen;
-		auto visit = [&](auto&& self, size_t at) -> result<void> {
-			result<void> r;
-			if (at < slots.size()) {
-				const size_t of = std::get<0>(slots[at]);
-				for (size_t c = 0; c < w.streams[of].patterns(); ++c) {
-					poll_limits();
-					set_code(*known, of, 0, c);
-					TAU_TRY_VOID(self(self, at + 1));
-				}
-				return r.with_value();
-			}
+		for (size_t c = 0; c < w.streams[s].patterns(); ++c) {
+			poll_limits();
+			set_code(*known, s, 0, c);
 			read_equalities(*known);
-			TAU_TRY(const tref when, left_in_words(i, beside, s, x, *known));
-			if (tau::get(when).equals_F()) return r.with_value();
-			TAU_TRY(const tref is, decode(*known, win, slots));
+			TAU_TRY(const tref when, left_in_words(i, win, s, x, *known));
+			if (tau::get(when).equals_F()) continue;
+			TAU_TRY(const tref is, decode(*known, win, { { s, size_t{0}, x } }));
 			// all codes that no value of the window has say the same
 			tref one = tau::build_wff_and(when, is);
 			if (seen.insert(one).second) any = tau::build_wff_or(any, one);
-			return r.with_value();
-		};
-		TAU_TRY_VOID(visit(visit, 0));
+		}
 		return r.with_value(any);
 	}
 
 	// Told from the bits: from the highest one down each is 0 where that leaves an
 	// answer, and below 0 it is 1. nullptr where the moves read more than the bits of
 	// `s` beside what is known, and for a float, whose bits do not count up.
-	// A copy takes the name itself, before normalization at commit can
-	// change its spelling. If no equation binds it, code zero is free.
 	result<tref> first_number(size_t i, const window& all, size_t s) override {
 		result<tref> r;
 		const size_t tid = streams[s].tid;
-		const bool copy = tid == w.copy_type;
-		const size_t n = copy ? w.streams[s].width : w.streams[s].modular;
-		const bool below_0 = n && !copy && has_signed_reading<node>(tid);
+		const size_t n = w.streams[s].modular;
+		const bool below_0 = n && has_signed_reading<node>(tid);
 		if (!n || (below_0 && pack_type_of_reading<node>(tid, true,
 			static_cast<unsigned short>(n)) != tid)) return r.with_value(nullptr);
 		const window win = values_read(with_unread_sets(all), i);
@@ -6455,10 +6355,6 @@ protected:
 			c |= static_cast<size_t>(bit) << b;
 		}
 		if (!eval(f, *bits).value_or(false)) return r.with_value(nullptr);
-		if (copy) {
-			TAU_TRY(const tref value, value_of_code(*bits, win, s, 0, c, {}, 0));
-			return r.with_value(value);
-		}
 		return r.with_value(c ? pack_value_constant<node>(tid, c)
 			: free_output_value<node>(tid));
 	}
@@ -7558,9 +7454,7 @@ template <NodeType node>
 bool code_strategy<node>::build_mealy(size_t max_states, size_t max_edges,
 	const std::vector<int>* from)
 {
-	// a machine has no place for a value that its reader does not supply
-	if (!max_states || std::ranges::any_of(this->streams, [](const auto& s) {
-		return is_written_value_name(s.name); })) return false;
+	if (!max_states) return false;
 	// Leave room for moves after a failed view. A program needs the view
 	// itself and can use all remaining nodes.
 	struct room_guard {
@@ -7857,8 +7751,7 @@ void describe_streams(data_game_strategy<node>& st,
 		for (tref x : tau::get(atom).select_top(is_child<node, tau::io_var>)) {
 			const size_t k = (size_t)get_io_var_shift<node>(x);
 			const auto [s, fresh] = index_stream<node>(st, x, k);
-			if (fresh) st.streams[s].own = is_remembered_bit_name(st.streams[s].name)
-				|| is_written_value_name(st.streams[s].name);
+			if (fresh) st.streams[s].own = is_remembered_bit_name(st.streams[s].name);
 			slot(s, k);
 		}
 }
@@ -8164,7 +8057,6 @@ struct data_game_search {
 	htref* constants_condition;
 	result<data_game_verdict>& r;
 	report& drops;
-	bool keep_moves = false;
 	const decltype(limits_deadline()) deadline = limits_deadline();
 	const bool atoms_read_constants = std::ranges::any_of(atoms,
 		[](const auto& a) { return reads_constant<node>(a.first); });
@@ -8285,8 +8177,6 @@ struct data_game_search {
 		if (!start) return;
 		if (!rigid) {
 			wins = codes.reached(*start);
-			// Different texts can coincide at the step (step_names_its_sets).
-			if (codes.w.copy_type != SIZE_MAX && wins == false) wins.reset();
 			if (strategy && wins == true && (bits || !view)) code_moves(codes, view);
 			return;
 		}
@@ -8353,7 +8243,6 @@ struct data_game_search {
 		// moves already requires a type that can give them.
 		if (!strategy || wins != true || (mode && !closed_moves)) return;
 		regions.unbounded();
-		regions.keep_moves = keep_moves;
 		auto b = build(regions, [&] { return mode
 			? "the moves could not be read on the regions that "
 				"keep their quantifiers"
@@ -8554,10 +8443,8 @@ struct step_relations {
 	// of each row together across steps. Independent relations must not
 	// have to remember one another's inputs.
 	void order(code_window& w, const game_atoms& atoms) const {
-		// Copies in a separate group can have several bits. Only the
-		// streams of the relation itself need to fit in one row.
-		if (!std::ranges::all_of(w.streams, [&](const auto& s) {
-			return s.width == 1 || s.tid == w.copy_type; })) return;
+		if (!std::ranges::all_of(w.streams, [](const auto& s) {
+			return s.width == 1; })) return;
 		const size_t n = w.streams.size();
 		std::vector<code_window::stream_rank> rank(n);
 		if (!relations.empty()) order_by_rows(w, rank);
@@ -8675,178 +8562,6 @@ private:
 	}
 };
 
-// The constants of @p atoms that an update carries (tau_ba::run_update), each once.
-template <NodeType node>
-trefs carried_constants(const game_atoms& atoms) {
-	using tau = tree<node>;
-	subtree_set<node> found;
-	for (const auto& [atom, _] : atoms)
-		for (tref b : tau::get(atom).select_top([](tref b) {
-			if (!is_set_constant<node>(b)) return false;
-			const auto& c = tau::get(b)[0];
-			return is_spec_type<node>(c.get_ba_type()) && c.get_ba_constant_id()
-				&& with_spec<bool>(c, [](const auto& x) { return x.run_update; });
-		})) found.insert(tau::trim_right_sibling(b));
-	return { found.begin(), found.end() };
-}
-
-template <NodeType node> static bool is_clock_of_run(tref n);
-// ltl_aba_compositional.tmpl.h
-template <NodeType node>
-static void conjuncts_under_time(tref fm, const trefs& time, trefs& out);
-
-// Two equations can inspect the same written value only where both
-// constrain the same sample. Prove this absence before opening any
-// quotation. As in step_names_its_sets, require positive copies. A fixed
-// read names one sample even when the equation is under G.
-template <NodeType node>
-static bool disjoint_update_copies(tref fm, const std::set<std::string>& carriers) {
-	using tau = tree<node>;
-	using namespace early_time_detail;
-	auto carries = [&](tref v) {
-		return is_child<node, tau::io_var>(v) && carriers.contains(get_var_name<node>(v));
-	};
-	std::map<std::string, step_set> written;
-	for (tref part : written_conjuncts<node>(fm)) {
-		if (!tau::get(part).find_top(carries)) continue;
-		trefs clauses;
-		const tref op = op_of<node>(part);
-		if (op && tau::get(op).is(tau::wff_always))
-			conjuncts_under_time<node>(tau::get(op).first(), {}, clauses);
-		else clauses.push_back(part);
-		for (tref clause : clauses) {
-			if (!tau::get(clause).find_top(carries)) continue;
-			trefs any;
-			quantifiers_over_time_detail::chain_operands<node>(clause, tau::wff_or, any);
-			tref target = nullptr;
-			for (tref x : any) {
-				const auto& t = tau::get(x);
-				if (!t.find_top(carries)) {
-					if (t.find_top(is<node, tau::variable>) || has_temporal<node>(x)
-						|| t.find_top(is_clock_of_run<node>)) return false;
-					for (tref c : t.select_top(is<node, tau::constraint>)) {
-						const int_t k = constraint_numeral<node>(c);
-						if (k < 0 || k == last_time_point) return false;
-					}
-					continue;
-				}
-				bool equal, flip;
-				const auto sides = code_equality<node>(x, equal, flip, true);
-				if (target || !sides || !equal || flip) return false;
-				for (const auto& side : *sides) if (side.var) {
-					if (target || is_input_stream<node>(side.var)) return false;
-					target = side.var;
-				}
-			}
-			if (!target || is_weak_read<node>(target)) return false;
-			step_set when;
-			if (is_io_initial<node>(target)) {
-				const int_t k = get_io_time_point<node>(target);
-				if (k < 0 || k == last_time_point) return false;
-				when.add(static_cast<size_t>(k), static_cast<size_t>(k));
-			} else {
-				if (steps_ahead<node>(target)) return false;
-				// The copy can matter only where every other disjunct
-				// can be false. Unknown guards keep all possible dates.
-				when = truth_steps<node>(clause).second;
-			}
-			auto& previous = written[get_var_name<node>(target)];
-			if (!intersect(previous, when).iv.empty()) return false;
-			previous = unite(previous, when);
-		}
-	}
-	return !written.empty();
-}
-
-// Whether a step asks of the sets only what each of them is: given what is known
-// before its outputs are chosen, certain equalities such as `u[t] = {...}` have to
-// hold, whatever the other outputs are. A move copying whole texts then
-// stays a move when two different texts denote the same set. The converse
-// need not hold (u = C && u = 1), so only a win on names counts.
-template <NodeType node>
-bool step_names_its_sets(const data_arena<node>& arena, const game_atoms& atoms) {
-	using tau = tree<node>;
-	using chooser = typename data_arena<node>::chooser;
-	auto current = [](tref v) {
-		return !is_input_stream<node>(v) && get_io_var_shift<node>(v) == 0; };
-	// The diagram reads what is known, then the equalities, then the other outputs.
-	trefs known, named, chosen;
-	// A letter can still contain a guard and both of its branches.
-	// Give each predicate the same variable everywhere in the arena.
-	subtree_set<node> seen;
-	for (const auto& [atom, _] : atoms)
-	for (tref f : tau::get(atom).select_top(is_data_letter<node>)) {
-		if (!seen.insert(f).second) continue;
-		const auto& t = tau::get(f);
-		if (t.find_top([](tref n) {
-			const auto& x = tau::get(n);
-			return (x.is(tau::variable) || x.is_ba_constant())
-				&& is_spec_type<node>(x.get_ba_type()); }))
-		{
-			bool equal, flip;
-			const auto sides = code_equality<node>(f, equal, flip, true);
-			if (!sides || flip) return false;
-			if (std::ranges::none_of(*sides, [&](const auto& s) {
-				return s.var && current(s.var); })) return false;
-			named.push_back(f);
-		}
-		else (std::ranges::any_of(t.select_top(is_child<node, tau::io_var>), current)
-			? chosen : known).push_back(f);
-	}
-	data_bdd bdd(size_t{ 1 } << 16);
-	subtree_map<node, data_bdd::id> value;
-	uint32_t vars = 0;
-	std::vector<bool> sets(known.size() + named.size() + chosen.size());
-	std::fill_n(sets.begin() + (std::ptrdiff_t)known.size(), named.size(), true);
-	for (const trefs* part : { &known, &named, &chosen })
-		for (tref f : *part) value.emplace(f, bdd.var(vars++,
-			part != &named || tau::get(f).child_is(tau::bf_eq)));
-	// a label can nest too deep for a recursion
-	auto read = [&](tref label) {
-		for (trefs todo{ label }; !todo.empty() && !bdd.full; ) {
-			const tref f = todo.back();
-			const auto& t = tau::get(f);
-			if (value.contains(f)) { todo.pop_back(); continue; }
-			if (t.equals_T() || t.equals_F()) {
-				value.emplace(f, t.equals_T() ? data_bdd::T : data_bdd::F);
-				continue;
-			}
-			const bool group = t.child_is(tau::wff_parenthesis);
-			if (!group && (!t.has_child() || !is_connective(t[0].value.nt)))
-				return false;
-			const size_t before = todo.size();
-			for (tref c : t[0].get_children())
-				if (!value.contains(c)) todo.push_back(c);
-			if (todo.size() == before) value.emplace(f, group
-				? value.at(t[0].first()) : connective_value(t[0].value.nt, bdd,
-					[&](size_t i) { return value.at(t[0].child(i)); }));
-		}
-		return !bdd.full;
-	};
-	auto without_sets = [&](data_bdd::id x) { return bdd.quantify(x, sets, true); };
-	for (const auto& v : arena.v) {
-		const bool moves = v.mover == 1 && v.picks == chooser::outputs;
-		data_bdd::id all = data_bdd::F;
-		std::vector<data_bdd::id> each;
-		for (const auto& e : v.edges) {
-			// the system never moves to where it has lost
-			if (moves && arena.rests(e.dst) && arena.v[e.dst].priority % 2 == 0)
-				continue;
-			if (!read(e.label)) return false;
-			each.push_back(value.at(e.label));
-			all = bdd.disj(all, each.back());
-		}
-		bool holds = true;
-		if (moves) bdd.each_node(all, [&](const auto& n) {
-			holds = holds && (!sets[n.var] || n.lo == data_bdd::F); });
-		// every move asks for the same equalities, and nothing else asks for one
-		for (data_bdd::id x : each) holds = holds && x == (moves
-			? bdd.conj(all, without_sets(x)) : without_sets(x));
-		if (!holds || bdd.full) return false;
-	}
-	return true;
-}
-
 // With codes_only, even a declined window has to be tried without
 // route bounds. A caller with another route can defer that retry by
 // clearing codes_again: for a game that has turns it gets the first one of the
@@ -8909,34 +8624,17 @@ result<data_game_verdict> solve_data_game(
 		with_start.emplace_back(start->matches, "");
 	}
 	const auto& comparisons = start ? with_start : atoms;
-	// Decide this before building even the first window. A class of one
-	// output fixes the answers to *all* its tests just as surely as a
-	// numbered constant or a cell does, including tests on other edges.
-	trefs written;
-	if constexpr (pack_has_tau_ba_v<node>)
-		if (strategy) written = carried_constants<node>(atoms);
-	size_t copy_type = SIZE_MAX;
 	auto window_for = [&](bool preferred) -> std::optional<code_window> {
-		if (!written.empty() && copy_type == SIZE_MAX) return std::nullopt;
-		auto w = make_code_window<node>(comparisons, drops, preferred, !codes_only,
-			copy_type);
-		// A sufficient condition on rigid constants cannot replace
-		// the exact condition asked of the original game.
-		if (w && w->constants && copy_type != SIZE_MAX) return std::nullopt;
+		auto w = make_code_window<node>(comparisons, drops, preferred, !codes_only);
 		// Read each separated relation from its rows, the rest from
 		// the original predicates, even if folding joined their terms.
 		if (w) relations.order(*w, given);
 		return w;
 	};
-	std::optional<code_window> window;
-	bool has_first_window = false;
-	auto first_window = [&] {
-		window = window_for(true);
-		has_first_window = window.has_value();
-		if (!window && codes_only) window = window_for(false);
-		return window || formulas;
-	};
-	if (written.empty() && !first_window()) {
+	auto window = window_for(true);
+	const bool has_first_window = window.has_value();
+	if (!window && codes_only) window = window_for(false);
+	if (!window && !formulas) {
 		LOG_DEBUG << "Data game undecided: the atoms have no code window "
 			"and the formula regions are not asked for";
 		r.append(std::move(drops));
@@ -8966,56 +8664,6 @@ result<data_game_verdict> solve_data_game(
 	}
 	if (start) made.start = &*start;
 	const auto& arena = direct ? *direct : made;
-	// The same game with each value of `written` read through an input of its
-	// own. A win there holds whatever the values are, so also at every step for
-	// the ones they have; a loss says nothing. Nor does a win for some values of
-	// the constants, where the caller asks for all of them.
-	auto won_through_inputs = [&] {
-		step_relations<node> inputs;
-		auto name_of = [](size_t i) { return "i__written" + std::to_string(i); };
-		for (size_t i = 0; i < written.size(); ++i)
-			inputs.changes.emplace(written[i], tau::build_in_var_at_t(
-				build_var_name<node>(name_of(i)), find_ba_type<node>(written[i])));
-		game_atoms read;
-		for (const auto& [f, name] : atoms)
-			read.emplace_back(inputs.label(f), name);
-		data_arena<node> through = arena;
-		through.start = nullptr;
-		for (auto& v : through.v) for (auto& e : v.edges)
-			e.label = inputs.label(e.label);
-		// Inherit the caller's turn, including an unbounded rebuild.
-		std::shared_ptr<data_game_strategy<node>> candidate;
-		htref condition;
-		auto won = solve_data_game<node>(skeleton, read, input_props, output_props,
-			formulas, &candidate, nullptr, codes_only, codes_again, &through,
-			constants_condition ? &condition : nullptr);
-		if (!won.has_value() || won.value() != data_game_verdict::realizable
-			|| !candidate) return false;
-		if (constants_condition) {
-			if (!condition) if (auto c = won_game_condition(candidate.get());
-				c.has_value() && c.value()) condition = tau::geth(c.value());
-			if (!condition || !tau::get(condition).equals_T()) return false;
-			*constants_condition = condition;
-		}
-		for (size_t i = 0; i < written.size(); ++i)
-			if (const auto s = candidate->index.find(name_of(i)); s != candidate->index.end())
-				candidate->streams[s->second].written = tau::geth(written[i]);
-		*strategy = std::move(candidate);
-		r.append(std::move(won).report());
-		return true;
-	};
-	// A step that only asks for copies can win by copying their texts.
-	// Otherwise play the texts as supplied values in every pass. Only
-	// the original formulas may follow an inconclusive input game.
-	if (!written.empty()) {
-		if (step_names_its_sets<node>(arena, atoms)) {
-			copy_type = find_ba_type<node>(written.front());
-			if (!first_window()) return r.with_value(data_game_verdict::undecided);
-		} else if (won_through_inputs())
-			return r.with_value(data_game_verdict::realizable);
-		else if (!formulas || codes_only)
-			return r.with_value(data_game_verdict::undecided);
-	}
 	LOG_DEBUG << "Data game arena built from "
 		<< (direct ? "the formula" : "the ltlsynt game") << ": "
 		<< arena.v.size() << " vertices, solved over "
@@ -9023,7 +8671,7 @@ result<data_game_verdict> solve_data_game(
 		<< (formulas && has_first_window ? ", then formula regions" : "");
 
 	data_game_search<node> game{ arena, atoms, formulas, codes_only,
-		strategy, constants_condition, r, drops, !written.empty() };
+		strategy, constants_condition, r, drops };
 	const bool again = !has_first_window
 		|| game.first_table(*window, data_game_bdd_caps(!codes_only));
 	game.formula_passes(question);

@@ -46,8 +46,9 @@ free_case(declare_bit_output "o__bit0:bv[1] := out console. defs"
 	"IO variables:[ \t\r\n]*o__bit0:bv\\[1\\] := out console" REQUIRES bv)
 free_case(declare_look_ahead_output "o__dg_before1:sbf := out console. defs"
 	"IO variables:[ \t\r\n]*o__dg_before1:sbf := out console" REQUIRES sbf)
-free_case(declare_written_value_input "i__written0:sbf := in console. defs"
-	"IO variables:[ \t\r\n]*i__written0:sbf := in console" REQUIRES sbf)
+add_repl_test(reserved_engine_streams-declare_written_value_input
+	"i__written0:sbf := in console. defs" "IO variables:[ \t\r\n]*i__written0:sbf := in console"
+	FAIL_REGEX "reserved|ssert|Segmentation|Aborted" REQUIRES sbf)
 # a refused declaration declares nothing
 add_multiline_repl_test(reserved_engine_streams-refused_declaration_leaves_no_stream
 	"${_res_words}[^\n]*name=w_ps0_c"

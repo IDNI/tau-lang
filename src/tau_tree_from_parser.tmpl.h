@@ -355,7 +355,7 @@ result<tref> with_enclosing_definitions(tref fm, const rewriter::rules& around,
 				tau_constant_shift_scope constant_shift(true);
 				TAU_TRY(tref whole, apply_definitions_in_force<node>(v.nso_rr, around, how));
 				if (whole) value.emplace(std::in_place_type<BA>,
-					BA{ whole }, false, v.written_relative);
+					BA{ whole }, v.written_relative);
 			}
 			return r;
 		};
@@ -1244,7 +1244,7 @@ std::string with_names_marked(const std::string& text,
 
 // The functions of @p fm linked, with the checks on the time given to a call. All
 // relative reads and clock guards of a text use one step: they get the letter of the
-// first one. The parameters of rules and the absolute clock of a run stay alone.
+// first one. The parameters of rules stay alone.
 template <NodeType node>
 result<tref> functions_linked(tref fm, bool asks, const std::vector<htref>* heads) {
 	using tau = tree<node>;
@@ -1263,7 +1263,6 @@ result<tref> functions_linked(tref fm, bool asks, const std::vector<htref>* head
 		const auto& t = tau::get(n);
 		if (t.is(tau::ctnvar)) {
 			const auto& v = t.get_string();
-			if (v == run_time_variable) return n;
 			if (name.empty()) name = v;
 			return name == v ? n : tau::get(tau::ctnvar, name);
 		}
@@ -1773,19 +1772,6 @@ private:
 	}
 };
 
-// While the text of an update is read, what takes the text as it was typed, before any of
-// it is folded (keep_text_in), and gives the text to read on. Null otherwise.
-using text_reading = std::function<tref(tref)>;
-inline thread_local const text_reading* update_as_typed = nullptr;
-
-// The extent of the reading of an update's text; an empty reading reads it as any other.
-struct update_as_typed_scope {
-	const text_reading reading;
-	const scoped_value<const text_reading*> here{ update_as_typed,
-		reading ? &reading : nullptr };
-	explicit update_as_typed_scope(text_reading r) : reading(std::move(r)) {}
-};
-
 // A decision starts at step zero. Check the original offsets first,
 // since writing out a call can remove its index.
 template <NodeType node>
@@ -1809,10 +1795,6 @@ result<tref> shift_and_check_input(tref unshifted,
 		std::optional<reads_untyped_scope> untyped;
 		if (!options.infer_ba_types) untyped.emplace();
 		if (options.infer_ba_types || !tau::get(fm).find_top(is_semantic_operator<node>)) {
-			// Typed, and with the hooks still off. A constant inside an update has
-			// a past of its own.
-			if (update_as_typed && options.infer_ba_types && !tau_constant_shift
-				&& !ltl_finite_routing()) fm = (*update_as_typed)(fm);
 			TAU_TRY(fm, shift_forward_references<node>(fm));
 		}
 	}

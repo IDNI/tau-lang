@@ -45,6 +45,8 @@ struct program_set_expr {
 	tref spec = nullptr;                  ///< The specification of a literal.
 	std::vector<program_set_expr> args;   ///< The operands of an operation.
 
+	bool operator==(const program_set_expr&) const = default;
+
 	/// The set of programs of specification @p spec (its main formula).
 	static program_set_expr literal(tref spec);
 	/// The complement of @p e within all causal programs.

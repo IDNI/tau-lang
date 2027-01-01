@@ -360,7 +360,6 @@ tref pwr_asked_from(tref fm, int_t start, bool keep_guards = true) {
 	const tref now = decide(fm);
 	if (!keep_guards || !start) return now;
 	trefs reads = pwr_lookbacks<node>(now);
-	if (reads.empty()) return now;
 
 	// A boundary belongs to both adjoining stages. Keep it once for
 	// each live read, at the beginning of its uninterrupted use.
@@ -390,10 +389,13 @@ tref pwr_asked_from(tref fm, int_t start, bool keep_guards = true) {
 	// expired bounded stage cannot become a new first stage either.
 	trefs parts;
 	gather_top_conjuncts<node>(fm, parts);
+	bool changed = false;
 	for (tref& p : parts) {
 		const tref left = tau::reget(rewriter::replace<node>(p, all));
-		if (tau::get(left).find_top(is<node, tau::constraint>)
+		if (tau::subtree_equals(left, p)
+			|| tau::get(left).find_top(is<node, tau::constraint>)
 			|| !pwr_lookbacks<node>(left).empty()) continue;
+		changed = true;
 		if (tau::get(left).equals_T() && tau::get(p).find_top([&](tref x) {
 			return is<node, tau::constraint>(x) && over.contains(x)
 				&& ctn_holds_at<node>(x, 0) != ctn_holds_at<node>(x, start);
@@ -401,7 +403,7 @@ tref pwr_asked_from(tref fm, int_t start, bool keep_guards = true) {
 			p = tau::_T();
 		else p = decide(p);
 	}
-	return build_wff_and<node>(parts);
+	return changed ? build_wff_and<node>(parts) : fm;
 }
 
 /**

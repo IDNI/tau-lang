@@ -123,14 +123,6 @@ struct ba_descriptor<tau_ba<BaseBAs...>, node<PackBAs...>> {
 	/// The constant embedding the formula @p t; never nullopt.
 	static std::optional<ba_t> pack(tref t) { return ba_t{t}; }
 
-	/// Only the run clock and past operators distinguish a nonempty
-	/// history from the free past of a constant (reads_steps_before).
-	static std::optional<ba_t> as_run_update(const ba_t& x) {
-		if (x.run_update || !tau_ba_detail::reads_steps_before(x))
-			return std::nullopt;
-		return ba_t(x, true);
-	}
-
 	/// Of @p x marked tau_ba::written_relative, true when it is
 	/// syntactically one and false when it is syntactically zero once the
 	/// mark is set aside; nullopt when it is unmarked or neither.

@@ -54,11 +54,10 @@ goal_met_early_for_this_input_is_not_met_again
 	> F
 	> F
 
-# README, Steps without a value: a comparison with a missing step has a truth of its own, also `o9[t-1] = o9[t-1]`.
-# So has the one whose term is 0 for every value. Where it is F the constant has no program, so it is not taken.
+# README, Steps without a value: a step before the output existed has one unknown value. The meet of it with 0 is 0,
+# whatever it is.
 constant_in_a_rule_with_a_missing_read_times_zero
-	right text no update was performed
-	right o1 0 0
+	right o1 0 1
 	> run 2 steps G (u[t] = { G (o1[t]:bv[1] = 1 && (o9[t-1]:bv[1] & 0) = 0) }:tau && o1[t]:bv[1] = 0)
 
 # README, Steps without a value: Tau refuses an update only if the choice matters. The second side asks o3 = 1 and
@@ -94,12 +93,12 @@ trigger_that_fails_at_once_does_not_need_its_left_side
 	> F
 	> F
 
-# README, Steps without a value: one written comparison has one truth for all the values of a quantified variable.
-# So the update hangs on the missing o9: it is refused for that read, and its value is not 0.
+# README, Steps without a value: whatever o9 was at that step, it is not equal to both values of x. So the update
+# has no program, and u is 0.
 words_of_an_update_over_all_x_that_hangs_on_a_missing_read
-	right text no update was performed
-	right text o9
-	right no solved to 0
+	right o2 1 1 1
+	right text the rule was not applied
+	right no no update was performed
 	> i0:tau := in console
 	> run 3 steps G (u[t]:tau = i0[t]:tau) && G (o2[t]:bv[1] = 1)
 	> G (o3[t]:bv[1] = 1) && G ([t > 0] || (all x:bv[1] o9[t-1]:bv[1] = x))

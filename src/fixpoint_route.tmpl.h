@@ -214,16 +214,21 @@ class letters {
 	}
 	// The most nodes of a trial.
 	static constexpr size_t most_tried = size_t{ 1 } << 18;
-	// Gives the predicates of @p fms the first places, in the order a formula has them
-	// or with those that one part of it reads close to each other (close_order),
-	// whichever has the smaller table. As it is written,
+	// Gives the predicates of @p fms the first places, in the one of three orders that has
+	// the smallest table: as a formula has them, with those that one part of it reads close
+	// to each other (close_order), and so with those that most parts read before all others.
+	// As it is written,
 	// `(o4 <-> o1 || o2 || o3) && (o1 <-> a1) && (o2 <-> a2) && (o3 <-> a3)`
 	// remembers all the outputs before it reads the first a. But with the a that every
 	// case of `i = 1 ? (a && b1) : i = 2 ? (a && b2) : ...` reads moved to the middle of
 	// the cases, it remembers each case before that. A time constraint draws nothing to
 	// itself, since any number of parts can read `[t > 0]`: it stands with the predicate
 	// met after it. Before all of them it would not do: `([t = 0] -> a) && ([t = 1] -> b)
-	// && ...` remembers every constraint before it reads the first predicate.
+	// && ...` remembers every constraint before it reads the first predicate. The inputs
+	// that choose an entry of a table have no place close to all the entries, which read
+	// them all: they stand before them. The outputs in `(o1 <-> a1) && ... && (p ->
+	// o1 || o2 || ...) && (q -> o1 || o2 || ...) && ...` do not: all of them would be
+	// remembered before the first a.
 	void number_close(const trefs& fms) {
 		// the predicates of each place, the places as they are met, and the constraints
 		// met since the last predicate
@@ -274,20 +279,38 @@ class letters {
 		};
 		for (tref fm : fms) of(of, fm);
 		if (!waiting.empty()) read.push_back(std::move(waiting));
-		std::vector<uint32_t> order(read.size());
-		std::iota(order.begin(), order.end(), 0u);
-		const auto close = close_order(static_cast<uint32_t>(read.size()), parts);
-		// The two take turns with more and more room, so the trials cost a small
-		// multiple of the smaller table.
-		if (close != order) for (size_t most = 1 << 10; ; most *= 4) {
-			const size_t as_read = nodes_of(fms, read, order, from_, most),
-				beside = nodes_of(fms, read, close, from_, most);
-			if (std::min(as_read, beside) > most && most < most_tried) continue;
-			order_ = beside < as_read ? "ltl_order_by_parts" : "ltl_order_as_read";
-			if (beside < as_read) order = close;
+		const auto n = static_cast<uint32_t>(read.size());
+		// the orders to try, each with its counter
+		std::vector<std::pair<std::vector<uint32_t>, const char*>> orders;
+		orders.emplace_back(std::vector<uint32_t>(n), "ltl_order_as_read");
+		std::iota(orders[0].first.begin(), orders[0].first.end(), 0u);
+		auto also = [&](std::vector<uint32_t> order, const char* counter) {
+			if (std::ranges::none_of(orders, [&](const auto& x) { return x.first == order; }))
+				orders.emplace_back(std::move(order), counter); };
+		also(close_order(n, parts), "ltl_order_by_parts");
+		std::vector<size_t> readers(n);
+		for (const auto& p : parts) for (uint32_t v : p) ++readers[v];
+		auto read_by_most = [&, all = parts.size()](uint32_t v) {
+			return 2 * readers[v] > all; };
+		for (auto& p : parts) std::erase_if(p, read_by_most);
+		std::erase_if(parts, [](const auto& p) { return p.empty(); });
+		auto rest_close = close_order(n, parts);
+		std::ranges::stable_partition(rest_close, read_by_most);
+		also(std::move(rest_close), "ltl_order_shared_first");
+		// They take turns with more and more room, so the trials cost a small
+		// multiple of the smallest table.
+		size_t best = 0;
+		if (orders.size() > 1) for (size_t most = 1 << 10; ; most *= 4) {
+			size_t least = SIZE_MAX;
+			best = 0;
+			for (size_t i = 0; i < orders.size(); ++i)
+				if (const size_t nodes = nodes_of(fms, read, orders[i].first, from_, most);
+					nodes < least) least = nodes, best = i;
+			if (least > most && most < most_tried) continue;
+			order_ = orders[best].second;
 			break;
 		}
-		for (uint32_t v : order) number_together(read[v]);
+		for (uint32_t v : orders[best].first) number_together(read[v]);
 	}
 public:
 	// The letters of the reduction of @p fms, whose steps count from @p from.
@@ -376,6 +399,8 @@ public:
 			: tau::build_out_var_at_t(build_var_name<node>(name), type),
 			build_bf_t_type<node>(type));
 	}
+	// One step back and no more: a deeper game would ask the run for older
+	// samples, and without them its loss would not refute a revision.
 	int remembered(int i, int l) {
 		tref f = bit(i, 1);
 		if (const auto read = functions_.support(id(l)); !read.empty())
@@ -1366,19 +1391,24 @@ result<std::optional<game<node>>> game_of(tref fm, int_t start_time,
 			by_worst = a.has_value();
 			return a;
 		};
-		// A program plays the bits as hidden outputs; its machine would have
-		// a state for each of their values. An update is planned on the
-		// formula's own game, whose depth is that of the formula.
-		const bool bits = !program
-			|| (!step_vertices && !ltl_revision_planned);
+		// A machine would have a state for each value of the hidden bits.
+		// A revision needs the formula's own depth to play a winning
+		// strategy. Where its own game is not made in a second round
+		// either, a loss in the game with bits refutes it.
+		const bool ask_bits = !program || !step_vertices;
+		const bool play_bits = ask_bits && (!program || !ltl_revision_planned);
 		bool answered = false;
 		auto a = !won ? f.game(*clauses) : f.game(*clauses,
 			[&](const reduced_arena& x) {
 				return won(game_on_formulas<node>(x, l), 0); }, game_of_worst,
-			bits ? reduction::small_game : reduction::no_limit,
-			[&](const reduced_arena& x, size_t work) {
-				return bits ? won(game_on_formulas<node>(x, l), work)
-					: std::nullopt; },
+			play_bits ? reduction::small_game : reduction::no_limit,
+			[&](const reduced_arena& x, size_t work) -> std::optional<bool> {
+				if (!ask_bits || (!play_bits && work <= reduction::program_work))
+					return std::nullopt;
+				const auto wins = won(game_on_formulas<node>(x, l), work);
+				if (!play_bits && wins == true) return std::nullopt;
+				return wins;
+			},
 			// a program follows the formula's own game where there is one,
 			// and a finite trace has no other
 			program, !finite,

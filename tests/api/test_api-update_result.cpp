@@ -41,6 +41,10 @@ struct router {
 
 	static router make() {
 		tau_api::reset_definitions();
+		return with_the_definitions();
+	}
+	// A run knows the definitions there are when it is built.
+	static router with_the_definitions() {
 		return { built("always ((!(i0[t] = 0)) "
 			"? (u[t] = i0[t] && o0[t] = 0) : o0[t] = 1).") };
 	}
@@ -253,7 +257,7 @@ TEST_SUITE("the result of an update") {
 		}
 	}
 
-	TEST_CASE("the clock printed on u reads back from the start of the run") {
+	TEST_CASE("an update printed on u reads back from the start of the run") {
 		std::string text;
 		{
 			auto run = router::make();
@@ -263,7 +267,6 @@ TEST_SUITE("the result of an update") {
 			CHECK_UPDATE(done.update, applied(1));
 			text = run.output(done, "u");
 			CHECK(text.find("__") == std::string::npos);
-			REQUIRE(text.find("[run ") != std::string::npos);
 		}
 		if (!text.ends_with('.')) text += '.';
 		auto run = router::make();
@@ -278,18 +281,6 @@ TEST_SUITE("the result of an update") {
 		restart(run.i);
 		step("1", "1");
 		step("0", "1");
-	}
-
-	// No step after the update has run < 1, so nothing asks for the step
-	// before o6 began. A run that starts again has such a step.
-	TEST_CASE("a clock of the run that has expired counts again after a reset") {
-		auto run = router::make();
-		run.give("always o5[t]:sbf = i7[t]:sbf.");
-		CHECK_UPDATE(run.give("always (o6[t]:sbf = o5[t-1*]:sbf && "
-			"([run < 1] -> o6[t-1]:sbf = 1)).").update, applied(1));
-		auto reset = run.i.reset();
-		REQUIRE_FALSE(reset.has_value());
-		CHECK(text_of(reset.report()).find("o6[t-1]") != std::string::npos);
 	}
 
 	// The step played last settles the past operator. With the goal, which can miss
@@ -618,54 +609,55 @@ TEST_SUITE("the result of an update") {
 		both("always o5[t]:sbf = 0", applied(1));
 	}
 
-	// o9 is new to the run, so o9[t-1] reads no step at the first step of the update.
-	// Each comparison that reads it is true or false on its own there, also where the
-	// text says the same of every value.
-	TEST_CASE("an update keeps a missing step that its text folds away") {
+	// o9 is new to the run, so o9[t-1] reads no step at the first step of the update. The
+	// step has one unknown value. A rule that is the same for each value is taken.
+	TEST_CASE("an update may read a step that its rule does not depend on") {
 		registry_guard guard;
 		api_definition("ur_eq(x:sbf, y:sbf) := x = y");
-		router run{ built("always (u[t] = i0[t] && o1[t]:sbf = 0).") };
-		run.give("F.");
-		const size_t revision = tau_api::spec_revision(run.i);
 		for (const std::string part : {
 			"o9[t-1]:sbf = o9[t-1]:sbf",
 			"o9[t-1]:sbf & 0 = 0",
 			"(o9[t-1]:sbf = 0 || !(o9[t-1]:sbf = 0))",
-			"ur_eq(o9[t-1]:sbf, o9[t-1]:sbf)" })
-		{
-			CAPTURE(part);
-			const std::string rule = "always ([t > 0] || (" + part
-				+ " && o1[t]:sbf = 1))";
-			const auto expected = refused(revision, update_refusal::history);
-			auto asked = tau_api::can_extend(run.i, rule);
-			CHECK_UPDATE(tau_api::last_update(run.i), expected);
-			CHECK(!std::move(asked).value_or(true));
-			auto told = tau_api::preview(run.i, rule);
-			REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
-			CHECK_UPDATE(told.value().update, expected);
-			auto done = tau_api::update(run.i, rule);
-			CHECK_UPDATE(tau_api::last_update(run.i), expected);
-			CHECK(!std::move(done).value_or(true));
-			CHECK_UPDATE(run.give(rule + ".").update, expected);
-		}
-	}
-
-	// The same texts over a step that was played, and one that nothing depends on.
-	TEST_CASE("an update that folds a step away takes one that was played") {
-		for (const std::string part : {
+			"ur_eq(o9[t-1]:sbf, o9[t-1]:sbf)",
 			"o0[t-1]:tau = o0[t-1]:tau",
 			"(o0[t-1]:tau = 0 || !(o0[t-1]:tau = 0))",
 			"([t > 0] -> o9[t-1]:sbf = o9[t-1]:sbf)",
 			"(o9[t-1]:sbf = o9[t-1]:sbf || o5[t]:sbf = o5[t]:sbf)" })
 		{
 			CAPTURE(part);
-			auto run = router::make();
+			auto run = router::with_the_definitions();
 			run.give("F.");
-			auto done = tau_api::update(run.i, "always (" + part
-				+ " && o5[t]:sbf = 1)");
+			const std::string rule = "always (" + part + " && o5[t]:sbf = 1)";
+			auto asked = tau_api::can_extend(run.i, rule);
+			CHECK_UPDATE(tau_api::last_update(run.i), applied(0));
+			CHECK(std::move(asked).value_or(false));
+			auto told = tau_api::preview(run.i, rule);
+			REQUIRE_MESSAGE(told.has_value(), text_of(told.report()));
+			CHECK_UPDATE(told.value().update, applied(0));
+			auto done = tau_api::update(run.i, rule);
 			CHECK_UPDATE(tau_api::last_update(run.i), applied(0));
 			CHECK(std::move(done).value_or(false));
 		}
+	}
+
+	// With each value of o9 before the update there is no trace. So the reason is that,
+	// as for `F`, and not the step that nobody knows.
+	void check_no_trace(const std::string& rule) {
+		CAPTURE(rule);
+		auto run = router::make();
+		run.give("F.");
+		auto done = tau_api::update(run.i, rule);
+		CHECK_UPDATE(tau_api::last_update(run.i), refused(0, update_refusal::unsat));
+		CHECK(!std::move(done).value_or(true));
+	}
+	TEST_CASE("an update without a trace is refused as that") {
+		check_no_trace("o5[0]:sbf = 1 && o5[0]:sbf = 0");
+	}
+	// Known fault: the reason given is that no choice of the outputs keeps it.
+	TEST_CASE("an update without a trace is no question of a missing step"
+		* doctest::should_fail())
+	{
+		check_no_trace("o9[-1]:sbf = 0 && o5[0]:sbf = 1 && o5[0]:sbf = 0");
 	}
 
 	// Both operations test the value at its own depth.
@@ -712,6 +704,30 @@ TEST_SUITE("the result of an update") {
 		auto shut = played(i,
 			{ { "i0", "o9[-2]:sbf = 1." }, { "i1", "0" } });
 		CHECK_UPDATE(shut.update, refused(0, update_refusal::history));
+	}
+
+	// No step read i7, and the run no longer keeps o2 of step 1. Each value of the
+	// sample has a program, and none is right for all of them.
+	TEST_CASE("an uncarried rule can depend on a sample that nobody knows") {
+		struct restore_steps {
+			size_t steps = tau_api::get_revision_history_steps();
+			~restore_steps() { tau_api::set_revision_history_steps(steps); }
+		} restore;
+		tau_api::set_revision_history_steps(1);
+		tau_api::reset_definitions();
+		auto i = built("always (i1[t]:sbf = 0 ? u[t] = 0 : u[t] = i0[t]) "
+			"&& always o2[t]:sbf = 0.");
+		auto offer = [&](const std::string& rule) {
+			CAPTURE(rule);
+			CHECK_UPDATE(played(i, { { "i0", rule }, { "i1", "0" } }).update,
+				refused(0, update_refusal::history));
+			CHECK(!API_VALUE(tau_api::can_extend(i, rule)));
+			CHECK(i.last_update.reason == update_refusal::history);
+		};
+		offer("o5[0]:sbf = i7[-1]:sbf.");
+		played(i, { { "i0", "F." }, { "i1", "0" } });
+		offer("o5[0]:sbf = o2[-2]:sbf.");
+		offer("always o5[t]:sbf = i7[t-1]:sbf.");
 	}
 
 	// The specification itself can turn down a rule that could be kept.

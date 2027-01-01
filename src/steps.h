@@ -374,11 +374,6 @@ tref constraints_at(tref f, int_t t) {
 	return values.empty() ? f : rewriter::replace<node>(f, values);
 }
 
-// The time variable of a constraint that counts from step 0 of the run, where
-// the others of an update count from the step it takes effect at. In a formula
-// decided or run from step 0 it says the same as they do.
-inline constexpr std::string_view run_time_variable = "run";
-
 // Time points are int_t. The temporal normalization makes time points as
 // sums of the time points of a spec: the step after its last fixed step, a
 // lookback past it, the step a search starts from. Each such sum is made in
@@ -392,28 +387,22 @@ inline constexpr int64_t last_time_point = std::numeric_limits<int_t>::max();
 // theirs: `[t > c]` as `[t > c + by]`, and `[c > t]` as `[c + by > t]`. An update moves
 // onto the run's clock (by the step it takes effect at), and a revision onto its game's
 // (by minus that step). A constraint whose numeral the move takes below 0 is constant
-// from step 0 on: it is T or F. With @p update, @p f is an update moved onto the run's
-// clock: its constraints on run_time_variable are there already, and become
-// constraints on `t`.
+// from step 0 on: it is T or F.
 template <NodeType node>
-static void constraints_later(tref f, const int_t by, subtree_map<node, tref>& m,
-	const bool update = false)
+static void constraints_later(tref f, const int_t by, subtree_map<node, tref>& m)
 {
 	using tau = tree<node>;
 	for (tref c : tau::get(f).select_top(is<node, tau::constraint>)) {
 		const auto& rel = tau::get(c)[0];
 		const bool num_left = rel[0].is(tau::num);
 		const int_t k = constraint_numeral<node>(c);
-		const bool of_run = update
-			&& rel[num_left ? 1 : 0].get_string() == run_time_variable;
-		if (!of_run && k + by < 0) {
+		if (k + by < 0) {
 			m[c] = tau::trim(ctn_holds_at<node>(c, k + 1)
 				? tau::_T() : tau::_F());
 			continue;
 		}
-		tref num = tau::get_num(static_cast<uint64_t>(of_run ? k : k + by));
-		tref var = of_run ? tau::get(tau::ctnvar, "t")
-			: rel.child(num_left ? 1 : 0);
+		tref num = tau::get_num(static_cast<uint64_t>(k + by));
+		tref var = rel.child(num_left ? 1 : 0);
 		m[c] = tau::get(tau::constraint, tau::get(rel.get_type(),
 			num_left ? trefs{ num, var } : trefs{ var, num }));
 	}
@@ -556,10 +545,10 @@ tref delay_part(tref part, int_t delta) {
 
 // @p f on another clock: its time constraints alone (constraints_later).
 template <NodeType node>
-tref shift_time_constraints(tref f, const int_t by, const bool update = false) {
-	if (!by && !update) return f;
+tref shift_time_constraints(tref f, const int_t by) {
+	if (!by) return f;
 	subtree_map<node, tref> moved;
-	constraints_later<node>(f, by, moved, update);
+	constraints_later<node>(f, by, moved);
 	return moved.empty() ? f : rewriter::replace<node>(f, moved);
 }
 
@@ -591,7 +580,7 @@ tref fixed_steps_later(tref f, const int_t by, tref* before = nullptr) {
 // reads a step before step 0 of the run, which is @p before then.
 template <NodeType node>
 tref on_run_clock(tref f, const int_t at, tref* before = nullptr) {
-	f = shift_time_constraints<node>(f, at, true);
+	f = shift_time_constraints<node>(f, at);
 	if (at == 0) return f;
 	f = fixed_steps_later<node>(f, at, before);
 	return f ? f : tree<node>::_F();

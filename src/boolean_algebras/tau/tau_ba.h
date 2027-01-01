@@ -125,27 +125,14 @@ struct tau_ba {
 	tau_ba(const rewriter::rules& rec_relations, tref main, tref term);
 
 	/**
-	 * @brief Constructs the element @p x with the mark
-	 * @p run_update (tau_ba::run_update).
-	 *
-	 * @param x The element.
-	 * @param run_update Whether the element is an update the run carries.
-	 */
-	tau_ba(const tau_ba<BAs...>& x, bool run_update);
-
-	/**
-	 * @brief Constructs the element @p x with the mark
-	 * @p run_update (tau_ba::run_update) and the mark @p written_relative
+	 * @brief Constructs the element @p x with the mark @p written_relative
 	 * (tau_ba::written_relative).
 	 *
 	 * @param x The element.
-	 * @param run_update Whether the element is an update the run carries.
 	 * @param written_relative Whether the formula was written with a read
 	 * at a relative step other than t.
-	 * @param before_folding Typed source to retain, defaulting to the source of @p x.
 	 */
-	tau_ba(const tau_ba<BAs...>& x, bool run_update,
-		bool written_relative, htref before_folding = {});
+	tau_ba(const tau_ba<BAs...>& x, bool written_relative);
 
 	/// Constructs the empty element, with a default `nso_rr` and no main
 	/// formula. `is_zero` and `is_one` read it as zero.
@@ -269,25 +256,6 @@ struct tau_ba {
 	const htref term;
 
 	/**
-	 * @brief Whether the element is an update the run carries: the value,
-	 * read at a step of a run, of a stream whose values flow into the
-	 * update stream `u`, with a formula that reads the steps before the
-	 * one it takes effect at through a lookback, a past operator or
-	 * the run clock (interpreter::step).
-	 * Whether such an update has a program depends on those steps, which
-	 * the element does not know, and the revision decides it with them
-	 * (interpreter::read_history). The step supplies those values
-	 * (update_at_step), with parameters for the outputs the player
-	 * is choosing (move_tests). Before a step is known it is 0 or 1 only
-	 * where it is so whatever the run played before
-	 * (tau_ba::decide): its normalization removes no part as decided from
-	 * step 0, and its complement keeps the negation in place. The Boolean
-	 * operations keep the mark. Every other element, a tau value of a run
-	 * that flows into no update, is decided as a specification is, from
-	 * step 0.
-	 */
-	const bool run_update = false;
-	/**
 	 * @brief Whether the formula, as it was typed in its constant, read a
 	 * stream at a relative step other than t (`x[t-k]`, `x[t+k]`), or
 	 * called a definition at one. Its main has its reads ahead moved back
@@ -300,11 +268,6 @@ struct tau_ba {
 	 * the equality, not of the hash.
 	 */
 	const bool written_relative = false;
-
-	/// Typed source of a literal that can read a step nobody played.
-	/// Expressions keep it on their leaves. Two equal normal forms can
-	/// ask different questions of the same missing step.
-	const htref before_folding{};
 
 private:
 	result<bool> decide(bool one) const;
@@ -344,8 +307,8 @@ bool operator==(const tau_ba<BAs...>& lhs, const tau_ba<BAs...>& rhs);
 
 /**
  * @brief The element the closed term @p term over tau constants denotes, its
- * operators read as the operations of type tau, with the marks of @p x
- * (tau_ba::run_update, tau_ba::written_relative).
+ * operators read as the operations of type tau, with the mark of @p x
+ * (tau_ba::written_relative).
  *
  * @tparam BAs Variadic template parameters.
  * @param x The element whose marks the result keeps.
@@ -428,7 +391,6 @@ std::uint64_t tau_value_hash(const tau_ba<BAs...>& x) noexcept {
 	std::uint64_t seed = rr_hash(x.nso_rr);
 	if (x.is_term_form())
 		idni::hash_combine(seed, tree<node>::get(x.term->get()).hash);
-	if (x.run_update) idni::hash_combine(seed, x.run_update);
 	return seed;
 }
 

@@ -226,8 +226,8 @@ struct api {
 	/// Warn above this many printed characters after an update. Default 0 (off).
 	static void set_spec_size_warn(size_t n);
 	static size_t get_spec_size_warn();
-	/// Played steps kept for revisions. An update that reads an older step
-	/// performs no update. Default 32, zero for every step.
+	/// Played steps kept for revisions. An update that depends on an older
+	/// step is refused. Default 32, zero for every step.
 	static void set_revision_history_steps(size_t n);
 	static size_t get_revision_history_steps();
 	/// Retired limit on consistency subsets per atom group. Default 0.
