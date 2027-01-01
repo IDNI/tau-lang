@@ -696,7 +696,6 @@ impossible_both_ways
 # only free relative read disappears from the submitted value.
 # Tau reduces the equation to T before it looks for a time that nothing binds.
 folded_time
-	open
 	right o1 0 0
 	right text too open|Time t occurs outside
 	right no Updated specification

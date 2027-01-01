@@ -10,10 +10,10 @@ give it a different meaning.
 
 ### Known faults
 
-133 questions of the tests are known faults of this version: Tau answers them otherwise than expected, or does not answer. They are marked `open`, in C++ `should_fail`, and named here. 129 of them are among the 12,431 questions in [tests/repl/regressions](tests/repl/regressions).
+132 questions of the tests are known faults of this version: Tau answers them otherwise than expected, or does not answer. They are marked `open`, in C++ `should_fail`, and named here. 128 of them are among the 12,453 questions in [tests/repl/regressions](tests/repl/regressions).
 
 <details>
-<summary>The 133 questions by name</summary>
+<summary>The 132 questions by name</summary>
 
 - [choices_of_an_update.txt](tests/repl/regressions/choices_of_an_update.txt): `the_other_side_beside_a_goal_on_its_own_output`
 - [closed_parts.txt](tests/repl/regressions/closed_parts.txt): `a_program_chooses_four_times_over_fixed_steps`, `a_program_chooses_five_times_over_fixed_steps`
@@ -49,7 +49,7 @@ give it a different meaning.
 - [test_repl-aiger_export.cmake](tests/repl/commands/test_repl-aiger_export.cmake): `admission-aiger_covered_by_other_statement`
 - [test_repl-revision_pointwise.cmake](tests/repl/commands/test_repl-revision_pointwise.cmake): `revision_pointwise-complement_update_breaks_on_any_first_input`
 - [test_repl-second_order.cmake](tests/repl/commands/test_repl-second_order.cmake): `second_order-free_in_a_definition_and_beside`
-- [equality_by_reading.txt](tests/repl/regressions/equality_by_reading.txt): `star_two_written_rows`, `folded_time`
+- [equality_by_reading.txt](tests/repl/regressions/equality_by_reading.txt): `star_two_written_rows`
 - [updates_by_reading.txt](tests/repl/regressions/updates_by_reading.txt): `two_bit_field_suffixes`, `one_start_three_lifetimes`, `xor_outside_by_reading`, `union_at_thirty_two`, `same_guard_two_jobs`, `a_complement_with_a_set_beside_a_word_holds_two_sets`, `one_break_without_named_input`, `always_sbf`, `always_wide`, `kept_word_of_a_complement`
 - [what_readme_says_of_time.txt](tests/repl/regressions/what_readme_says_of_time.txt): `readme_a_unscoped_time_in_an_ordinary_console_value`, `readme_a_warn_about_past_conjunct_beside_future`, `readme_a_self_check_names_this_in_a_program_set`, `readme_a_capture_beside_a_guarded_lookback`, `readme_a_never_true_guard_in_a_predicate`, `readme_a_quantified_product_with_parameter_in_one_eventuality`, `readme_a_every_interval_union_can_recur_in_pairs`, `a_typed_word_touching_parentheses_gives_itself`, `a_constant_in_braces_touching_zero_is_applied`, `a_condition_on_a_free_function_preceded_by_ex_f`, `a_sum_with_a_quotient_of_zero_has_a_carry_bit`, `explicit_guards_the_operand_of_a_past_operator`, `update_that_depends_on_a_discarded_value_names_it`, `core_writes_the_start_of_a_lookback_as_a_guard`
 
@@ -101,7 +101,6 @@ give it a different meaning.
   - `solve --min` and `solve --max` can take the unknowns in another order when a recurrence stands first. After `p[0](x:bv[1]) := x = x` and `p[n](x:bv[1]) := p[n-1](x)`, `solve --min (p(a:bv[1]) && b:bv[1] != a)` should give a = 0 and b = 1. Write `a:bv[1] = a &&` in front.
   - A rational constant whose name begins with `_w_ps` is taken for a value of Tau's own. `valid -(G o1[t-1]:qlt != {_w_ps_d_1_o1}:qlt)` gives T and should give F. Choose another name.
 - `normalize` and a value typed without braces for a stream of type `tau` add an `always` to a text without a temporal operator. `n o1[t] = 0` prints `always o1[t]:tau = 0`, and a run takes the value `o1[t] = 1` for `always o1[t] = 1`. Both should be refused as too open. Write the temporal operator.
-- A value typed for an input with a time outside every temporal operator can be taken as an update where it should be refused as too open: when the specification says only by two inclusions that `u` is that input, as in `G ((u[t] & i0[t]') = 0 && (i0[t] & u[t]') = 0)` (`two_inclusions_cannot_close_a_free_time` in [updates_by_reading.txt](tests/repl/regressions/updates_by_reading.txt)). Write `u[t] = i0[t]`.
 - Over finite traces two sets in braces that name no stream count as everything together when each trace is in one of them, although a program whose input decides the length is in neither. After `set ltl-semantics finite`, `sat { !(F [t >= 1]) }:tau | { F [t >= 1] }:tau = 1` gives T and should give F.
 - Some questions take very long or get no answer in time: goals inside goals, `until` nested deep, reads far back, long runs with a counter or with updates, the least value of a wide output between two bounds, products of many sums, and a call that recurs many times inside a temporal formula. So do a recurrence that counts by 2, as `r[n](x:bv[8]) := x = 0 || r[n-1](x + {2})` with `r[0](x:bv[8]) := x = 0`, and `solve --min` over a recurrence that calls itself twice in a round, as `p[n](x:sbf,y:sbf) := p[n-1](x,y) && p[n-1](y,x)`.
 - Under `overflow off`, a formula that `subst` or `select` returns can lack the condition that kept a divisor from 0. It is then decided and not refused. The core that `unrealizable_core` prints can lack that condition too.
@@ -116,7 +115,7 @@ give it a different meaning.
 - `preview` can answer for the step before when an input of the running specification comes from a file, and says then that a value is not known yet (`preview_uses_the_file_row_of_the_step_asking_for_an_update` in [right_before_time.txt](tests/repl/regressions/right_before_time.txt)).
 - An update is not decided when each value of a wide skipped input counts by itself, as for a program that needs another path for each value (`one_program_can_cover_every_unread_word_on_separate_paths` in [updates.txt](tests/repl/regressions/updates.txt)). The run goes on with the rules it had.
 - An update that asks something of a wide skipped input at every step, in a complement or in a union, can take too long (`always_wide` in [updates_by_reading.txt](tests/repl/regressions/updates_by_reading.txt)).
-- Once steps are over, `this[t]` can say something else about them than the run was asked. Beside a rule that looks back a time constraint that is over can stay, as in `[t > 0] -> o2[t]:bv[1] = 1`, or go although another rule still needs it, so that no program meets the text from step 0 on (`same_guard_two_jobs`, `the_first_pair_is_itself_reached` and `keeping_the_copy_must_leave_room_for_its_first_pair` there). The run itself plays what it was asked.
+- Once steps are over, `this[t]` can say something else about them than the run was asked. Beside a rule that looks back a time constraint that is over can stay, as in `[t > 0] -> o2[t]:bv[1] = 1` (`same_guard_two_jobs` there). The run itself plays what it was asked.
 - Tau can use a helper output `o__split<n>` where an output that the value reads would do, as in `solve x:tau != 0 && x < { G (u[t] != 0) }:tau`.
 - In a specification file, a line that begins with `-` and goes on the subtraction of the line above is read as a statement of its own, and the file is refused with `Multiple main formulas`. Put the `-` at the end of the line above.
 - In a specification file, a full stop at the end of a comment, or before a second `#` in it, counts as the end of the statement in front of the comment. A missing full stop between two statements is then not reported.
@@ -319,6 +318,7 @@ give it a different meaning.
 - A rule that records an event on a stream keeps its record when an update leaves the rule alone. Before, the record was lost with the first update: after `(o9[0]:bv[1] = 1 <-> i1[0]:bv[1] = 1) && G ([t > 0] -> (o9[t]:bv[1] = 1 <-> (i1[t]:bv[1] = 1 || o9[t-1]:bv[1] = 1)))` and `i1` = 1 at step 1, `o9` went back to 0 at the step at which the update took effect.
 - In more cases a run reads an input that only an update in braces names. It can still miss one that only a value of type `tau` in the specification names (see the known faults). A value that never reaches `u` no longer causes a refusal for missing history.
 - In an update `t` counts from the step it takes effect. At the update's first step `[t < 1]` holds. A fixed step or `[t = 0]` under a past operator of an update counts from the update too. Older rules keep their clocks, and the revised specification is printed on the clock of the running one: an update's `[t > 3]` that takes effect at step 2 prints as `[t > 5]`.
+- A value typed for an input with a time outside every temporal operator no longer stops an update that is only compared with it. After `run G (u[t] = i0[t] && o7[t]:tau = (u[t] ^ i1[t]))`, `G (o1[t]:bv[1] = 1)` for `i0` is applied also when `i1` gets `o2[t]:bv[1] = 1`.
 - In an update the complement of a set that speaks only up to a fixed step leaves later steps free, even when it asks about steps already played.
 - A goal or a complement that predicts an input leaves the sides of a union open for later updates when its outputs are separate. A rule whose last step has passed no longer ties its outputs together. A set already empty or universal by its clocks leaves no choice between sides.
 - Tau checks the whole offer for dependence on a missing read. One side of a union can cover the cases missing from another.
