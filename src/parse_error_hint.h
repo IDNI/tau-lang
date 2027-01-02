@@ -163,7 +163,7 @@ struct parse_failure {
 
 // Hide comments, string contents and constant bodies from syntax hints, as
 // tau.tgf reads them: comment, q_file_name and option_value, and the source of
-// ba_constant. A backslash in a string is a character like any other.
+// ba_constant. A backslash in a string escapes the next character (escaped_s).
 // Keep delimiters, newlines and byte offsets for the parser's stop.
 struct live_text {
 	std::string text;
@@ -196,12 +196,13 @@ inline live_text scan_live_text(std::string_view s) {
 		} else if (c == '"') {
 			// A string needs exactly one further quote on its line
 			// for its end to be certain.
-			const size_t q = std::min(s.find_first_of("\"\n", i + 1), n);
-			blank(i + 1, q);
-			const bool closed = q < n && s[q] == '"';
-			if (!closed || parse_hint_detail::byte_at(s, s.find_first_of("\"\n", q + 1)) == '"')
+			const std::string_view line = s.substr(0, std::min(s.find('\n', i), n));
+			const size_t end = idni::detail::option_quote_end(line, i);
+			const bool closed = end != line.npos;
+			blank(i + 1, closed ? end - 1 : line.size());
+			if (!closed || parse_hint_detail::byte_at(s, s.find_first_of("\"\n", end)) == '"')
 				l.sure = false;
-			i = closed ? q + 1 : q;
+			i = closed ? end : line.size();
 		} else if (c == '{') {
 			// a constant's source may hold balanced braces and quoted
 			// texts (src_c)

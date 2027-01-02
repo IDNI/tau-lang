@@ -16,6 +16,14 @@ add_repl_test(io_definition_cmd-in_file "i1 := in file(\\\"data\\\"). defs" "i1:
 add_repl_test(io_definition_cmd-sbf_out_file "o1:sbf := out file(\\\"data\\\"). defs" "o1:sbf := out file\\(\"data\"\\)" REQUIRES hostfs)
 add_repl_test(io_definition_cmd-tau_out_file "o1:tau := out file(\\\"data\\\"). defs" "o1:tau := out file\\(\"data\"\\)" REQUIRES hostfs)
 add_repl_test(io_definition_cmd-out_file "o1 := out file(\\\"data\\\"). defs" "o1:untyped := out file\\(\"data\"\\)" REQUIRES hostfs)
+# \x6f is the letter o: the stream opens the decoded name
+add_repl_test(io_definition_cmd-in_file_escaped_name
+	"i1:sbf := in file(\\\"${CMAKE_SOURCE_DIR}/tests/integration/test_files/sbf-\\x6fnes-length_10.in\\\"). o1:sbf := out console. run 1 steps G (o1[t]:sbf = i1[t]:sbf)."
+	"o1\\[0\\] := 1" REQUIRES hostfs)
+# The grammar reads the escape, and no character has this code point.
+add_multiline_repl_test(io_definition_cmd-in_file_escaped_surrogate
+	"value is not a valid Unicode scalar"
+	STDIN "i1:sbf := in file(\"a\\x5cud800\")\\nq\\n" NO_FAIL_REGEX)
 
 # IN-R6: `w_` is the reserved internal witness prefix -- a user stream definition
 # with that name would collide with the internal witness outputs an executed

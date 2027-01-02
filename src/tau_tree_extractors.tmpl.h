@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 
+#include "utility/escapes.h"
 #include "tau_tree.h"
 #include "definitions.h"
 #include "ltl_aba_limits.h"
@@ -7256,8 +7257,13 @@ static std::set<tref> zero_starts(tref f, trefs* calls = nullptr,
 			if (!name || !value || (name | tt::string) != "ltl-semantics")
 				continue;
 			std::string v = value | tt::string;
-			if (v.size() >= 2 && v.front() == '"' && v.back() == '"')
-				v = v.substr(1, v.size() - 2);
+			if (v.size() >= 2 && v.front() == '"' && v.back() == '"') {
+				auto text = escapes::decode(v.substr(1, v.size() - 2),
+					escapes::tgf_string);
+				// set reports the bad escape when it runs
+				if (!text.has_value()) continue;
+				v = std::move(text).value();
+			}
 			// A refused setting leaves the previous semantics in force.
 			if (v == "finite") finite = true;
 			else if (v == "infinite" || v.empty()) finite = false;

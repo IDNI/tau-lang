@@ -2243,8 +2243,8 @@ and `--nlang-effort`, beside the flag `--nlang-fallback`. In the REPL
 A `.` with no space around it is part of the text, as in
 `set nlang-model gemini-2.0-flash`; one with a space after it ends the command.
 A text with any other character, such as a space, goes in double quotes, which
-hold any characters. Empty quotes clear the
-option: `set nlang-model ""` goes back to the default.
+take the escapes of a [file name](#streams), so `\"` writes a `"` and `\\` a `\`.
+Empty quotes clear the option: `set nlang-model ""` goes back to the default.
 The table of the [`nlang` section](#nlang--natural-language-boolean-algebra-experimental)
 lists each with its environment variable and its default.
 
@@ -6007,8 +6007,12 @@ where `stream_name` is the name of the stream, `type` is a supported type (`tau`
 [Abstract data types](#abstract-data-types)), `in` marks an input stream and `out`
 an output stream, and `stream` is either `console` (meaning that the stream
 reads/outputs values from/to the console) or `file(file_name)` which denotes the
-file from/into which to read/write (always in double quotes, as in `file("log.tau")`; a file name
-holds no `"`, so several file stream definitions fit on one line).
+file from/into which to read/write (always in double quotes, as in `file("log.tau")`; the first
+unescaped `"` ends the file name, so several file stream definitions fit on one line). A file
+name takes these escapes: `\"`, `\\`, `\/`, `\a`, `\b`, `\f`, `\n`, `\r`, `\t`, `\v`, a byte as
+`\xH` or `\xHH`, and a code point as `\uHHHH` or `\UHHHHHHHH`, where `H` is a hexadecimal
+digit. Another character after `\` is a syntax error, so write a Windows path with `/` or
+`\\`.
 
 **Row k of an input file is the value of step k**, counted from 0: the first row belongs to step 0, the
 next one to step 1, and so on. A step that does not read the stream leaves its row unread, and so does
@@ -8446,9 +8450,9 @@ commands use the name:
 * `set <option> [=] <value>`: sets an option to a value. A flag takes `on` or
 `off` (also `true`/`false`, `t`/`f`, `yes`/`no`, `y`/`n`, `1`/`0`, in any
 case). A count takes a number. A text takes letters, digits and `. - _ : /`,
-or any characters in double quotes. A period with no space around it is part
-of the text (`set ltl-synth-algo lar.old`); one with a space after it ends the
-command.
+or, in double quotes, any printable characters and the escapes of a
+[file name](#streams). A period with no space around it is part of the text
+(`set ltl-synth-algo lar.old`); one with a space after it ends the command.
 
 * `enable <option>`: sets a flag to on.
 

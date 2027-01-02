@@ -14,6 +14,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "utility/escapes.h"
 #include "tau_tree.h"
 #include "ltl_aba_limits.h" // defer_past_forward_shift_scope
 #include "overflow_mode.h"
@@ -1349,6 +1350,22 @@ private:
 	}
 };
 
+// The string id of the file that the stream definition @p def opens, 0 for the
+// console. The tree keeps the name as written, the stream opens the decoded
+// name.
+template <NodeType node>
+result<size_t> stream_file_id(tref def) {
+	using tau = tree<node>;
+	using tt = typename tau::traverser;
+	result<size_t> r;
+	const tref written = tt(def) | tau::stream | tau::q_file_name
+		| tau::file_name | tt::ref;
+	if (!written) return r.with_value(size_t{0});
+	TAU_TRY(const std::string name, escapes::decode(
+		tau::get(written).get_string(), escapes::tgf_string));
+	return r.with_value(dict(name));
+}
+
 template <NodeType node>
 struct parse_tree_reader : tau_parser_nonterminals {
 	using tau = tree<node>;
@@ -1645,7 +1662,6 @@ private:
 	}
 
 	void read_stream(symbol nt, tref x) {
-		using tt = typename tau::traverser;
 		const bool declaration = nt != io_var;
 		const auto& stream_node = tau::get(x);
 		if (stream_node.child_is(var_name)) {
@@ -1657,15 +1673,15 @@ private:
 				return;
 			}
 		}
-		if (!declaration || !options.context) return;
+		if (!declaration) return;
+		const auto file = r.merge_take(stream_file_id<node>(x));
+		if (!file || !options.context) return;
 		auto& ctx = *options.context;
-		const tref filename = tt(x) | stream | q_file_name | file_name | tt::ref;
-		const auto id = filename ? tau::get(filename).get_string_id() : 0;
 		const tref v = tau::get(variable, tau::get(io_var, stream_node.first()));
 		auto key = tau::geth(v);
 		// A redeclaration can change direction. A run reads inputs first.
 		(nt == input_def ? ctx.outputs : ctx.inputs).erase(key);
-		(nt == input_def ? ctx.inputs : ctx.outputs)[key] = id;
+		(nt == input_def ? ctx.inputs : ctx.outputs)[key] = *file;
 		if (!options.defer_declarations) ctx.declare(v);
 	}
 

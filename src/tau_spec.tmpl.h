@@ -411,10 +411,7 @@ result<bool> tau_spec<node>::flatten_added(tref& main, trefs& defs,
 			const auto& io = tau::get(d);
 			const bool in = io.is(tau::input_def);
 			if (!in && !io.is(tau::output_def)) continue;
-			size_t stream_id = 0;
-			if (tref fn = tt(d) | tau::stream | tau::q_file_name
-				| tau::file_name | tt::ref; fn)
-					stream_id = tau::get(fn).get_string_id();
+			TAU_TRY(const size_t stream_id, stream_file_id<node>(d));
 			tref io_var = tau::get(tau::variable,
 				tau::get(tau::io_var, io.first()));
 			auto key = tau::geth(io_var);
