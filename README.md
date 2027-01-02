@@ -5157,6 +5157,7 @@ Windows x86_64 and arm64 (MSVC).
 # **The Theory behind the Tau Language**
 
 * GS Paper [Guarded Successor: A Novel Temporal Logic by Ohad Asor](https://web3.arxiv.org/abs/2407.06214)
+* ocLTL Paper [ocLTL: LTL Realizability and Synthesis Modulo ω-Categorical Structures by Ohad Asor](https://arxiv.org/pdf/2605.12539)
 * TABA book [Theories and Applications of Boolean Algebras by Ohad Asor](./docs/Theories-and-Applications-of-Boolean-Algebras-0.25.pdf) (In works).
 * YouTube lecture series on [Atomless Boolean Algebra by Ohad Asor](https://www.youtube.com/watch?v=lNU1wS5rqtg&list=PLav2klOnTUlOeakJCbLZxoib_x0jYAQ5f&index=2).
 
