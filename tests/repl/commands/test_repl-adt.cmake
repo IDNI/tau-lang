@@ -1040,6 +1040,10 @@ add_repl_test(adt-alias_constant_solve
 add_repl_test(adt-alias_constant_function
 	"type Amount = bv[24]. f(a:Amount) := a + {1}:Amount. sat ex x:Amount (f(x) > {1}:Amount)"
 	": T" FLAGS --charvar=false REQUIRES bv)
+add_repl_test(adt-tuple_cast_rejected
+	"type P = {a: sbf, b: sbf}. sat ex x:sbf ((P) x = 0)"
+	"a cast of a tuple type is not implemented \\(name=P\\)" NO_FAIL_REGEX
+	FLAGS --charvar=false)
 
 # A stream declared with a type no one declared yet is refused, naming the
 # type, rather than kept under that name: once a later line declared it, the
