@@ -59,7 +59,7 @@ type_def               => ('t' | '\x1e') "ype" __ chars:new_type_name
                                 [ ( __ "of" __ | _ '/' _ ) type_parents ]
                                 ( __ "is" __ | _ '=' _ ) type_body.
 type_parents           => '(' _ type_ref_name (_ ',' _ type_ref_name)* _ ')'.
-type_body              => tuple | type_ref [ _ '[' _ subtype _ ']' ].
+type_body              => tuple | type_ref.
 tuple                  => '{' _ (member_name typed):member (_ ',' _ member)* _ '}'.
 member_name            => chars.
 member_path            => '.' member_name ('.' member_name)*.

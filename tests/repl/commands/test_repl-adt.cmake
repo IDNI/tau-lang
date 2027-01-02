@@ -320,6 +320,16 @@ add_repl_test(adt-declared_type_with_parameter-member
 	"type Byte = bv[8]. type Q = {m: Byte[4]}"
 	"a declared type takes no parameter" NO_FAIL_REGEX)
 
+# An alias takes one subtype: a second one is a syntax error.
+add_repl_test(adt-type_def_alias_two_subtypes
+	"type r = bv[8][4]"
+	"Syntax Error: Unexpected '\\['" NO_FAIL_REGEX)
+# A specification file refuses a tuple member with two sizes: the error stands
+# at the second one.
+add_raw_repl_test(adt-tuple_member_two_subtypes
+	"d=$(mktemp -d) && printf 'type A = {m: bv[8][4]}. x = 0.\\n' > \"$d/s.tau\" && ${TAU_RUN} \"$d/s.tau\" -q < /dev/null; r=$?; rm -rf \"$d\"; echo exit=$r"
+	"Unexpected '\\['[^\r\n]*m: bv\\[8\\]\\[.*exit=1" NO_FAIL_REGEX REQUIRES hostfs bv)
+
 # R5: member access on an indexed stream variable in a non-run command --
 # must be parenthesized (the documented REPL quirk: without parens the REPL
 # splits the command at the period after "]"). Pins the WORKING form; the
@@ -1003,6 +1013,34 @@ add_repl_test(adt-cast_to_the_base_type_of_an_alias
 	"type A = bv[8]. sat ((bv[8]) <:x>:bv[4]) = {3}:bv[8]"
 	"%1: T"
 	FAIL_REGEX "unknown type in cast|%1: F" REQUIRES bv)
+
+# An alias on a constant, on 1 or 0, and in a cast rewrites to its base type,
+# so the annotated variable and the constant agree.
+add_repl_test(adt-alias_constant_sat
+	"type Amount = bv[24]. sat ex x:Amount (x > {1000}:Amount)"
+	": T" FLAGS --charvar=false REQUIRES bv)
+add_repl_test(adt-alias_constant_unsat
+	"type Amount = bv[24]. unsat ex x:Amount (x > {1000}:Amount && x < {5}:Amount)"
+	": T" FLAGS --charvar=false REQUIRES bv)
+add_repl_test(adt-alias_constant_tuple_member
+	"type Amount = bv[24]. type T2 = {amount: Amount}. sat ex x:T2 (x.amount > {1000}:Amount)"
+	": T" FLAGS --charvar=false REQUIRES bv)
+add_repl_test(adt-alias_constant_chain
+	"type A = bv[8]. type B = A. sat ex x:B (x > {10}:B)"
+	": T" FLAGS --charvar=false REQUIRES bv)
+add_repl_test(adt-alias_one
+	"type Amount = bv[24]. sat ex x:Amount (x = 1:Amount)"
+	": T" FLAGS --charvar=false REQUIRES bv)
+add_repl_test(adt-alias_cast
+	"type Wide = bv[16]. sat ex x:bv[8] ((Wide) x = {5}:Wide)"
+	": T" FLAGS --charvar=false REQUIRES bv)
+add_repl_test(adt-alias_constant_solve
+	"type Amount = bv[24]. solve x:Amount = {5}:Amount"
+	"x := \\{ 5 \\}:bv\\[24\\]" FLAGS --charvar=false REQUIRES bv)
+add_repl_test(adt-alias_constant_function
+	"type Amount = bv[24]. f(a:Amount) := a + {1}:Amount. sat ex x:Amount (f(x) > {1}:Amount)"
+	": T" FLAGS --charvar=false REQUIRES bv)
+
 # A stream declared with a type no one declared yet is refused, naming the
 # type, rather than kept under that name: once a later line declared it, the
 # stream's recorded type and its reread definition disagreed, and every
