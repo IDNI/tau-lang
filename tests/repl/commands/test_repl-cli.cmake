@@ -65,6 +65,23 @@ add_multiline_repl_test(cli-lines_behind_an_unfinished_text_are_a_command
 add_multiline_repl_test(cli-issue16_continuation_prompt_after_status
 	"\n       (      )?[^ ]*\\.\\.\\.>[^ ]* = n"
 	STDIN "x = 0\\ntest(n) := (n=0) -> 1\\n= n\\nq\\n")
+# A wrong ternary must end with an error, so the REPL reads the next lines.
+set(_issue102_example "set charvar off\\ni9:bv[8] := in console. oa:bv[8] := out console. oc:sbf := out console. run (oa[0] = { #x00 }:bv[8]) && (oa[t] = i9[t]) && (oc[t] = ((i9[t] = { #x2A }:bv[8]) ? 1 : oc[t-1]))\\nn { G o1[t]=1 } != 0\\nquit\\n")
+add_multiline_repl_test(cli-issue102_example_legacy
+	"Unexpected '='.*%1[^ ]*: T.*Quit\\."
+	STDIN "${_issue102_example}" FAIL_REGEX "\\.\\.\\.>" REQUIRES bv)
+add_multiline_repl_test(cli-issue102_example_ftxui
+	"Unexpected '='.*%1[^ ]*: T.*Quit\\."
+	STDIN "${_issue102_example}" NO_X FAIL_REGEX "\\.\\.\\.>" REQUIRES bv)
+add_multiline_repl_test(cli-issue102_formula_conditional
+	"%1[^ ]*: [^\n]*(a = 0[^\n]*d = 0|d = 0[^\n]*a = 0).*Quit\\."
+	STDIN "n (a = 0) && ((b = { #x2A }:bv[8]) ? c = 1 : d = 0)\\nquit\\n"
+	FAIL_REGEX "\\.\\.\\.>|${TAU_REPL_DEFAULT_FAIL_REGEX}" REQUIRES bv)
+# The ':' of a type is not the ':' of the conditional, also with spaces.
+add_multiline_repl_test(cli-conditional_with_a_spaced_type_in_a_branch
+	"%1[^ ]*: [^\n]*(c:sbf[^\n]*d = 0|d = 0[^\n]*c:sbf).*Quit\\."
+	STDIN "n (a = 0) && ((b = { #x2A }:bv[8]) ? c : sbf = 1 : d = 0)\\nquit\\n"
+	FAIL_REGEX "\\.\\.\\.>|${TAU_REPL_DEFAULT_FAIL_REGEX}" REQUIRES bv)
 
 # The parser reads a NUL byte as the end of the input: a line holding one is
 # refused, naming where the byte is. tr drops the byte the REPL echoes, which
@@ -258,6 +275,14 @@ add_raw_repl_test(cli-spec_file_tau_constant_of_the_run_type_applied
 add_raw_repl_test(cli-absolute_output_path_reaches_host
 	"f=/tmp/tau_cli_out_$$.tau; rm -f \"$f\"; ${TAU_RUN} import-tlsf ${CMAKE_SOURCE_DIR}/tests/syntcomp/arbiter2_assumed.tlsf -o \"$f\" && grep -q 'out console' \"$f\" && echo WRITTEN_ON_HOST; r=$?; rm -f \"$f\"; exit $r"
 	"WRITTEN_ON_HOST" NO_FAIL_REGEX REQUIRES hostfs)
+
+# A type can be used in a statement before the statement that declares it.
+add_raw_repl_test(cli-type_used_before_declaration
+	"cd ${CMAKE_SOURCE_DIR}/tests/integration/test_files && ${TAU_RUN} type_used_before_declaration.tau -q < /dev/null"
+	"o\\[0\\] := \\{ 1 \\}" REQUIRES hostfs bv)
+add_raw_repl_test(cli-member_type_declared_later
+	"cd ${CMAKE_SOURCE_DIR}/tests/integration/test_files && ${TAU_RUN} member_type_declared_later.tau -q < /dev/null"
+	"n\\[0\\] := \\{ pitch: \"\\{ 1 \\}\" \\}" REQUIRES hostfs bv)
 
 # A value the stream cannot give is an error of the run, not the end of its
 # input.
